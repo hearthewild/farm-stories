@@ -379,6 +379,13 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
     shapeless = {key(info[u][0]): u for u in per_area if u in info and not info[u][3] and key(info[u][0])}
     same_name = {u: shapeless[key(v[0])] for u, v in info.items()
                  if u not in per_area and u not in inside and key(v[0]) in shapeless}
+    if same_name:
+        # The drawn area of the same name holds what lies in it, as if it had been tested itself: the "Mango block"
+        # drawn inside the plot "Upper" uses the test filed under the land record "Upper".
+        inside = _within(con, list(per_area) + list(same_name))
+
+    def test_of(uid: str) -> Dict[str, Any]:
+        return per_area[uid] if uid in per_area else per_area[same_name[uid]]
 
     def kind_word(uid: str) -> str:
         n, layer, attrs, geom = info[uid]
@@ -415,7 +422,7 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
             return with_map_texture(_soil_from_test(per_area[area], False))
         if area and area in inside:
             # The area lies inside an area that was tested (a block in "the upper part"): its report applies here.
-            s = with_map_texture(_soil_from_test(per_area[inside[area]], False))
+            s = with_map_texture(_soil_from_test(test_of(inside[area]), False))
             s["inside"] = label(inside[area]) if inside[area] in info else "a tested area"
             s["words"] = "From your soil test of %s (this area lies in it)" % s["inside"]
             return s

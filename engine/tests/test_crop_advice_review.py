@@ -96,5 +96,23 @@ class NoNumbersYetTest(NewFarm):
         self.assertEqual(r["status"], "unknown")
 
 
+class InsideASameNamedAreaTest(NewFarm):
+    """Issue 2: a test filed under a shapeless land record reaches the drawn area of the same name, but not the areas
+    drawn inside that one."""
+
+    def test_a_block_inside_the_same_named_plot_uses_the_test(self):
+        self.area("record", "Upper", "land", None, '{"land_record": true}')
+        self.area("plot", "Upper", "plot", square(76.0, 12.0, 0.01))
+        self.area("mango", "Mango block", "grove", square(76.002, 12.002, 0.003))
+        self.area("lower", "Lower", "grove", square(76.03, 12.03, 0.003))
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "record", "ph": 5.2})
+        by = {p["uid"]: p for p in cropfit.advice(self.con, TODAY)["areas"]}
+        self.assertEqual(by["plot"]["soil"]["values"]["ph"]["value"], 5.2)
+        self.assertEqual(by["mango"]["soil"]["source"], "test")
+        self.assertEqual(by["mango"]["soil"]["values"]["ph"]["value"], 5.2)
+        self.assertEqual(by["mango"]["soil"]["inside"], "Upper")
+        self.assertNotEqual(by["lower"]["soil"]["source"], "test")
+
+
 if __name__ == "__main__":
     unittest.main()
