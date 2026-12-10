@@ -116,21 +116,24 @@ It only reads: nothing changes in farmOS.
 2. Open **Settings › Bring in from farmOS**. Type your farmOS address (e.g. `https://myfarm.farmos.net`), your
    farmOS username and password, and press **Bring in my farmOS history**. The password is used once to sign in and
    is not saved.
-3. It runs in the background (photos can take a few minutes; you can close Settings) and then lists what came in.
-   New plants are marked "check it is still there" on the map.
+3. It runs in the background (photos can take a few minutes; you can close Settings, but keep Farm Stories open) and
+   then lists what came in. New plants are marked "check it is still there" on the map. If it stops partway, run it
+   again: nothing is added twice, and what was already fetched is kept.
 
-If your farm lives on your own server, the server does the import: it carries on even if you close this computer.
+If your farm lives on your own server, the server does the import: it is the server that signs in to farmOS and
+fetches your records, and it carries on even if you close this computer.
 
 **From a terminal instead** (for a very large farm, or a server with no screen): close Farm Stories, then run
 `python -m farmstories farmos "/path/to/My farm.gpkg" --url https://myfarm.farmos.net --user yourname` with the
-engine's Python:
+engine's Python. It takes the same steps as the button. Run it where the farm lives: it refuses a computer's copy of
+a farm kept on a server, since the next refresh would replace what it added.
 - **Mac:** `"/Applications/Farm Stories.app/Contents/Resources/engine/bin/python3"`
 - **Windows** (PowerShell): `& "$env:LOCALAPPDATA\Farm Stories\engine\python.exe"` (installed with the `.msi`:
   `C:\Program Files\Farm Stories\engine\python.exe`)
 - **Linux** (.deb): `"/usr/lib/Farm Stories/engine/bin/python3"`
 
 How your records arrive:
-- A **seeding or transplanting** log of a plant is its planting, with its date, place and point. A plant already on
+- A **seeding or transplanting** log of a plant is its planting, with its date, place and spot. A plant already on
   your map (same kind, within 12 m) gets the farmOS history instead of a copy.
 - A plant's kind is its farmOS **plant type** ("Tomato"). If the type only says its form ("Tree"), the plant's name is
   used.

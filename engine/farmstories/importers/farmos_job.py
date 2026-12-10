@@ -41,11 +41,19 @@ def _put_meta(con: sqlite3.Connection, key: str, value: str) -> None:
                 (key, value))
 
 
+def is_copy(farm_path: str) -> bool:
+    """A computer's copy of a farm whose home is a server (homecopy.Copy: farm.gpkg beside copy.json). The next
+    refresh replaces it, so nothing may be imported into it: the server does the import."""
+    return os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(farm_path)), "copy.json"))
+
+
 def bring_in(farm_path: str, media_dir: str, client: "_fa.Client", user: str, write: Callable[..., Any],
-             say: Callable[[str], None] = lambda s: None, keep: bool = False) -> Dict[str, Any]:
+             say: Callable[[str], None] = lambda s: None, keep: bool = False,
+             out: Optional[str] = None) -> Dict[str, Any]:
     """Read farmOS into the download folder, copy its files into the farm's media, then add it all to the farm with
-    write(fn) (fn gets an open connection). Returns the importer's report. The download goes once it is in."""
-    out = download_dir(farm_path)
+    write(fn) (fn gets an open connection). Returns the importer's report. The download goes once it is in, unless
+    keep. The app and the command line both come through here."""
+    out = out or download_dir(farm_path)
     os.makedirs(out, mode=0o700, exist_ok=True)
     say("Reading your farmOS")
     _fa.read(client, out, lambda said: say("Reading your farmOS: " + said))

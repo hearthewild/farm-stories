@@ -344,6 +344,58 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(sm["date_differs"][3]["plant"], "Mango #3")
 
 
+class CommandLineTest(unittest.TestCase):
+    """The command line takes the app's path, and never imports into a computer's copy of a server farm (#19)."""
+
+    def run_cli(self, farm, opener):
+        from unittest import mock
+        from farmstories.__main__ import main
+        err = io.StringIO()
+        with mock.patch("farmstories.importers.farmos_api._opener", return_value=opener), \
+                mock.patch.dict(os.environ, {"FARMOS_PASSWORD": "pw"}), mock.patch("sys.stderr", err), \
+                mock.patch("sys.stdout", io.StringIO()):
+            code = main(["farmos", farm, "--url", BASE, "--user", "me"])
+        return code, err.getvalue()
+
+    def test_it_brings_the_farm_in_like_the_app(self):
+        from farmstories.importers.farmos_job import download_dir
+        with tempfile.TemporaryDirectory() as d:
+            farm = os.path.join(d, "farm.gpkg")
+            new_farm(farm, "Test farm", "Europe/Berlin")
+            code, err = self.run_cli(farm, FakeFarmOS())
+            self.assertEqual((code, err), (0, ""))
+            con = sqlite3.connect(farm)
+            self.assertEqual(con.execute("SELECT value FROM farm_meta WHERE key='farmos_user'").fetchone()[0], "me")
+            self.assertGreater(con.execute("SELECT count(*) FROM plantings").fetchone()[0], 0)
+            con.close()
+            self.assertFalse(os.path.exists(download_dir(farm)))          # the download goes once it is in
+            self.assertTrue(os.listdir(os.path.join(d, "farm.media")))     # its photo is in the farm's media
+
+    def test_it_refuses_a_computers_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            farm = os.path.join(d, "farm.gpkg")
+            new_farm(farm, "Test farm", "Europe/Berlin")
+            with open(os.path.join(d, "copy.json"), "w") as f:
+                f.write("{}")
+            code, err = self.run_cli(farm, FakeFarmOS())
+            self.assertEqual(code, 1)
+            self.assertIn("copy of a farm kept on a server", err)
+            con = sqlite3.connect(farm)
+            self.assertEqual(con.execute("SELECT count(*) FROM plantings").fetchone()[0], 0)
+            con.close()
+
+    def test_an_unexpected_error_is_a_sentence(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            farm = os.path.join(d, "farm.gpkg")
+            new_farm(farm, "Test farm", "Europe/Berlin")
+            with mock.patch("farmstories.importers.farmos_job._fo.stage_files", side_effect=KeyError("x")):
+                code, err = self.run_cli(farm, FakeFarmOS())
+            self.assertEqual(code, 1)
+            self.assertIn("stopped unexpectedly", err)
+            self.assertNotIn("Traceback", err)
+
+
 class LimitsTest(unittest.TestCase):
     """What a farmOS sends is limited: no endless pages, no page or file beyond reason, no import without end (#9)."""
 

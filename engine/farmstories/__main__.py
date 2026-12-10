@@ -106,50 +106,56 @@ def _stop_when_stdin_closes(srv) -> None:
 
 def _farmos(args) -> int:
     import getpass
-    import shutil
-    import tempfile
     from .importers.farmos import import_farmos
-    from .importers.farmos_api import Client, FarmOSError, read
+    from .importers.farmos_api import Client, FarmOSError
+    from .importers.farmos_job import bring_in, download_dir, is_copy
     from .schema import upgrade
     if not os.path.isfile(args.farm):
         print("No farm file at %s. Make one first in the app, or: python -m farmstories new FILE --name NAME"
               % args.farm, file=sys.stderr)
         return 1
-    tmp = None
+    if is_copy(args.farm):
+        print("This is this computer's copy of a farm kept on a server: the next refresh would replace anything added "
+              "here. Use Settings > Bring in from farmOS in the app (the server does it), or run this on the server "
+              "with its farm file.", file=sys.stderr)
+        return 1
+
+    def write(fn):
+        con = sqlite3.connect(args.farm, timeout=30)
+        try:
+            upgrade(con)
+            return fn(con)
+        finally:
+            con.close()
     try:
         if args.bundle:
-            bundle = args.bundle
+            write(lambda con: None)                       # bring the farm file up to date first
+            rep = import_farmos(args.farm, args.bundle)
         else:
             if not args.url:
                 print("Say where your farmOS is: --url https://myfarm.farmos.net", file=sys.stderr)
                 return 1
+            user = ""
             if os.environ.get("FARMOS_TOKEN"):
                 c = Client(args.url, os.environ["FARMOS_TOKEN"])
             else:
                 user = args.user or input("farmOS username: ").strip()
                 pw = os.environ.get("FARMOS_PASSWORD") or getpass.getpass("farmOS password (not shown, not saved): ")
                 c = Client.sign_in(args.url, user, pw)
-            bundle = args.keep or tempfile.mkdtemp(prefix="farmos-")
-            tmp = None if args.keep else bundle
             print("Reading %s ..." % c.url)
-            read(c, bundle, lambda s: print("  " + s))
-        con = sqlite3.connect(args.farm)
-        upgrade(con)
-        con.close()
-        rep = import_farmos(args.farm, bundle)
+            rep = bring_in(args.farm, os.path.splitext(args.farm)[0] + ".media", c, user, write,
+                           say=lambda said: print("  " + said), keep=bool(args.keep),
+                           out=args.keep or download_dir(args.farm))
     except FarmOSError as e:
         print(str(e), file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
-        print("\nStopped. Nothing was added.", file=sys.stderr)
+        print("\nStopped. Nothing was added; what was already fetched is kept for next time.", file=sys.stderr)
         return 1
     except Exception as e:  # noqa: BLE001 - a plain sentence, not a traceback
         print("The import stopped unexpectedly (%s: %s). Run it again: nothing is added twice. If it happens again, "
               "please report it." % (type(e).__name__, e), file=sys.stderr)
         return 1
-    finally:
-        if tmp:
-            shutil.rmtree(tmp, ignore_errors=True)
     from .importers.farmos import summary
     sm = summary(rep)
     print("Brought in from farmOS:")
