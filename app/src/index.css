@@ -121,6 +121,10 @@ ol.story .note { color: var(--muted); font-size: 1.0312rem; }
 .naming-row input { flex: 1; font: 1.0312rem var(--sans); padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }
 button.solid { background: var(--brand); color: var(--on-brand); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 500; }
 button.solid:disabled { opacity: .45; cursor: default; }
+/* A page's main button ("Add a harvest", "Save", the yes in an "are you sure?" card): looks like button.solid */
+button.primary { background: var(--brand); color: var(--on-brand); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 500; }
+button.primary:not(:disabled):hover { box-shadow: 0 3px 12px color-mix(in srgb, var(--brand) 35%, transparent); }
+button.primary:disabled { opacity: .45; cursor: not-allowed; }
 button.ghost { background: none; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 12px; cursor: pointer; color: var(--muted); }
 
 /* Settings sheet + welcome */
