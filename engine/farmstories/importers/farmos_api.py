@@ -1,0 +1,247 @@
+"""Read a farmOS 3 farm through its own API into a plain bundle, for importers/farmos.py.
+
+This is how most farmers can bring their farmOS history across: it needs only the farmOS address and a farmOS
+username and password (any farmOS 3: on your own server, or hosted). The password is used once, to ask farmOS for a
+key that lasts an hour; it is never saved. Nothing is changed in farmOS: every request is a read.
+
+It writes the same bundle as farmos_dump.py (which reads the database directly):
+
+  <out>/farmos.json   assets, logs, quantities, terms and files, with their links, as farmOS has them
+  <out>/files/...     every photo and document an asset or log points to
+
+farmOS's sign-in for apps: its standard client "farm" with a password (the "Default API Consumer" and "OAuth2
+password grant" modules; an administrator turns them on). A farm that only allows other sign-ins can pass a key
+it made instead (FARMOS_TOKEN).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Callable, Dict, Iterator, List, Optional
+
+TIMEOUT = 60
+AGENT = "FarmStories-farmOS-import"
+
+
+class FarmOSError(Exception):
+    """Something the farmer can act on, in plain words."""
+
+
+def _ts(v: Optional[str]) -> int:
+    """farmOS's '2025-07-20T10:00:00+00:00' as seconds since 1970 (what the database keeps)."""
+    if not v:
+        return 0
+    return int(dt.datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp())
+
+
+def _text(v: Any) -> Optional[str]:
+    """A long text field ({'value': ..., 'format': ...}) as plain text."""
+    if isinstance(v, dict):
+        v = v.get("value")
+    return v.strip() if isinstance(v, str) and v.strip() else None
+
+
+def _geom(v: Any) -> Optional[str]:
+    return v.get("value") if isinstance(v, dict) and v.get("value") else None
+
+
+def _ids(rel: Dict[str, Any], name: str) -> List[int]:
+    """The drupal ids a relationship points to (one or many)."""
+    d = (rel.get(name) or {}).get("data")
+    if not d:
+        return []
+    out = []
+    for x in d if isinstance(d, list) else [d]:
+        i = (x.get("meta") or {}).get("drupal_internal__target_id")
+        if isinstance(i, int) or (isinstance(i, str) and i.isdigit()):
+            out.append(int(i))
+    return out
+
+
+def base_url(url: str) -> str:
+    url = (url or "").strip().rstrip("/")
+    if not url:
+        raise FarmOSError("Type your farmOS address, e.g. https://myfarm.farmos.net")
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
+    return url
+
+
+def is_local(url: str) -> bool:
+    h = (urllib.parse.urlparse(url).hostname or "").lower()
+    return h in ("localhost", "127.0.0.1", "::1") or h.endswith(".local") or h.startswith(("10.", "192.168."))
+
+
+class Client:
+    def __init__(self, url: str, token: str, opener: Optional[Callable[..., Any]] = None):
+        self.url = base_url(url)
+        self.token = token
+        self.open = opener or urllib.request.urlopen
+
+    @classmethod
+    def sign_in(cls, url: str, username: str, password: str, opener: Optional[Callable[..., Any]] = None) -> "Client":
+        url = base_url(url)
+        if not url.lower().startswith("https://") and not is_local(url):
+            raise FarmOSError("That address starts with http://, so your password would cross the internet unprotected. "
+                              "Use the https:// address of your farmOS.")
+        op = opener or urllib.request.urlopen
+        body = urllib.parse.urlencode({"grant_type": "password", "client_id": "farm", "username": username,
+                                       "password": password}).encode()
+        req = urllib.request.Request(url + "/oauth/token", data=body, method="POST",
+                                     headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": AGENT})
+        try:
+            with op(req, timeout=TIMEOUT) as r:
+                tok = json.load(r).get("access_token")
+        except urllib.error.HTTPError as e:
+            try:
+                why = json.load(e)
+            except Exception:  # noqa: BLE001 - not JSON: farmOS isn't there, or something in front of it answered
+                why = {}
+            if e.code == 404:
+                raise FarmOSError("No farmOS answered at %s. Check the address." % url) from None
+            if why.get("error") in ("invalid_grant", "invalid_credentials"):
+                raise FarmOSError("farmOS did not accept that username and password.") from None
+            if why.get("error") in ("invalid_client", "unauthorized_client", "unsupported_grant_type"):
+                raise FarmOSError("This farmOS does not let apps sign in with a password. In farmOS, an administrator "
+                                  "can turn on the modules 'Default API Consumer' and 'OAuth2 password grant'.") from None
+            raise FarmOSError("farmOS said: %s" % (why.get("error_description") or why.get("message") or e.code)) from None
+        except urllib.error.URLError as e:
+            raise FarmOSError("Could not reach %s (%s)." % (url, getattr(e, "reason", e))) from None
+        if not tok:
+            raise FarmOSError("farmOS answered, but gave no sign-in key.")
+        return cls(url, tok, op)
+
+    def _req(self, url: str, accept: str = "application/vnd.api+json") -> urllib.request.Request:
+        if not url.startswith("http"):
+            url = self.url + url
+        # Only ever send the key to the farmOS we signed in to (a 'next' link or file address could point elsewhere).
+        if urllib.parse.urlparse(url).netloc != urllib.parse.urlparse(self.url).netloc:
+            raise FarmOSError("farmOS pointed to another site (%s); stopped." % urllib.parse.urlparse(url).netloc)
+        return urllib.request.Request(url, headers={"Authorization": "Bearer " + self.token, "Accept": accept,
+                                                    "User-Agent": AGENT})
+
+    def get(self, path: str) -> Dict[str, Any]:
+        try:
+            with self.open(self._req(path), timeout=TIMEOUT) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise FarmOSError("farmOS did not let this account read %s." % path) from None
+            raise FarmOSError("farmOS gave an error (%s) for %s." % (e.code, path)) from None
+        except urllib.error.URLError as e:
+            raise FarmOSError("Lost the connection to farmOS (%s)." % getattr(e, "reason", e)) from None
+
+    def all(self, path: str) -> Iterator[Dict[str, Any]]:
+        """Every record of one kind, page after page."""
+        nxt: Optional[str] = path + ("&" if "?" in path else "?") + "page%5Blimit%5D=50"
+        while nxt:
+            d = self.get(nxt)
+            yield from d.get("data") or []
+            nxt = ((d.get("links") or {}).get("next") or {}).get("href")
+
+    def download(self, url: str, dest: str) -> None:
+        tmp = dest + ".part"
+        with self.open(self._req(url, "*/*"), timeout=TIMEOUT) as r, open(tmp, "wb") as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+        os.replace(tmp, dest)
+
+
+def read(c: Client, out: str, say: Callable[[str], None] = lambda s: None) -> Dict[str, Any]:
+    """The whole farm as a bundle in `out` (farmos.json and files/). Files already there are not fetched again."""
+    index = (c.get("/api").get("links") or {})
+    kinds = {k: (v.get("href") if isinstance(v, dict) else v) for k, v in index.items()}
+
+    def of(prefix: str) -> List[str]:
+        return sorted(k for k in kinds if k.startswith(prefix + "--"))
+
+    terms: Dict[str, Dict[str, Any]] = {}
+    for k in of("taxonomy_term"):
+        for t in c.all(kinds[k]):
+            a = t["attributes"]
+            terms[str(a["drupal_internal__tid"])] = {"vocabulary": k.split("--", 1)[1], "name": a.get("name")}
+    name = lambda tid: terms.get(str(tid), {}).get("name")  # noqa: E731
+
+    assets = []
+    for k in of("asset"):
+        for x in c.all(kinds[k]):
+            a, r = x["attributes"], x.get("relationships") or {}
+            assets.append({"id": a["drupal_internal__id"], "type": k.split("--", 1)[1], "name": (a.get("name") or "").strip(),
+                           "status": a.get("status"), "notes": _text(a.get("notes")), "created": _ts(a.get("created")),
+                           "changed": _ts(a.get("changed")), "is_location": bool(a.get("is_location")),
+                           "geometry": _geom(a.get("intrinsic_geometry")),
+                           "land_type": a.get("land_type"),
+                           "parents": _ids(r, "parent"),
+                           "plant_types": [name(i) for i in _ids(r, "plant_type")],
+                           "images": _ids(r, "image"), "files": _ids(r, "file"),
+                           # where farmOS says it is now (from its movement logs): only the API gives these
+                           "now_geometry": _geom(a.get("geometry")), "now_locations": _ids(r, "location")})
+    say("%d assets" % len(assets))
+
+    qty: Dict[int, Dict[str, Any]] = {}
+    for k in of("quantity"):
+        for x in c.all(kinds[k]):
+            a, r = x["attributes"], x.get("relationships") or {}
+            v = a.get("value") or {}
+            val = v.get("decimal")
+            if val is None and v.get("numerator") is not None and v.get("denominator"):
+                val = float(v["numerator"]) / float(v["denominator"])
+            inv = _ids(r, "inventory_asset")
+            qty[a["drupal_internal__id"]] = {"measure": a.get("measure"), "value": float(val) if val not in (None, "") else None,
+                                             "unit": (name(_ids(r, "units")[0]) if _ids(r, "units") else None),
+                                             "label": a.get("label"), "inventory": a.get("inventory_adjustment"),
+                                             "inventory_asset": inv[0] if inv else None}
+
+    logs = []
+    for k in of("log"):
+        for x in c.all(kinds[k]):
+            a, r = x["attributes"], x.get("relationships") or {}
+            logs.append({"id": a["drupal_internal__id"], "type": k.split("--", 1)[1], "name": (a.get("name") or "").strip(),
+                         "status": a.get("status"), "notes": _text(a.get("notes")), "timestamp": _ts(a.get("timestamp")),
+                         "created": _ts(a.get("created")), "is_movement": bool(a.get("is_movement")),
+                         "geometry": _geom(a.get("geometry")), "assets": _ids(r, "asset"), "locations": _ids(r, "location"),
+                         "quantities": [qty[i] for i in _ids(r, "quantity") if i in qty],
+                         "categories": [name(i) for i in _ids(r, "category")],
+                         "images": _ids(r, "image"), "files": _ids(r, "file")})
+    logs.sort(key=lambda l: (l["timestamp"], l["id"]))
+    say("%d logs" % len(logs))
+
+    wanted = {i for x in assets + logs for i in x["images"] + x["files"]}
+    files: Dict[str, Dict[str, Any]] = {}
+    if wanted and "file--file" in kinds:
+        os.makedirs(os.path.join(out, "files"), exist_ok=True)
+        for x in c.all(kinds["file--file"]):
+            a = x["attributes"]
+            fid = a["drupal_internal__fid"]
+            if fid not in wanted:
+                continue
+            uri = a.get("uri") or {}
+            rel = (uri.get("value") or "").split("://", 1)[-1].lstrip("/") or "file-%d" % fid
+            rel = "/".join(p for p in rel.split("/") if p not in ("", ".", ".."))       # stays inside files/
+            dest = os.path.join(out, "files", *rel.split("/"))
+            files[str(fid)] = {"name": a.get("filename"), "path": rel, "mime": a.get("filemime"),
+                               "size": int(a.get("filesize") or 0), "created": _ts(a.get("created"))}
+            if os.path.isfile(dest) and os.path.getsize(dest) == files[str(fid)]["size"]:
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            if uri.get("url"):
+                try:
+                    c.download(uri["url"], dest)
+                except (urllib.error.URLError, OSError, FarmOSError) as e:
+                    say("could not fetch %s: %s" % (a.get("filename"), e))
+        say("%d photos and documents" % len(files))
+
+    b = {"format": "farmos-bundle/1", "farmos": "3.x", "via": "api", "url": c.url, "terms": terms, "files": files,
+         "assets": assets, "logs": logs}
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "farmos.json"), "w", encoding="utf-8") as f:
+        json.dump(b, f, ensure_ascii=False, indent=1)
+    return b

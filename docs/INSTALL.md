@@ -106,6 +106,47 @@ OneDrive keeps a copy safe. The new farm opens empty, ready to draw its land, pl
 Already have your farm mapped in QGIS (a GeoPackage in EPSG:4326)? The engine can turn it into a farm file from a
 terminal: `python -m farmstories import your-project.gpkg "My farm.gpkg" --name "My farm"`, then open that file.
 
+## Bring your history from farmOS
+
+Kept your farm in [farmOS](https://farmos.org) 3 (your own or hosted)? Farm Stories can read it all and add it to a
+farm file: your plants and fields, plantings, harvests, feeding, work, observations, equipment, photos and documents.
+It only reads: nothing changes in farmOS.
+
+1. Set your farm's time zone first, in **Settings › Location**, so farmOS's times land on the right days.
+2. Open **Settings › Bring in from farmOS**. Type your farmOS address (e.g. `https://myfarm.farmos.net`), your
+   farmOS username and password, and press **Bring in my farmOS history**. The password is used once to sign in and
+   is not saved.
+3. It runs in the background (photos can take a few minutes; you can close Settings) and then lists what came in.
+   New plants are marked "check it is still there" on the map.
+
+If your farm lives on your own server, the server does the import: it carries on even if you close this computer.
+
+**From a terminal instead** (for a very large farm, or a server with no screen): close Farm Stories, then run
+`python -m farmstories farmos "/path/to/My farm.gpkg" --url https://myfarm.farmos.net --user yourname` with the
+engine's Python:
+- **Mac:** `"/Applications/Farm Stories.app/Contents/Resources/engine/bin/python3"`
+- **Windows** (PowerShell): `& "$env:LOCALAPPDATA\Farm Stories\engine\python.exe"` (installed with the `.msi`:
+  `C:\Program Files\Farm Stories\engine\python.exe`)
+- **Linux** (.deb): `"/usr/lib/Farm Stories/engine/bin/python3"`
+
+How your records arrive:
+- A **seeding or transplanting** log of a plant is its planting, with its date, place and point. A plant already on
+  your map (same kind, within 12 m) gets the farmOS history instead of a copy.
+- A plant's kind is its farmOS **plant type** ("Tomato"). If the type only says its form ("Tree"), the plant's name is
+  used.
+- A plant with no planting log still comes in, where farmOS last moved it, with no planting date.
+- **Harvest** logs become harvest lots (kg, lbs, g and tonnes are turned into kg; counts kept) on their plant.
+- **Input** logs are feeding; **maintenance**, **observation** and **lab test** logs keep their meaning; an
+  **activity** is work, or pruning, weeding, mulching or watering when its name says so.
+- Logs **not done yet** become to-dos in the planner, with their date.
+- A land asset of type **property** is the whole farm (its papers are kept private); fields, beds and paddocks become
+  areas. Buildings, water and groups become areas too; equipment and sensors go on the map and in the machines list.
+- Running it again adds only what is new.
+
+Your farmOS must let apps sign in with a password. If it says it doesn't, a farmOS administrator turns on the
+modules **Default API Consumer** and **OAuth2 password grant**. (From a terminal you can instead set
+`FARMOS_TOKEN` to a key farmOS gave you, and leave out `--user`.)
+
 ## Your own server
 
 To reach your farm from anywhere, from any device, run it on a small server of your own: an old laptop at home, a

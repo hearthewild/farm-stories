@@ -1,0 +1,230 @@
+"""farmOS through its API: sign-in, every page, files, the key only ever sent to farmOS; and any farm's records landing
+where they belong (log types, plant types, fields, harvests, to-dos, the farm's own time zone)."""
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+import urllib.error
+
+from farmstories.importers.farmos import import_farmos
+from farmstories.importers.farmos_api import Client, FarmOSError, read
+from farmstories.newfarm import new_farm
+
+BASE = "https://farm.example"
+
+
+def rel(t, *ids):
+    return {"data": [{"type": t, "id": "u%d" % i, "meta": {"drupal_internal__target_id": i}} for i in ids]}
+
+
+def asset(i, kind, name, **attrs):
+    r = attrs.pop("rels", {})
+    return {"type": "asset--" + kind, "id": "a%d" % i, "attributes": dict({
+        "drupal_internal__id": i, "name": name, "status": "active", "notes": None, "created": "2024-01-01T00:00:00+00:00",
+        "changed": "2024-01-01T00:00:00+00:00", "is_location": kind != "plant", "intrinsic_geometry": None,
+        "geometry": None}, **attrs), "relationships": r}
+
+
+def log(i, kind, name, ts, **attrs):
+    r = attrs.pop("rels", {})
+    return {"type": "log--" + kind, "id": "l%d" % i, "attributes": dict({
+        "drupal_internal__id": i, "name": name, "status": "done", "notes": None, "timestamp": ts,
+        "created": ts, "is_movement": False, "geometry": None}, **attrs), "relationships": r}
+
+
+ASSETS = {
+    "land": [asset(1, "land", "Home place", land_type="property"),
+             asset(2, "land", "Bed 3", land_type="bed",
+                   intrinsic_geometry={"value": "POLYGON ((10 50, 10.001 50, 10.001 50.001, 10 50))"})],
+    "plant": [asset(3, "plant", "2025 Kale", rels={"plant_type": rel("taxonomy_term--plant_type", 30)}),
+              asset(4, "plant", "Walnut by the gate", rels={"plant_type": rel("taxonomy_term--plant_type", 31),
+                                                           "location": rel("asset--land", 2)},
+                    geometry={"value": "POINT (10.0005 50.0005)"}, status="archived")],
+}
+LOGS = {
+    "seeding": [log(10, "seeding", "Seed kale", "2025-03-30T23:30:00+00:00", rels={
+        "asset": rel("asset--plant", 3), "location": rel("asset--land", 2)},
+        geometry={"value": "POINT (10.0004 50.0004)"})],
+    "harvest": [log(11, "harvest", "Harvest kale", "2025-06-01T08:00:00+00:00", rels={
+        "asset": rel("asset--plant", 3), "quantity": rel("quantity--standard", 50, 51),
+        "image": rel("file--file", 70)})],
+    "input": [log(12, "input", "Compost on bed 3", "2025-02-01T08:00:00+00:00", rels={"location": rel("asset--land", 2)})],
+    "activity": [log(13, "activity", "Pruning the walnut", "2025-01-10T08:00:00+00:00", rels={"asset": rel("asset--plant", 4)}),
+                 log(14, "activity", "Mend the fence", "2027-01-10T08:00:00+00:00", status="pending")],
+}
+QTY = [{"type": "quantity--standard", "id": "q50", "attributes": {"drupal_internal__id": 50, "measure": "weight",
+        "value": {"numerator": 15, "denominator": 1, "decimal": "15"}, "label": None, "inventory_adjustment": None},
+        "relationships": {"units": {"data": {"type": "taxonomy_term--unit", "id": "t40",
+                                             "meta": {"drupal_internal__target_id": 40}}}}},
+       {"type": "quantity--standard", "id": "q51", "attributes": {"drupal_internal__id": 51, "measure": "count",
+        "value": {"numerator": 12, "denominator": 1, "decimal": "12"}, "label": "bunches", "inventory_adjustment": None},
+        "relationships": {}}]
+TERMS = {"plant_type": [{"attributes": {"drupal_internal__tid": 30, "name": "Kale"}},
+                        {"attributes": {"drupal_internal__tid": 31, "name": "Tree"}}],
+         "unit": [{"attributes": {"drupal_internal__tid": 40, "name": "lbs"}}]}
+JPEG = b"\xff\xd8\xff\xe0 a picture of kale \xff\xd9"
+FILES = [{"type": "file--file", "id": "f70", "attributes": {
+    "drupal_internal__fid": 70, "filename": "kale.jpg", "filemime": "image/jpeg", "filesize": len(JPEG),
+    "created": "2025-06-01T08:00:00+00:00",
+    "uri": {"value": "private://farm/log/2025-06/kale.jpg", "url": "/system/files/farm/log/2025-06/kale.jpg"}}}]
+
+
+class Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+class FakeFarmOS:
+    """Answers like farmOS 3 does, one record to a page so paging is used."""
+
+    def __init__(self, password="pw", next_elsewhere=False):
+        self.password, self.next_elsewhere = password, next_elsewhere
+        self.seen = []
+
+    def __call__(self, req, timeout=None):
+        url = req.full_url
+        self.seen.append((url, req.headers.get("Authorization")))
+        if url == BASE + "/oauth/token":
+            form = dict(p.split("=", 1) for p in req.data.decode().split("&"))
+            if form.get("password") != self.password:
+                raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(b'{"error":"invalid_grant"}'))
+            return Resp(json.dumps({"access_token": "KEY", "token_type": "Bearer"}).encode())
+        assert req.headers.get("Authorization") == "Bearer KEY"
+        path = url[len(BASE):]
+        if path == "/api":
+            links = {"asset--" + k: {"href": BASE + "/api/asset/" + k} for k in ASSETS}
+            links.update({"log--" + k: {"href": BASE + "/api/log/" + k} for k in LOGS})
+            links.update({"taxonomy_term--" + k: {"href": BASE + "/api/taxonomy_term/" + k} for k in TERMS})
+            links.update({"quantity--standard": {"href": BASE + "/api/quantity/standard"},
+                          "file--file": {"href": BASE + "/api/file/file"}})
+            return Resp(json.dumps({"links": links}).encode())
+        if path.startswith("/system/files/"):
+            return Resp(JPEG)
+        kind, _, q = path.partition("?")
+        offset = int(q.split("page%5Boffset%5D=")[1].split("&")[0]) if "offset" in q else 0
+        parts = kind.strip("/").split("/")
+        rows = {"asset": ASSETS, "log": LOGS, "taxonomy_term": TERMS}.get(parts[1], {}).get(parts[2]) if len(parts) == 3 else None
+        if parts[1:] == ["quantity", "standard"]:
+            rows = QTY
+        if parts[1:] == ["file", "file"]:
+            rows = FILES
+        page = rows[offset:offset + 1]
+        links = {}
+        if offset + 1 < len(rows):
+            host = "https://elsewhere.example" if self.next_elsewhere else BASE
+            links["next"] = {"href": "%s%s?page%%5Boffset%%5D=%d&page%%5Blimit%%5D=1" % (host, kind, offset + 1)}
+        return Resp(json.dumps({"data": page, "links": links}).encode())
+
+
+class FarmOSAPITest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.farm = os.path.join(self.tmp.name, "farm.gpkg")
+        new_farm(self.farm, "Test farm", "Europe/Berlin")
+        self.bundle = os.path.join(self.tmp.name, "bundle")
+        self.fake = FakeFarmOS()
+        self.b = read(Client.sign_in(BASE, "me", "pw", opener=self.fake), self.bundle)
+        self.r = import_farmos(self.farm, self.bundle)
+        self.con = sqlite3.connect(self.farm)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_sign_in_needs_the_right_password_and_https(self):
+        with self.assertRaisesRegex(FarmOSError, "did not accept"):
+            Client.sign_in(BASE, "me", "wrong", opener=FakeFarmOS())
+        with self.assertRaisesRegex(FarmOSError, "https"):
+            Client.sign_in("http://farm.example", "me", "pw", opener=FakeFarmOS())
+
+    def test_reads_every_page_and_the_photo(self):
+        self.assertEqual(sorted(a["id"] for a in self.b["assets"]), [1, 2, 3, 4])
+        self.assertEqual(sorted(l["id"] for l in self.b["logs"]), [10, 11, 12, 13, 14])
+        self.assertEqual(self.b["assets"][[a["id"] for a in self.b["assets"]].index(3)]["plant_types"], ["Kale"])
+        with open(os.path.join(self.bundle, "files", "farm", "log", "2025-06", "kale.jpg"), "rb") as f:
+            self.assertEqual(f.read(), JPEG)
+        self.assertTrue(any("page%5Boffset%5D=1" in u for u, _ in self.fake.seen))   # the second page was asked for
+
+    def test_key_never_sent_elsewhere(self):
+        with self.assertRaisesRegex(FarmOSError, "another site"):
+            read(Client.sign_in(BASE, "me", "pw", opener=FakeFarmOS(next_elsewhere=True)), self.bundle + "2")
+
+    def test_plants_fields_and_the_whole_farm(self):
+        kale = self.con.execute("SELECT label, planted_on, area_uid, spot_uid FROM plantings WHERE uid='farmos-planting-10'").fetchone()
+        self.assertEqual(kale[0], "2025 Kale")
+        self.assertEqual(kale[1], "2025-03-31")                      # 23:30 UTC is the next morning in Berlin
+        self.assertEqual(kale[2], "farmos-asset-2")
+        self.assertIsNotNone(kale[3])
+        self.assertEqual(self.con.execute("SELECT common_name FROM species s JOIN plantings p ON p.species_uid=s.uid "
+                                          "WHERE p.uid='farmos-planting-10'").fetchone()[0], "Kale")
+        walnut = self.con.execute("SELECT label, planted_on, status, area_uid FROM plantings "
+                                  "WHERE uid='farmos-planting-asset-4'").fetchone()
+        self.assertEqual(walnut, ("Walnut by the gate", None, "finished", "farmos-asset-2"))  # its kind is its name: "Tree" is a form
+        self.assertEqual(self.con.execute("SELECT layer, name FROM areas WHERE uid='farmos-asset-2'").fetchone(), ("plot", "Bed 3"))
+        self.assertIsNone(self.con.execute("SELECT 1 FROM areas WHERE uid='farmos-asset-1'").fetchone())   # property: the farm
+
+    def test_log_types(self):
+        lot = self.con.execute("SELECT crop, planting_uid, weight_kg, count, day FROM harvest_lots WHERE uid='farmos-log-11'").fetchone()
+        self.assertEqual(lot, ("Kale", "farmos-planting-10", 6.804, 12, "2025-06-01"))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM media WHERE event_uid='farmos-log-11'").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT kind, subject_uid FROM events WHERE uid='farmos-log-12'").fetchone(),
+                         ("input_applied", "farmos-asset-2"))
+        self.assertEqual(self.con.execute("SELECT kind, subject_type FROM events WHERE uid='farmos-log-13'").fetchone(),
+                         ("pruned", "planting"))
+        self.assertIsNone(self.con.execute("SELECT 1 FROM events WHERE uid='farmos-log-14'").fetchone())
+        todo = self.con.execute("SELECT title, due FROM tasks WHERE json_extract(attrs,'$.farmos_log')=14").fetchone()
+        self.assertEqual(todo, ("Mend the fence", "2027-01-10"))
+
+    def test_again_adds_nothing(self):
+        before = [self.con.execute("SELECT count(*) FROM %s" % t).fetchone()[0]
+                  for t in ("plantings", "events", "harvest_lots", "tasks", "media", "areas")]
+        again = import_farmos(self.farm, self.bundle)
+        after = [self.con.execute("SELECT count(*) FROM %s" % t).fetchone()[0]
+                 for t in ("plantings", "events", "harvest_lots", "tasks", "media", "areas")]
+        self.assertEqual(before, after)
+        self.assertEqual(again["plants_added"], [])
+
+
+class FromTheAppTest(unittest.TestCase):
+    """The app's way: the engine signs in and imports in the background; the app asks how it is going."""
+
+    def test_start_progress_result(self):
+        import time
+        from unittest import mock
+        from farmstories.sync import FarmSync, SyncError
+        with tempfile.TemporaryDirectory() as d:
+            farm = os.path.join(d, "farm.gpkg")
+            new_farm(farm, "Test farm", "Europe/Berlin")
+            sync = FarmSync(farm)
+            with mock.patch("farmstories.importers.farmos_api.urllib.request.urlopen", FakeFarmOS()):
+                with self.assertRaises(SyncError):
+                    sync.farmos_start(BASE, "me", "")                     # a password is needed
+                st = sync.farmos_start(BASE, "me", "pw")
+                self.assertEqual(st["state"], "running")
+                for _ in range(100):
+                    if sync.farmos_status()["state"] != "running":
+                        break
+                    time.sleep(0.05)
+            st = sync.farmos_status()
+            self.assertEqual(st["state"], "done", st)
+            self.assertIn([1, "harvest lot"], st["report"]["lines"])
+            self.assertEqual(st["last"], {"url": BASE, "user": "me"})     # filled in next time
+            self.assertNotIn("pw", json.dumps(st))                         # the password is not kept
+            with mock.patch("farmstories.importers.farmos_api.urllib.request.urlopen", FakeFarmOS()):
+                sync.farmos_start(BASE, "me", "wrong")
+                for _ in range(100):
+                    if sync.farmos_status()["state"] != "running":
+                        break
+                    time.sleep(0.05)
+            self.assertEqual(sync.farmos_status()["state"], "failed")
+            self.assertIn("did not accept", sync.farmos_status()["error"])
+            sync.stop() if hasattr(sync, "stop") else None
+
+
+if __name__ == "__main__":
+    unittest.main()

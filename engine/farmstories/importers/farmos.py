@@ -15,7 +15,16 @@ What comes in, and how:
   farm file (not in reports, not sent to any AI, not shared with Hear The Wild).
 
 Every record keeps its farmOS id in its uid ('farmos-log-<id>', 'farmos-asset-<id>', 'farmos-file-<id>-<event>'),
-so importing again adds only what is new. Dates are farmOS times shown in the farm's time zone (India, UTC+5:30).
+so importing again adds only what is new. Dates are farmOS times shown in the farm's own time zone (Settings ›
+Location; India's if the farm has none yet).
+
+Any farm, not only the one this was first written for:
+- farmOS's log types decide what each log becomes: a seeding or transplanting of a plant is a planting; a harvest is a
+  harvest lot (Harvests page) on that plant; an input is feeding; maintenance, observations and lab tests keep their
+  meaning. An activity is "work", or what its name says (weeding, manure, ...). A log not done yet is a to-do.
+- A plant asset with no planting log is still a plant: at the place and point farmOS last moved it to.
+- A land asset of type "property" (or the only land asset) is the whole farm; fields, beds and paddocks are areas.
+- A plant's kind is its farmOS plant type ("Tomato"), unless the type only says its form ("Tree"): then its name.
 """
 from __future__ import annotations
 
@@ -30,16 +39,31 @@ import sqlite3
 import struct
 from typing import Any, Dict, List, Optional, Tuple
 
+from .. import book as _book
 from ..gpkg import blob_to_geojson, make_blob
 
 MATCH_M = 12.0
-TZ = dt.timezone(dt.timedelta(hours=5, minutes=30))
+# A plant type that only says what form the plant takes: its kind is then in the plant's name.
+FORM_WORDS = {"tree", "trees", "timber", "shrub", "shrubs", "climber", "climbers", "vine", "vines", "herb", "herbs",
+              "grass", "grasses", "palm", "palms", "creeper", "bush", "vegetable", "vegetables", "fruit", "fruits",
+              "flower", "flowers", "medicinal", "other", "plant", "plants", "crop", "crops"}
+# farmOS log type -> event kind (an activity is decided by its name, below)
+TYPE_KIND = {"input": "input_applied", "maintenance": "maintenance", "observation": "observation",
+             "lab_test": "measured", "medical": "observation", "birth": "observation", "purchase": "work", "sale": "work"}
+PLANTING_TYPES = ("seeding", "transplanting")
+UNIT_KG = {"kg": 1.0, "kgs": 1.0, "kilogram": 1.0, "kilograms": 1.0, "g": 0.001, "gram": 0.001, "grams": 0.001,
+           "lb": 0.45359237, "lbs": 0.45359237, "pound": 0.45359237, "pounds": 0.45359237, "t": 1000.0,
+           "tonne": 1000.0, "tonnes": 1000.0, "ton": 1000.0, "tons": 1000.0, "quintal": 100.0, "quintals": 100.0,
+           "oz": 0.028349523, "ounce": 0.028349523, "ounces": 0.028349523}
 PRIVATE_DOC = re.compile(r"deed|tax|receipt|invoice|bill|directory|developer|our docs|sale|patta|khata|survey|"
                          r"architecture|interior|fence|borewell", re.I)
 WORK = [  # (pattern on the log name, event kind)
     (r"^prepare manure|manure with|initial preparation of manure", "compost_made"),
-    (r"^distribute manure", "input_applied"),
-    (r"^weeding", "weeded"),
+    (r"^distribute manure|^(spread|apply|applied) (manure|compost|mulch)", "input_applied"),
+    (r"^weeding|^weed\b", "weeded"),
+    (r"^prun(e|ing)\b", "pruned"),
+    (r"^mulch(ing)?\b", "mulched"),
+    (r"^water(ing)?\b|^irrigat", "watered"),
     (r"distilled water|clean solar|junction box", "maintenance"),
 ]
 
@@ -49,8 +73,27 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _local(ts: int) -> str:
-    return dt.datetime.fromtimestamp(ts, TZ).strftime("%Y-%m-%dT%H:%M:%S+05:30")
+def farm_zone(con: sqlite3.Connection) -> dt.tzinfo:
+    """The farm's own clock: its named zone (summer time and all) when it has one, else its fixed offset."""
+    from ..counts import TZ_KEYS, tz_minutes
+    for k in TZ_KEYS:
+        try:
+            r = con.execute("SELECT value FROM farm_meta WHERE key=?", (k,)).fetchone()
+        except sqlite3.OperationalError:
+            break
+        v = str(r[0]).strip().strip('"') if r and r[0] else ""
+        if "/" in v:
+            try:
+                from zoneinfo import ZoneInfo
+                return ZoneInfo(v)
+            except Exception:  # noqa: BLE001 - not a zone this computer knows: use the offset
+                pass
+    return dt.timezone(dt.timedelta(minutes=tz_minutes(con)))
+
+
+def _kg(q: Dict[str, Any]) -> Optional[float]:
+    f = UNIT_KG.get((q.get("unit") or "").strip().lower().rstrip("."))
+    return round(q["value"] * f, 3) if f and q.get("value") is not None else None
 
 
 def _norm(s: Optional[str]) -> str:
@@ -140,11 +183,20 @@ class FarmOSImport:
         self.media_dir = os.path.splitext(farm_path)[0] + ".media"
         self.device = device
         self.now = _now()
+        self.zone = farm_zone(con)
         self.assets = {a["id"]: a for a in self.b["assets"]}
         self.files = {int(k): v for k, v in self.b["files"].items()}
+        lands = [a for a in self.b["assets"] if a["type"] == "land"]
+        # The whole farm: a land asset of type "property", else the only land asset there is.
+        self.farm_land = {a["id"] for a in lands if (a.get("land_type") or "").lower() == "property"} or (
+            {lands[0]["id"]} if len(lands) == 1 else set())
+        self.plant_of: Dict[int, str] = {}          # farmOS plant asset -> its planting in the farm file
         self.report: Dict[str, Any] = {"plants_matched": 0, "plants_added": [], "date_differs": [], "areas_matched": [],
                                        "areas_added": [], "events": 0, "photos": 0, "documents": 0, "private_documents": 0,
-                                       "skipped_existing": 0, "species_added": []}
+                                       "skipped_existing": 0, "species_added": [], "harvests": 0, "todos": 0}
+
+    def _local(self, ts: int) -> str:
+        return dt.datetime.fromtimestamp(ts, self.zone).isoformat(timespec="seconds")
 
     # --- rows
     def _insert(self, table: str, **kw: Any) -> str:
@@ -160,6 +212,17 @@ class FarmOSImport:
         return self.con.execute("SELECT 1 FROM %s WHERE uid=?" % table, (uid,)).fetchone() is not None
 
     # --- matching
+    def _kind(self, plant: Optional[Dict[str, Any]], fallback: str) -> Tuple[str, Optional[str]]:
+        """(the plant's kind, its own name when that says more): a farmOS plant type like "Tomato" is the kind; a type
+        that only says the form ("Tree") leaves the kind in the plant's name."""
+        if not plant:
+            return fallback, None
+        kinds = [t for t in plant.get("plant_types") or [] if t and t.strip().lower() not in FORM_WORDS]
+        if kinds:
+            same = plant["name"].strip().lower() in ("", kinds[0].strip().lower())
+            return kinds[0], (None if same else plant["name"].strip())
+        return plant["name"] or fallback, None
+
     def _species(self, name: str, plant_types: List[str]) -> str:
         # Every way the name is written: "Wrightia Tinctoria (Beppali)" is also "Beppali"; "Ram Phal" is "Ramphal".
         wants = {_norm(name)} | {_norm(x) for x in re.findall(r"\((.*?)\)", name)} | {_norm(x) for x in name.split("/")}
@@ -178,18 +241,19 @@ class FarmOSImport:
                         best, score = uid, s
         if best and score >= 0.5:
             return best
-        uid = "farmos-species-" + re.sub(r"[^a-z]+", "-", name.lower()).strip("-")
+        uid = "farmos-species-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         if not self._has("species", uid):
-            layer = "Canopy" if {"Tree", "Timber"} & set(plant_types) else "Climber" if "Climber" in plant_types else None
-            self._insert("species", uid=uid, common_name=name, canopy_layer=layer,
-                         growth_form=(plant_types or [None])[0],
+            types = set(plant_types)
+            layer = "Canopy" if {"Tree", "Timber"} & types else "Climber" if "Climber" in types else None
+            forms = [t for t in plant_types if t and t.strip().lower() in FORM_WORDS]
+            self._insert("species", uid=uid, common_name=name, canopy_layer=layer, growth_form=(forms or [None])[0],
                          attrs=json.dumps({"farmos_types": plant_types}, ensure_ascii=False))
             self.report["species_added"].append(name)
         return uid
 
     def _area(self, a: Dict[str, Any]) -> Optional[str]:
         """A farmOS location asset (group, land, structure, water, compost) as a farm-file area."""
-        if a["type"] == "land":
+        if a["type"] == "land" and a["id"] in self.farm_land:
             return None                                   # the whole farm
         uid = "farmos-asset-%d" % a["id"]
         if self._has("areas", uid):
@@ -208,18 +272,31 @@ class FarmOSImport:
             if pair not in self.report["areas_matched"]:
                 self.report["areas_matched"].append(pair)
             return best
-        layer = {"group": "grove", "structure": "building", "water": "water", "compost": "compost"}.get(a["type"], "grove")
+        layer = {"group": "grove", "structure": "building", "water": "water", "compost": "compost",
+                 "land": "plot"}.get(a["type"], "grove")
         self._insert("areas", uid=uid, layer=layer, name=a["name"], notes=a["notes"],
                      attrs=json.dumps({"from": "farmOS", "farmos_id": a["id"]}), geom=wkt_to_blob(a["geometry"]))
         self.report["areas_added"].append(a["name"])
         return uid
 
-    def _subject(self, log: Dict[str, Any]) -> Tuple[str, Optional[str]]:
-        for i in log["locations"] + log["assets"]:
+    def _place(self, ids: List[int]) -> Optional[str]:
+        """The first of these farmOS assets that is a place, as an area (None: the whole farm, or no place)."""
+        for i in ids:
             a = self.assets.get(i)
-            if a and a["type"] in ("group", "structure", "water", "compost"):
-                return "area", self._area(a)
-        return "farm", None
+            if a and (a["type"] in ("group", "structure", "water", "compost", "land")):
+                return self._area(a)
+        return None
+
+    def _subject(self, log: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+        for i in log["assets"]:
+            if i in self.plant_of:
+                return "planting", self.plant_of[i]
+        for i in log["assets"]:
+            a = self.assets.get(i)
+            if a and a["type"] in ("equipment", "sensor", "material") and self._has("spots", "farmos-asset-%d" % i):
+                return "spot", "farmos-asset-%d" % i
+        area = self._place(log["locations"] + log["assets"])
+        return ("area", area) if area else ("farm", None)
 
     # --- files
     def _media(self, event_uid: str, fids: List[int], taken: Optional[str], private: bool = False) -> None:
@@ -264,69 +341,175 @@ class FarmOSImport:
         return uid
 
     # --- the parts
+    def _is_planting(self, log: Dict[str, Any]) -> bool:
+        if re.match(r"^(plant\b|.*initial planting)", log["name"], re.I):
+            return True
+        return log["type"] in PLANTING_TYPES and any(self.assets.get(i, {}).get("type") == "plant" for i in log["assets"])
+
     def plantings(self) -> None:
-        spots: Dict[str, List[Tuple[str, Tuple[float, float], Optional[str]]]] = {}
+        self.spots: Dict[str, List[Tuple[str, Tuple[float, float], Optional[str]]]] = {}
         for p_uid, sp_uid, geom, planted in self.con.execute(
                 "SELECT p.uid, p.species_uid, s.geom, p.planted_on FROM plantings p JOIN spots s ON s.uid=p.spot_uid "
                 "WHERE p.deleted_at IS NULL AND p.status IN ('alive','dead','finished','removed')"):
             pt = _point(geom)
             if pt:
-                spots.setdefault(sp_uid, []).append((p_uid, pt, planted))
-        used = {r[0] for r in self.con.execute("SELECT subject_uid FROM events WHERE uid LIKE 'farmos-log-%' AND kind='planted'")}
+                self.spots.setdefault(sp_uid, []).append((p_uid, pt, planted))
+        self.used = {r[0] for r in self.con.execute(
+            "SELECT subject_uid FROM events WHERE uid LIKE 'farmos-%' AND kind='planted'")}
         for log in self.b["logs"]:
-            if not re.match(r"^(plant\b|.*initial planting)", log["name"], re.I):
+            if not self._is_planting(log) or log.get("status") == "pending":
                 continue
             uid = "farmos-log-%d" % log["id"]
             plant = next((self.assets[i] for i in log["assets"] if self.assets.get(i, {}).get("type") == "plant"), None)
-            kind_name = plant["name"] if plant else re.sub(r"(?i)^plant\s+|\s+(sapling|cuttings?)$|initial planting", "", log["name"]).strip()
+            guess = re.sub(r"(?i)^(plant|seed|sow|transplant)\s+|\s+(sapling|saplings|seedlings?|cuttings?)$|initial planting",
+                           "", log["name"]).strip()
+            kind_name, label = self._kind(plant, guess)
             sp = self._species(kind_name, plant["plant_types"] if plant else [])
-            at = _local(log["timestamp"])
-            grove = next((self.assets[i] for i in log["locations"] if self.assets.get(i, {}).get("type") == "group"), None)
-            area_uid = self._area(grove) if grove else None
+            at = self._local(log["timestamp"])
+            area_uid = self._place(log["locations"]) or (self._place(plant.get("now_locations") or []) if plant else None)
             src = re.search(r"(?:from|got this from|got these cuttings from)\s+([^.\n]+)", log["notes"] or "", re.I)
             points = wkt_points(log["geometry"]) or [None]
             count = next((q["value"] for q in log["quantities"] if q.get("value")), None)
             first = uid if len(points) == 1 else uid + "-1"
             for n, blob in enumerate(points):
                 one = uid if len(points) == 1 else "%s-%d" % (uid, n + 1)
-                if self._has("events", one):
-                    self.report["skipped_existing"] += 1
-                    continue
-                pt = _point(blob)
                 attrs = {"farmos_log": log["id"], "farmos_name": log["name"], "from": src.group(1).strip() if src else None,
                          "count": count, "of_points": len(points) if len(points) > 1 else None}
-                cands = sorted(((c, _metres(pt, c[1])) for c in spots.get(sp, []) if c[0] not in used), key=lambda x: x[1]) if pt else []
-                if cands and cands[0][1] <= MATCH_M:
-                    (p_uid, _, planted), d = cands[0]
-                    used.add(p_uid)
-                    self._event(one, at, "planted", ("planting", p_uid), log["notes"], dict(attrs, matched_m=round(d, 1)), blob)
-                    self.report["plants_matched"] += 1
-                    if planted and planted[:10] != at[:10]:
-                        self.report["date_differs"].append({"plant": p_uid, "kind": kind_name, "map": planted[:10], "farmos": at[:10]})
-                else:
-                    tail = one.split("farmos-log-")[1]
-                    spot, p_uid = "farmos-spot-%s" % tail, "farmos-planting-%s" % tail
-                    if blob is not None and not self._has("spots", spot):
-                        self._insert("spots", uid=spot, layer="plant_spot", name=kind_name, area_uid=area_uid,
-                                     attrs=json.dumps({"from": "farmOS"}), geom=blob)
-                    self._insert("plantings", uid=p_uid, spot_uid=spot if blob is not None else None, area_uid=area_uid,
-                                 species_uid=sp, label=kind_name, planted_on=at[:10], source=attrs["from"], status="alive",
-                                 notes="From farmOS; not on the map before this import. Check it is still there.",
-                                 attrs=json.dumps({"from": "farmOS", "farmos_log": log["id"], "check": True}))
-                    self._event(one, at, "planted", ("planting", p_uid), log["notes"], attrs, blob)
-                    self.report["plants_added"].append(kind_name)
+                p_uid = self._plant(one, at, sp, kind_name, label, blob, area_uid, attrs, log["notes"],
+                                    plant.get("status") if plant else None)
+                if plant and p_uid and plant["id"] not in self.plant_of:
+                    self.plant_of[plant["id"]] = p_uid
             self._media(first, log["images"] + log["files"], at)
+
+    def _plant(self, one: str, at: str, sp: str, kind_name: str, label: Optional[str], blob: Optional[bytes],
+               area_uid: Optional[str], attrs: Dict[str, Any], notes: Optional[str], status: Optional[str],
+               dated: bool = True) -> Optional[str]:
+        """One plant's planting: the plant of that kind already on the map within MATCH_M metres, else a new plant.
+        `dated` False: farmOS never said when it was planted, so no planting date and no 'planted' moment."""
+        if not dated:
+            tail = one.split("farmos-", 1)[1]
+            if self._has("plantings", "farmos-planting-%s" % tail):
+                self.report["skipped_existing"] += 1
+                return "farmos-planting-%s" % tail
+            r = self.con.execute("SELECT p.uid FROM plantings p WHERE json_extract(p.attrs,'$.farmos_asset')=?",
+                                 (attrs.get("farmos_asset"),)).fetchone()
+            if r:
+                self.report["skipped_existing"] += 1
+                return r[0]
+        elif self._has("events", one):
+            self.report["skipped_existing"] += 1
+            r = self.con.execute("SELECT subject_uid FROM events WHERE uid=?", (one,)).fetchone()
+            return r[0] if r else None
+        pt = _point(blob)
+        cands = sorted(((c, _metres(pt, c[1])) for c in self.spots.get(sp, []) if c[0] not in self.used),
+                       key=lambda x: x[1]) if pt else []
+        if cands and cands[0][1] <= MATCH_M:
+            (p_uid, _, planted), d = cands[0]
+            self.used.add(p_uid)
+            if not dated:              # the farmOS plant is this plant on the map: remember it, nothing else to say
+                self.con.execute("UPDATE plantings SET attrs=json_set(COALESCE(attrs,'{}'), '$.farmos_asset', ?) WHERE uid=?",
+                                 (attrs.get("farmos_asset"), p_uid))
+                self.report["plants_matched"] += 1
+                return p_uid
+            self._event(one, at, "planted", ("planting", p_uid), notes, dict(attrs, matched_m=round(d, 1)), blob)
+            self.report["plants_matched"] += 1
+            if planted and planted[:10] != at[:10]:
+                self.report["date_differs"].append({"plant": p_uid, "kind": kind_name, "map": planted[:10], "farmos": at[:10]})
+            return p_uid
+        tail = one.split("farmos-", 1)[1].replace("log-", "", 1)
+        spot, p_uid = "farmos-spot-%s" % tail, "farmos-planting-%s" % tail
+        if blob is not None and not self._has("spots", spot):
+            self._insert("spots", uid=spot, layer="plant_spot", name=label or kind_name, area_uid=area_uid,
+                         attrs=json.dumps({"from": "farmOS"}), geom=blob)
+        self._insert("plantings", uid=p_uid, spot_uid=spot if blob is not None else None, area_uid=area_uid,
+                     species_uid=sp, label=label or kind_name, planted_on=at[:10] if dated else None,
+                     source=attrs.get("from"), status="finished" if status == "archived" else "alive",
+                     notes=("From farmOS; not on the map before this import. Check it is still there." if dated else
+                            "From farmOS, which has no planting date for it (in farmOS since %s)." % at[:10]) +
+                           ("\n" + notes if notes and not dated else ""),
+                     attrs=json.dumps({"from": "farmOS", "farmos_log": attrs.get("farmos_log"),
+                                       "farmos_asset": attrs.get("farmos_asset"), "check": True}))
+        if dated:
+            self._event(one, at, "planted", ("planting", p_uid), notes, attrs, blob)
+        self.report["plants_added"].append(label or kind_name)
+        self.used.add(p_uid)
+        return p_uid
+
+    def plant_assets(self) -> None:
+        """farmOS plants no planting log names: still plants, where farmOS last put them."""
+        named = {i for log in self.b["logs"] if self._is_planting(log) for i in log["assets"]}
+        first_seen: Dict[int, int] = {}
+        for log in self.b["logs"]:
+            for i in log["assets"]:
+                first_seen[i] = min(first_seen.get(i, log["timestamp"]), log["timestamp"])
+        for a in self.b["assets"]:
+            if a["type"] != "plant" or a["id"] in named:
+                continue
+            kind_name, label = self._kind(a, a["name"])
+            sp = self._species(kind_name, a["plant_types"])
+            at = self._local(first_seen.get(a["id"], a["created"]))
+            blob = (wkt_points(a.get("now_geometry") or a.get("geometry")) or [None])[0]
+            area_uid = self._place(a.get("now_locations") or [])
+            p_uid = self._plant("farmos-asset-%d" % a["id"], at, sp, kind_name, label, blob, area_uid,
+                                {"farmos_asset": a["id"], "farmos_name": a["name"]}, a["notes"], a["status"], dated=False)
+            if p_uid:
+                self.plant_of[a["id"]] = p_uid
+            if p_uid and (a["images"] or a["files"]):          # its photos, as a moment of its own
+                rec = "farmos-asset-%d-record" % a["id"]
+                if self._event(rec, self._local(a["created"]), "photo", ("planting", p_uid), None,
+                               {"farmos_asset": a["id"], "about": a["name"]}):
+                    self._media(rec, a["images"] + a["files"], self._local(a["created"]))
+
+    def harvest(self, log: Dict[str, Any]) -> None:
+        """A farmOS harvest log as a harvest lot, on its plant when it names one."""
+        uid = "farmos-log-%d" % log["id"]
+        if self._has("harvest_lots", uid):
+            self.report["skipped_existing"] += 1
+            return
+        plant = next((self.assets[i] for i in log["assets"] if self.assets.get(i, {}).get("type") == "plant"), None)
+        crop, _ = self._kind(plant, re.sub(r"(?i)^harvest(ed)?\s+", "", log["name"]).strip() or log["name"])
+        planting = self.plant_of.get(plant["id"]) if plant else None
+        kg = next((_kg(q) for q in log["quantities"] if (q.get("measure") in (None, "weight")) and _kg(q) is not None), None)
+        n = next((int(q["value"]) for q in log["quantities"] if q.get("value") is not None and (
+            q.get("measure") == "count" or (q.get("unit") or "").lower() in ("count", "pieces", "nos", "fruits", "units"))), None)
+        other = [q for q in log["quantities"] if q.get("value") is not None and _kg(q) is None and q.get("measure") != "count"]
+        notes = "\n".join(x for x in (log["name"], log["notes"], "; ".join(
+            "%g %s" % (q["value"], q.get("unit") or q.get("measure") or "") for q in other)) if x)
+        body = {"uid": uid, "day": self._local(log["timestamp"])[:10], "crop": crop, "notes": notes,
+                "species_uid": self._species(crop, plant["plant_types"]) if plant else None, "planting_uid": planting,
+                "area_uid": self._place(log["locations"]) or (self._place(plant.get("now_locations") or []) if plant else None),
+                "weight_kg": kg, "count": n}
+        _book.add(self.con, "harvest_lots", {k: v for k, v in body.items() if v not in (None, "")}, self.device)
+        self.report["harvests"] += 1
+        self._media(uid, log["images"] + log["files"], self._local(log["timestamp"]))
+
+    def todo(self, log: Dict[str, Any]) -> None:
+        """A farmOS log not done yet: a to-do in the planner (once)."""
+        if self.con.execute("SELECT 1 FROM tasks WHERE json_extract(attrs,'$.farmos_log')=?", (log["id"],)).fetchone():
+            self.report["skipped_existing"] += 1
+            return
+        from .. import tasks as _tasks
+        sub = self._subject(log)
+        _tasks.add(self.con, {"title": log["name"] or "farmOS %s" % log["type"], "notes": log["notes"],
+                              "due": self._local(log["timestamp"])[:10], "subject_uid": sub[1],
+                              "attrs": {"farmos_log": log["id"], "from": "farmOS"}})
+        self.report["todos"] += 1
 
     def other_logs(self) -> None:
         for log in self.b["logs"]:
-            if re.match(r"^(plant\b|.*initial planting)", log["name"], re.I):
+            if self._is_planting(log) and log.get("status") != "pending":
                 continue
-            kind = "observation" if log["type"] == "observation" else next(
-                (k for pat, k in WORK if re.search(pat, log["name"], re.I)), "work")
+            if log.get("status") == "pending":
+                self.todo(log)
+                continue
+            if log["type"] == "harvest":
+                self.harvest(log)
+                continue
+            kind = TYPE_KIND.get(log["type"]) or next((k for pat, k in WORK if re.search(pat, log["name"], re.I)), "work")
             if log["type"] == "observation" and re.match(r"^(weather|rain)", log["name"], re.I):
                 kind = "weather_note"
             uid = "farmos-log-%d" % log["id"]
-            at = _local(log["timestamp"])
+            at = self._local(log["timestamp"])
             q = next((x for x in log["quantities"] if x.get("value") is not None), None)
             made = self._event(uid, at, kind, self._subject(log), "\n".join(x for x in (log["name"], log["notes"]) if x),
                                {"farmos_log": log["id"], "farmos_type": log["type"], "categories": log["categories"],
@@ -336,7 +519,8 @@ class FarmOSImport:
 
     def assets_in(self) -> None:
         for a in self.b["assets"]:
-            if a["type"] in ("group", "structure", "water", "compost"):
+            farm = a["type"] == "land" and a["id"] in self.farm_land
+            if a["type"] in ("group", "structure", "water", "compost") or (a["type"] == "land" and not farm):
                 area = self._area(a)
                 subject = ("area", area)
             elif a["type"] in ("equipment", "sensor", "material"):
@@ -345,22 +529,23 @@ class FarmOSImport:
                     self._insert("spots", uid=spot, layer=a["type"], name=a["name"], notes=a["notes"],
                                  attrs=json.dumps({"from": "farmOS", "farmos_id": a["id"]}))
                 subject = ("spot", spot)
-            elif a["type"] == "land":
+            elif farm:
                 subject = ("farm", None)
             else:
                 continue
-            if not (a["images"] or a["files"] or (a["type"] == "land" and a["notes"])):
+            if not (a["images"] or a["files"] or (farm and a["notes"])):
                 continue
             uid = "farmos-asset-%d-record" % a["id"]
-            made = self._event(uid, _local(a["created"]), "document" if a["files"] else "photo", subject,
-                               a["notes"] if a["type"] != "land" else None,
-                               {"farmos_asset": a["id"], "about": a["name"], "land_record": a["type"] == "land"})
+            made = self._event(uid, self._local(a["created"]), "document" if a["files"] else "photo", subject,
+                               a["notes"] if not farm else None,
+                               {"farmos_asset": a["id"], "about": a["name"], "land_record": farm})
             if made:
-                self._media(uid, a["images"] + a["files"], _local(a["created"]), private=a["type"] == "land")
+                self._media(uid, a["images"] + a["files"], self._local(a["created"]), private=farm)
 
     def run(self) -> Dict[str, Any]:
         self.assets_in()
         self.plantings()
+        self.plant_assets()
         self.other_logs()
         from .farmos_assets import from_spots
         self.con.commit()
@@ -369,6 +554,29 @@ class FarmOSImport:
                      source_sha256=_sha(os.path.join(self.bundle, "farmos.json")), report_json=json.dumps(self.report))
         self.con.commit()
         return self.report
+
+
+def summary(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """What came in, in the farmer's words (the app and the command both show this)."""
+    priv = rep.get("private_documents", 0)
+    lines = [(rep.get("plants_matched"), "plant already on your map got its farmOS history",
+              "plants already on your map got their farmOS history"),
+             (len(rep.get("plants_added") or []), "new plant (marked 'check it is still there' on the map)",
+              "new plants (marked 'check it is still there' on the map)"),
+             (len(rep.get("areas_added") or []), "new area", "new areas"),
+             (len(rep.get("areas_matched") or []), "area matched by name", "areas matched by name"),
+             (rep.get("events"), "moment in the farm's story", "moments in the farm's story"),
+             (rep.get("harvests"), "harvest lot", "harvest lots"),
+             (rep.get("todos"), "to-do (a log not done yet)", "to-dos (logs not done yet)"),
+             (rep.get("photos"), "photo", "photos"),
+             (rep.get("documents"), "document" + (" (kept private)" if priv else ""),
+              "documents" + (" (%d kept private)" % priv if priv else "")),
+             (rep.get("skipped_existing"), "record already here from an earlier import",
+              "records already here from an earlier import")]
+    lines = [(n, one if n == 1 else many) for n, one, many in lines]
+    return {"lines": [[n, label] for n, label in lines if n],
+            "new_plants": (rep.get("plants_added") or [])[:50],
+            "date_differs": [{"kind": d["kind"], "map": d["map"], "farmos": d["farmos"]} for d in rep.get("date_differs") or []][:50]}
 
 
 def import_farmos(farm_path: str, bundle: str) -> Dict[str, Any]:

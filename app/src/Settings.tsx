@@ -9,6 +9,7 @@ import { CHOICES, getUnits, IMPERIAL, METRIC, setUnits, type Units } from './lib
 import { LocationBox } from './Location'
 import { MailSettingsBox } from './Mail'
 import { BackupBox } from './Backup'
+import { FarmOSBox } from './FarmOS'
 import { setTextSize, textSize, TEXT_SIZES } from './lib/textsize'
 import { farmLabel, hasHost, hostAlone, hostPick, hostStop, revealFile, SERVER, shortPath, type FarmHost } from './lib/farmhost'
 
@@ -23,6 +24,7 @@ const SECTIONS: Sec[] = [
   { id: 'units', title: 'Units', blurb: 'Metric or imperial on this computer', icon: I('M3 17l14-14 4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2') },
   { id: 'text', title: 'Text size', blurb: 'Bigger words on this computer', icon: I('M4 19L9 5l5 14M5.8 14h6.4M15 19l3-8 3 8M15.9 16.6h4.2') },
   { id: 'mail', title: 'Email alerts', blurb: 'Morning to-dos, rain and certificate reminders', icon: I('M3 6h18v12H3zM3 7l9 6 9-6'), needsFarm: true },
+  { id: 'farmos', title: 'Bring in from farmOS', blurb: 'Your farmOS history, read once into this farm', icon: I('M4 20h16M6 20V10l6-5 6 5v10M10 20v-5h4v5M3 4l3 3M21 4l-3 3'), needsFarm: true },
   { id: 'backup', title: 'Backups', blurb: 'Locked copies in your cloud folder', icon: I('M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18zM12 10v6M9.5 13.5L12 16l2.5-2.5'), needsFarm: true },
 ]
 
@@ -243,6 +245,7 @@ export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onN
           {card('units', <UnitsCard />)}
           {card('text', <TextSizeCard />)}
           {card('mail', <MailSettingsBox settings={settings} />)}
+          {card('farmos', <FarmOSBox settings={settings} />)}
           {card('backup', <BackupBox settings={settings} />)}
         </div>
       </div>

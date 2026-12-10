@@ -3316,3 +3316,14 @@ p.where.away { cursor: default; }
 .cc-est { color: var(--ochre); }
 .g-next ul { margin: 6px 0; padding-left: 18px; }
 @media (prefers-reduced-motion: reduce) { .g-tile, .g-months .bar i, .crop-card, .cc-meter .fg { animation: none !important; } .crop-card:hover { transform: none; } }
+
+/* Settings › Bring in from farmOS */
+.farmos-step { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; font-weight: 600; color: var(--ink); }
+.farmos-step small { flex-basis: 100%; font-weight: 400; color: var(--muted); margin-left: 26px; }
+.farmos-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: var(--brand); animation: farmos-spin .9s linear infinite; }
+@keyframes farmos-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .farmos-spin { animation: none; border-top-color: var(--rule); } }
+.farmos-done { margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: var(--brand-wash); }
+.farmos-lines { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; }
+.farmos-lines li { display: flex; gap: 10px; align-items: baseline; }
+.farmos-lines b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }

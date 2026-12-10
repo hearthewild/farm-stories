@@ -104,6 +104,55 @@ def _stop_when_stdin_closes(srv) -> None:
     threading.Thread(target=watch, name="stop-when-stdin-closes", daemon=True).start()
 
 
+def _farmos(args) -> int:
+    import getpass
+    import shutil
+    import tempfile
+    from .importers.farmos import import_farmos
+    from .importers.farmos_api import Client, FarmOSError, read
+    from .schema import upgrade
+    if not os.path.isfile(args.farm):
+        print("No farm file at %s. Make one first in the app, or: python -m farmstories new FILE --name NAME"
+              % args.farm, file=sys.stderr)
+        return 1
+    tmp = None
+    try:
+        if args.bundle:
+            bundle = args.bundle
+        else:
+            if not args.url:
+                print("Say where your farmOS is: --url https://myfarm.farmos.net", file=sys.stderr)
+                return 1
+            if os.environ.get("FARMOS_TOKEN"):
+                c = Client(args.url, os.environ["FARMOS_TOKEN"])
+            else:
+                user = args.user or input("farmOS username: ").strip()
+                pw = os.environ.get("FARMOS_PASSWORD") or getpass.getpass("farmOS password (not shown, not saved): ")
+                c = Client.sign_in(args.url, user, pw)
+            bundle = args.keep or tempfile.mkdtemp(prefix="farmos-")
+            tmp = None if args.keep else bundle
+            print("Reading %s ..." % c.url)
+            read(c, bundle, lambda s: print("  " + s))
+        con = sqlite3.connect(args.farm)
+        upgrade(con)
+        con.close()
+        rep = import_farmos(args.farm, bundle)
+    except FarmOSError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+    from .importers.farmos import summary
+    sm = summary(rep)
+    print("Brought in from farmOS:")
+    for n, label in sm["lines"]:
+        print("  %5d  %s" % (n, label))
+    for d in sm["date_differs"]:
+        print("  %s: planted %s on your map, %s in farmOS (the map's date was kept)" % (d["kind"], d["map"], d["farmos"]))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="farmstories")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -139,6 +188,12 @@ def main(argv=None) -> int:
     nw.add_argument("out")
     nw.add_argument("--name", required=True)
     nw.add_argument("--timezone", default="", help="the farm's time zone (default: this computer's)")
+    fo = sub.add_parser("farmos", help="bring a farmOS 3 farm's history into a farm file (docs/INSTALL.md#farmos)")
+    fo.add_argument("farm", help="the farm file (close Farm Stories first)")
+    fo.add_argument("--url", help="your farmOS address, e.g. https://myfarm.farmos.net")
+    fo.add_argument("--user", help="your farmOS username (the password is asked for, or FARMOS_PASSWORD)")
+    fo.add_argument("--bundle", metavar="DIR", help="instead: a bundle farmos_dump made from the farmOS database")
+    fo.add_argument("--keep", metavar="DIR", help="keep what was read from farmOS in DIR (default: a temporary folder)")
     dm = sub.add_parser("demo")
     dm.add_argument("out")
     dm.add_argument("--force", action="store_true", help="replace a file already there")
@@ -154,6 +209,8 @@ def main(argv=None) -> int:
         from .newfarm import new_farm
         print(json.dumps(new_farm(args.out, args.name, args.timezone)))
         return 0
+    if args.cmd == "farmos":
+        return _farmos(args)
     if args.cmd == "demo":
         import datetime as _dt
         from .demo import build, made_on

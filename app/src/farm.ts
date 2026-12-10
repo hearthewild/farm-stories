@@ -537,6 +537,16 @@ export type HarvestCalc = {
 export const harvestCalc = (s: Settings, b: { area_m2: number; surface: string; tank_l: number; use_l_day: number; roofs?: string[] }) =>
   call<HarvestCalc>(s, '/water/harvest', json(b))
 export const getBackup = (s: Settings) => call<BackupSettings>(s, '/backup')
+
+// ---------------------------------------------------------------- farmOS: bring a farm's history across, once
+export type FarmOSStatus = {
+  state: 'idle' | 'running' | 'done' | 'failed'; step?: string; error?: string; started?: string; finished?: string
+  report?: { lines: [number, string][]; new_plants: string[]; date_differs: { kind: string; map: string; farmos: string }[] }
+  last: { url: string; user: string }
+}
+export const getFarmOS = (s: Settings) => call<FarmOSStatus>(s, '/import/farmos')
+export const startFarmOS = (s: Settings, url: string, username: string, password: string) =>
+  call<FarmOSStatus>(s, '/import/farmos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, username, password }) })
 export const saveBackup = (s: Settings, b: Partial<BackupSettings> & { password?: string }) => call<BackupSettings>(s, '/backup', { ...json(b), method: 'PUT' })
 export const runBackup = (s: Settings) => call<{ started: boolean }>(s, '/backup/run', { method: 'POST', ...json({}) })
 export const checkBackup = (s: Settings, file: string, password?: string) => call<{ ok: boolean; bytes: number; made: string; has: string[] }>(s, '/backup/check', { method: 'POST', ...json({ file, password }) })

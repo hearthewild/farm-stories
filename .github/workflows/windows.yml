@@ -132,7 +132,15 @@ jobs:
           for f in *.exe; do mv "$f" Farm-Stories-windows-setup.exe; done
           for f in *.msi; do mv "$f" Farm-Stories-windows.msi; done
           cd ..
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+          # GitHub sometimes answers 500 for a moment: try again, and never make a second draft.
+          for i in 1 2 3 4 5; do
+            gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft \
-              --title "Farm Stories $GITHUB_REF_NAME" --notes "What changed: CHANGELOG.md. How to install: docs/INSTALL.md." || true
-          gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --clobber
+              --title "Farm Stories $GITHUB_REF_NAME" --notes "What changed: CHANGELOG.md. How to install: docs/INSTALL.md." && break
+            sleep $((i * 15))
+          done
+          for i in 1 2 3 4 5; do
+            gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --clobber && break
+            [ "$i" = 5 ] && exit 1
+            sleep $((i * 15))
+          done

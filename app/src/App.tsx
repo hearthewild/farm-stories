@@ -593,7 +593,7 @@ export default function App() {
 
                 {p.to_check && p.status === 'alive' && (
                   <div className="pt-check">
-                    <p><strong>Is it still there?</strong> Only farmOS knew of this plant: it isn't on your QGIS map yet. Have a look on the ground.</p>
+                    <p><strong>Is it still there?</strong> It came from farmOS and wasn't on your map before. Have a look on the ground.</p>
                     {live ? (
                       <div className="pt-row">
                         <button className="solid" disabled={!!checking} onClick={() => checkPlant('here')}>{checking === 'here' ? 'Saving…' : 'It’s here'}</button>

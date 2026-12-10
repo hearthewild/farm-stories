@@ -1,5 +1,18 @@
 # What changed
 
+## 0.9.2 (beta)
+
+**Bring your history from farmOS.** Kept your farm in [farmOS](https://farmos.org) 3, your own or hosted? Open
+**Settings › Bring in from farmOS**, type its address, your username and password, and Farm Stories reads it all in:
+
+- your plants and fields, plantings, harvests, feeding, work, observations, equipment, photos and documents;
+- logs not done yet become to-dos; harvests become harvest lots in kg;
+- a plant already on your map gets its farmOS history instead of a copy;
+- times land on your farm's own days, in its time zone.
+
+Nothing changes in farmOS, and the password is used once and not saved. Run it again any time: only what is new is
+added. On a farm with its own server, the server does the import. There is also a command for very large farms.
+
 ## 0.9.1 (beta)
 
 **What to grow**, much improved:

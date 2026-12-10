@@ -1,0 +1,83 @@
+// Settings › Bring in from farmOS: a farm kept in farmOS 3 (hosted or your own) read once into this farm. The engine
+// does the work in the background, on the computer or server where the farm lives; this card starts it and shows how
+// it is going. The password goes to the engine once, to sign in to farmOS; it is not kept anywhere.
+import { useCallback, useEffect, useState } from 'react'
+import { getFarmOS, startFarmOS, type FarmOSStatus, type Settings } from './farm'
+
+export function FarmOSBox({ settings }: { settings: Settings }) {
+  const [st, setSt] = useState<FarmOSStatus | null>(null)
+  const [url, setUrl] = useState('')
+  const [user, setUser] = useState('')
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState('')
+  const load = useCallback(() => getFarmOS(settings).then((s) => {
+    setSt(s)
+    setUrl((u) => u || s.last.url)
+    setUser((u) => u || s.last.user)
+  }).catch((e: Error) => setMsg(e.message)), [settings])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => {                                 // while it runs, look again every two seconds
+    if (st?.state !== 'running') return
+    const t = window.setTimeout(() => void load(), 2000)
+    return () => window.clearTimeout(t)
+  }, [st, load])
+  const running = st?.state === 'running'
+  const start = async () => {
+    setMsg('')
+    try { setSt(await startFarmOS(settings, url.trim(), user.trim(), pw)); setPw('') } catch (e) { setMsg((e as Error).message) }
+  }
+  return (
+    <div className="farmos">
+      <p className="hint">Kept your farm in <a href="https://farmos.org" target="_blank" rel="noreferrer">farmOS</a>? Bring its
+        history here: plants and fields, plantings, harvests, feeding, work, observations, equipment, photos and documents.
+        Nothing changes in farmOS. Your password is used once to sign in, and is not saved.</p>
+      <div className="set-grid three">
+        <label>farmOS address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://myfarm.farmos.net"
+          disabled={running} spellCheck={false} autoCapitalize="off" /></label>
+        <label>Username<input value={user} onChange={(e) => setUser(e.target.value)} disabled={running}
+          spellCheck={false} autoCapitalize="off" autoComplete="off" /></label>
+        <label>Password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} disabled={running}
+          autoComplete="off" onKeyDown={(e) => { if (e.key === 'Enter' && url && user && pw) void start() }} /></label>
+      </div>
+      <div className="row">
+        <button type="button" className="primary" disabled={running || !url.trim() || !user.trim() || !pw} onClick={() => void start()}>
+          {running ? 'Bringing it in…' : st?.state === 'done' ? 'Bring in what is new' : 'Bring in my farmOS history'}</button>
+      </div>
+      {running && <p className="farmos-step" role="status"><span className="farmos-spin" aria-hidden="true" />{st?.step || 'Working'}…
+        <small>Photos can take a few minutes. You can close Settings; it carries on.</small></p>}
+      {st?.state === 'failed' && <p className="err" role="alert">{st.error}</p>}
+      {msg && <p className="err" role="alert">{msg}</p>}
+      {st?.state === 'done' && st.report && <div className="farmos-done" role="status">
+        <p className="eyebrow">Brought in{st.finished ? ` · ${new Date(st.finished).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}</p>
+        {st.report.lines.length ? <ul className="farmos-lines">
+          {st.report.lines.map(([n, label]) => <li key={label}><b>{n.toLocaleString()}</b>{label}</li>)}
+        </ul> : <p className="hint">Nothing in farmOS to bring in.</p>}
+        {st.report.new_plants.length > 0 && <p className="hint">New plants are on the map, marked to check they are still
+          there: {st.report.new_plants.slice(0, 8).join(', ')}{st.report.new_plants.length > 8 ? ` and ${st.report.new_plants.length - 8} more` : ''}.</p>}
+        {st.report.date_differs.length > 0 && <details className="set-more"><summary>
+          {st.report.date_differs.length} planting date{st.report.date_differs.length === 1 ? '' : 's'} differ from your map (your map's were kept)</summary>
+          <ul>{st.report.date_differs.map((d, i) => <li key={i}>{d.kind}: {d.map} on your map, {d.farmos} in farmOS</li>)}</ul>
+        </details>}
+        <p className="hint">Run it again any time: only what is new in farmOS is added.</p>
+      </div>}
+      <details className="set-more"><summary>What comes in, and where</summary>
+        <ul className="hint">
+          <li>A <b>seeding</b> or <b>transplanting</b> of a plant is its planting, with date, place and spot. A plant of the same kind
+            already on your map, within 12 m, gets the farmOS history instead of a copy.</li>
+          <li>A plant's kind is its farmOS plant type ("Tomato"); a type that only says its form ("Tree") leaves the kind to its name.</li>
+          <li><b>Harvests</b> become harvest lots (in kg) on their plant; <b>inputs</b> are feeding; <b>maintenance</b>,
+            <b> observations</b> and <b>lab tests</b> keep their meaning; an <b>activity</b> is work, or pruning, weeding,
+            mulching or watering when its name says so.</li>
+          <li>Logs <b>not done yet</b> become to-dos. Fields, beds and buildings become areas; the land of type "property" is the
+            whole farm, and its papers stay private. Equipment goes in the machines list.</li>
+          <li>Times land on your farm's days in its own time zone (Location, above).</li>
+        </ul>
+      </details>
+      <details className="set-more"><summary>farmOS says apps can't sign in?</summary>
+        <p className="hint">A farmOS administrator turns on the modules <b>Default API Consumer</b> and
+          <b> OAuth2 password grant</b> (Administration › Extend), then try again. If someone hosts your farmOS for you,
+          ask them to.</p>
+      </details>
+    </div>
+  )
+}
