@@ -8,15 +8,15 @@ import { Gauge, range, val, type Value } from './Soil'
 type Src = 'test' | 'farm_test' | 'area_test' | 'estimate' | 'station' | 'nasa' | 'water_test' | null
 type Factor = { key: string; label: string; status: 'suits' | 'care' | 'poor'; said: string; source: Src; fix: string }
 type Fit = { name: string; sci: string; group: string; icon: string; season: string
-  life?: string; form?: string; stays?: 'season' | 'years'; life_note?: string | null; status: 'good' | 'care' | 'poor'; sow: string | null; factors: Factor[]
+  life?: string; form?: string; stays?: 'season' | 'years'; life_note?: string | null; status: 'good' | 'care' | 'poor' | 'unknown'; sow: string | null; factors: Factor[]
   note: string; legume: boolean; shade: string; unknown: string[] }
 type SoilVal = { label: string; unit: string; value: number; status?: string; range90?: [number, number]; square?: [number, number] }
 type Soil = { source: Src; words: string; line?: string; nutrients_line?: string; credit?: string; day?: string; fetched_at?: string
   values: Record<string, SoilVal>; texture: string | null; texture_source?: string; of_area?: string | null; inside?: string; same_name?: string
   partial?: boolean; tested_parts?: string[]; untested_parts?: string[] }
 type Place = { uid: string | null; name: string; label: string; kind: string | null; soil: Soil; water: { day: string; source: string | null; ec: number | null; ph: number | null } | null
-  fed: { day: string; what: string; qty: number | null; unit: string | null }[]; fed_words: string; trust: 'own' | 'partly' | 'estimate'; fits: Fit[]
-  counts: { good: number; care: number; poor: number }; tested_areas: string[] }
+  fed: { day: string; what: string; qty: number | null; unit: string | null }[]; fed_words: string; trust: 'own' | 'partly' | 'estimate' | 'none'; fits: Fit[]
+  counts: { good: number; care: number; poor: number; unknown?: number }; tested_areas: string[] }
 type Advice = { areas: Place[]; climate: { source: Src; words: string; line: string; rain_mm: number[] | null; temp_c: number[] | null }
   estimate: boolean; estimate_credit: string; ground_rule: string
   compare: { values: Record<string, SoilVal>; texture: string | null; fetched_at?: string; words: string } | null; next: string[]; crops: number; fed_days: number }
@@ -24,7 +24,11 @@ type Advice = { areas: Place[]; climate: { source: Src; words: string; line: str
 const SHORT: Record<string, string> = { test: 'your soil test', farm_test: 'your farm soil test', area_test: 'your soil test', estimate: 'estimate',
   station: 'your station', nasa: 'NASA average', water_test: 'your water test' }
 const MON = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
-const TRUST = { own: 'From your own records', partly: 'Partly your records, partly estimated', estimate: 'Estimated from public maps' }
+const TRUST = { own: 'From your own records', partly: 'Partly your records, partly estimated', estimate: 'Estimated from public maps',
+  none: 'No soil or weather numbers yet' }
+const TRUST_ICON = { own: '✅', partly: '🗺️', estimate: '🗺️', none: '❔' }
+/** "a", "a and b", "a, b and c". */
+const and = (xs: string[]) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
 const STATUS = { good: 'Good fit', care: 'With care', poor: 'Not suited' }
 const ICON: Record<string, string> = { ph: '🧪', texture: '🪨', rain: '🌧️', warmth: '🌡️', cold: '❄️', salt: '🧂', water: '💧', feed: '🌿' }
 const isEst = (s: Src) => s === 'estimate' || s === 'nasa'
@@ -92,6 +96,7 @@ function CropCard({ f, i }: { f: Fit; i: number }) {
       {fixes.length > 0 && (open || f.status !== 'good'
         ? <ul className="cc-fix">{fixes.map((x) => <li key={x.key}>→ {x.fix}</li>)}</ul> : null)}
       <p className="cc-note">{f.note}</p>
+      {f.unknown.length > 0 && <p className="cc-unknown">Not checked yet: {and(f.unknown)}.</p>}
       <div className="cc-foot">
         {est > 0 && <span className="cc-est">{est === f.factors.length ? 'All from estimates' : `${est} of ${f.factors.length} from estimates`}</span>}
         {fixes.length > 0 && f.status === 'good' && <button className="linkish" onClick={() => setOpen(!open)}>{open ? 'Less' : 'What would help'}</button>}
@@ -151,6 +156,8 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
   const cl = A.climate
   const yearRain = cl.rain_mm ? cl.rain_mm.reduce((a, b) => a + b, 0) : null
   const meanT = cl.temp_c ? cl.temp_c.reduce((a, b) => a + b, 0) / 12 : null
+  // No soil numbers and no weather: there is nothing to check a crop against, so no crop is shown as a fit.
+  const nothing = (P.soil.source === null && !cl.rain_mm) || P.fits.every((f) => f.status === 'unknown')
   const tested = P.tested_areas.map((n) => A.areas.find((a) => (a.label ?? a.name) === n)).filter(Boolean) as Place[]
   const byLabel = (n: string) => A.areas.find((a) => (a.label ?? a.name) === n)
   const links = (ns: string[]) => ns.map((n, j) => { const t = byLabel(n); return <span key={n}>{j ? ', ' : ''}
@@ -163,7 +170,7 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
           <label><span className="eyebrow">Area</span>
             <select value={P.uid ?? ''} onChange={(e) => pickArea(e.target.value)}>
               {A.areas.map((a) => <option key={a.uid ?? 'farm'} value={a.uid ?? ''}>{a.label ?? a.name}{a.soil.source === 'test' && !a.soil.inside && !a.soil.same_name ? '  · own soil test' : ''}</option>)}</select></label>
-          <span className={`trust trust-${P.trust}`}>{P.trust === 'own' ? '✅' : '🗺️'} {TRUST[P.trust]}</span>
+          <span className={`trust trust-${P.trust}`}>{TRUST_ICON[P.trust]} {TRUST[P.trust]}</span>
         </div>
         {P.soil.same_name && <p className="g-note ok">🧪 Your soil test for this area is filed under <b>{P.soil.same_name}</b> (it has no shape on the map), so its numbers are used here.</p>}
         {P.soil.partial && <p className="g-note">🧩 <b>Only part of the farm has a soil test:</b> {links(P.soil.tested_parts ?? [])}.
@@ -195,10 +202,13 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
           {A.estimate && P.soil.source === 'estimate' && <button className="ghost small" disabled={busy} onClick={() => fetchMap()}>{busy ? 'Asking SoilGrids…' : 'Fetch it again'}</button>}
         </div>
         {cmp && A.compare && P.soil.source !== 'estimate' && P.soil.source !== null && <Compare own={P.soil} map={A.compare} />}
-        {(about || P.soil.source === null) && <div className="g-about">{P.soil.line && <p>{P.soil.line}</p>}{P.soil.nutrients_line && <p className="hint">{P.soil.nutrients_line}</p>}
+        {(about || (P.soil.source === null && !nothing)) && <div className="g-about">{P.soil.line && <p>{P.soil.line}</p>}{P.soil.nutrients_line && <p className="hint">{P.soil.nutrients_line}</p>}
           <p className="hint">{cl.line}</p></div>}
       </section>
       {err && <p className="err">{err}</p>}
+      {nothing ? <section className="fcard empty-state g-nothing">
+        <p><b>Not enough to go on yet.</b> Add a soil test, or fetch the public soil map's estimate, and open the Weather page
+          once with internet. Then each crop is checked against your land.</p></section> : <>
       <div className="g-bar">
         <div className="seg" role="tablist">{(['good', 'care', 'poor'] as const).map((s) => <button key={s} role="tab" aria-selected={show === s} className={show === s ? 'on' : ''} onClick={() => setShow(s)}>
           {s === 'good' ? '🌟' : s === 'care' ? '🛠️' : '🚫'} {STATUS[s]} <small>{kept.filter((f) => f.status === s).length}</small></button>)}</div>
@@ -214,6 +224,7 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
       </div>
       {fits.length === 0 ? <p className="hint">{span || form ? 'None of these here: try another filter or tab.' : 'None here.'}</p>
         : <ul className="crop-grid" key={`${P.uid}-${show}-${span}-${form}`}>{fits.map((f, i) => <CropCard key={f.name} f={f} i={i} />)}</ul>}
+      </>}
       <section className="fcard g-next">
         <h2 className="serif">🌱 For better advice</h2>
         <ul>{A.next.map((n) => <li key={n}>{n}</li>)}</ul>

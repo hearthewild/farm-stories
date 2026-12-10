@@ -10,9 +10,10 @@ Where each number comes from, best first:
 
 Each crop (crops.json) is judged factor by factor: pH, texture and drainage, rain, warmth, salt in the soil and in
 the water, and feeding (organic carbon, N, P, K against what the crop takes). A factor "suits", needs "care" (with
-what would help) or is "poor"; any poor factor makes a poor fit. Seasonal crops are judged on their best four
-months, which also gives the month to sow. Nothing here is a diagnosis: it is a first sorting, to try on a small
-patch, and the farm's own experience wins.
+what would help) or is "poor"; any poor factor makes a poor fit. With no pH, no texture and no rain a crop is
+"unknown": a new farm is not a good fit for everything. Seasonal crops are judged on their best four months, which
+also gives the month to sow. Nothing here is a diagnosis: it is a first sorting, to try on a small patch, and the
+farm's own experience wins.
 """
 from __future__ import annotations
 
@@ -333,12 +334,14 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
         add("feed", "Feeding", "suits", "it adds nitrogen to the soil", None)
     status = "poor" if any(x["status"] == "poor" for x in f) else "care" if any(x["status"] == "care" for x in f) else "good"
     known = {x["key"] for x in f}
+    if not known & {"ph", "texture", "rain"}:
+        status = "unknown"                                 # no soil and no weather: nothing to judge it on yet
     return {"name": c["name"], "sci": c["sci"], "group": c["group"], "icon": c.get("icon") or "🌱", "season": c["season"],
             "life": c.get("life"), "form": c.get("form"), "stays": c.get("stays"), "life_note": c.get("life_note"), "status": status,
             "sow": MONTHS[sow] if sow is not None else None, "factors": f, "note": c["note"],
             "legume": c["legume"], "shade": c["shade"],
             "unknown": [w for k, w in (("ph", "soil pH"), ("texture", "soil texture"), ("rain", "rain")) if k not in known],
-            "score": {"good": 200, "care": 100, "poor": 0}[status] + sum(10 for x in f if x["status"] == "suits")
+            "score": {"good": 200, "care": 100, "poor": 0, "unknown": 0}[status] + sum(10 for x in f if x["status"] == "suits")
             - sum(5 for x in f if x["status"] == "care") + (3 if c["legume"] else 0)}
 
 
@@ -447,14 +450,14 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         fits = sorted((judge(c, s, cl, wat, fd) for c in crops()), key=lambda r: -r["score"])
         if top:
             fits = fits[:top]
-        srcs = {s.get("source"), cl.get("source")}
+        srcs = {x for x in (s.get("source"), cl.get("source")) if x}
         own = {"test", "farm_test", "area_test", "station"}
-        trust = ("own" if srcs <= own else "estimate" if not (srcs & own) else "partly")
+        trust = ("none" if not srcs else "own" if srcs <= own else "estimate" if not (srcs & own) else "partly")
         if s.get("partial"):
             trust = "partly"
         return {"uid": uid, "name": name, "label": label(uid) if uid in info else name, "kind": kind, "soil": s, "water": wat, "fed": fd[:20],
                 "fed_words": _fed_words(fd) if fd else "", "trust": trust, "fits": fits,
-                "counts": {k: sum(1 for f in fits if f["status"] == k) for k in ("good", "care", "poor")}}
+                "counts": {k: sum(1 for f in fits if f["status"] == k) for k in ("good", "care", "poor", "unknown")}}
 
     areas = [place(None, "The whole farm", None)]
     for uid in listed:
@@ -469,7 +472,8 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
     nxt = []
     newest = tests[0]["day"] if tests else None
     if not newest:
-        nxt.append("Get a soil test from a lab: it replaces the public map's guess with your own numbers.")
+        nxt.append("Get a soil test from a lab: it replaces the public soil map's estimate with your own numbers."
+                   if est else "Get a soil test from a lab: then each crop is checked against your own soil.")
     elif newest < (today - dt.timedelta(days=365)).isoformat():
         nxt.append("The last soil test was on %s: a new one shows what the last year's feeding did." % newest)
     untested = [a["label"] for a in areas[1:] if a["soil"].get("source") != "test"]
@@ -477,6 +481,8 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         nxt.append("%s: %s%s. A sample of each shows how they differ."
                    % ("Areas tested only as part of the whole farm" if farm_test else "Areas with no soil test of their own",
                       ", ".join(untested[:6]), " and more" if len(untested) > 6 else ""))
+    if cl.get("source") is None:
+        nxt.append("Open the Weather page once with internet: then rain and warmth are checked too.")
     if cl.get("source") != "station":
         nxt.append("A rain gauge or weather station on the farm makes the rain and warmth your own.")
     if not w_farm:

@@ -1,0 +1,100 @@
+"""What to grow, after the review of 11 Dec 2026: a new farm with no numbers, tests reaching areas drawn inside a
+same-named area, comparing with the public soil map, the estimate's statuses, the public soil map's waits and errors,
+wording, privacy towards the planner, and the crop table's sources. No network: SoilGrids is faked."""
+import datetime as dt
+import json
+import os
+import struct
+import sqlite3
+import tempfile
+import unittest
+
+from farmstories import book, cropfit, soilgrids
+from farmstories.gpkg import make_blob
+from farmstories.newfarm import new_farm
+from tests.test_cropfit import fake_fetch
+
+TODAY = dt.date(2026, 12, 10)
+NOW = "2026-12-10T00:00:00Z"
+
+
+def square(x0, y0, d):
+    pts = [(x0, y0), (x0 + d, y0), (x0 + d, y0 + d), (x0, y0 + d), (x0, y0)]
+    return make_blob(struct.pack("<BII", 1, 3, 1) + struct.pack("<I", len(pts)) + b"".join(struct.pack("<dd", *p) for p in pts))
+
+
+class NewFarm(unittest.TestCase):
+    """A brand-new farm, as `farmstories new` makes it: no areas, no weather, no soil."""
+    NAME = "Test"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        path = new_farm(os.path.join(self.tmp.name, "farm.gpkg"), self.NAME, "Europe/Berlin")["path"]
+        self.path = path
+        self.con = sqlite3.connect(path)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def area(self, uid, name, layer, geom=None, attrs="{}"):
+        self.con.execute("INSERT INTO areas (uid, layer, name, attrs, geom, created_at, updated_at, device_uid) "
+                         "VALUES (?,?,?,?,?,?,?,'x')", (uid, layer, name, attrs, geom, NOW, NOW))
+
+    def nasa(self):
+        rain = [2, 1, 3, 4, 6, 20, 25, 15, 9, 7, 3, 1]
+        temp = [22, 24, 26, 27, 26, 23, 22, 22, 23, 23, 22, 21]
+        self.con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('wx_area', ?)",
+                         (json.dumps({"normal": {"rain_mm_per_day": rain, "t_mean": temp}}),))
+
+    def station(self):
+        """A whole year of the farm's own station: its numbers are the farm's own."""
+        d0 = dt.date(2025, 1, 1)
+        for i in range(365):
+            d = (d0 + dt.timedelta(days=i)).isoformat()
+            self.con.execute("INSERT INTO events (uid, at, kind, subject_type, attrs, origin, created_at, updated_at, "
+                             "device_uid) VALUES (?,?,'weather','farm',?,'station','x','x','x')",
+                             ("wx-" + d, d, json.dumps({"how": "measured", "rain_mm": 6.0, "t_min": 18, "t_max": 30})))
+
+    def locate(self):
+        self.con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('farm_location', ?)",
+                         (json.dumps({"lat": 12.0, "lon": 76.0}),))
+
+    def estimate(self, fetch=fake_fetch):
+        self.locate()
+        e = soilgrids.estimate({"lat": 12.0, "lon": 76.0}, fetch, workers=1)
+        soilgrids.save(self.con, soilgrids.place(self.con), e)
+
+    def fit(self, place, name):
+        return next(f for f in place["fits"] if f["name"] == name)
+
+
+class NoNumbersYetTest(NewFarm):
+    """Issue 1: a new farm showed all 51 crops as a "Good fit", estimated from public maps that were never fetched."""
+
+    def test_a_new_farm_judges_no_crop(self):
+        a = cropfit.advice(self.con, TODAY)
+        farm = a["areas"][0]
+        self.assertIsNone(farm["soil"]["source"])
+        self.assertIsNone(a["climate"]["source"])
+        self.assertEqual({f["status"] for f in farm["fits"]}, {"unknown"})
+        self.assertEqual(farm["counts"]["good"], 0)
+        self.assertEqual(farm["trust"], "none")
+        # nothing was fetched, so nothing speaks of the public map's guess
+        self.assertNotIn("guess", " ".join(a["next"]))
+        self.assertIn("soil pH", self.fit(farm, "Cowpea")["unknown"])
+
+    def test_weather_alone_still_sorts_the_crops(self):
+        self.nasa()
+        farm = cropfit.advice(self.con, TODAY)["areas"][0]
+        self.assertNotIn("unknown", {f["status"] for f in farm["fits"]})
+        self.assertEqual(farm["trust"], "estimate")
+
+    def test_judge_with_nothing_known(self):
+        cow = next(c for c in cropfit.crops() if c["name"] == "Cowpea")
+        r = cropfit.judge(cow, {"values": {}, "texture": None}, {"rain_mm": None}, None, [])
+        self.assertEqual(r["status"], "unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()

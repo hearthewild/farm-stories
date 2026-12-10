@@ -3235,6 +3235,7 @@ p.where.away { cursor: default; }
 .trust { font: 600 .8125rem var(--sans); padding: 4px 12px; border-radius: 99px; }
 .trust-own { background: var(--brand-wash); color: var(--brand); }
 .trust-partly, .trust-estimate { background: var(--warn-wash); color: var(--warn-ink); }
+.trust-none { background: var(--paper); border: 1px solid var(--line); color: var(--muted); }
 .grow { display: grid; gap: 16px; }
 .g-hero { background: var(--material); border: 1px solid var(--material-line, var(--line)); border-radius: 18px; padding: 16px 18px; display: grid; gap: 12px; }
 .g-pick { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
@@ -3313,6 +3314,8 @@ p.where.away { cursor: default; }
 .cc-rows .r-poor { background: light-dark(rgba(196,86,58,.12), rgba(196,86,58,.14)); }
 .cc-fix { list-style: none; padding: 0; margin: 0; font-size: .82rem; color: var(--warn-ink); display: grid; gap: 2px; }
 .cc-note { margin: 0; font-size: .82rem; color: var(--muted); }
+.cc-unknown { margin: 0; font-size: .78rem; color: var(--muted); font-style: italic; }
+.g-nothing p { margin: 0; }
 .cc-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; font-size: .78rem; color: var(--muted); }
 .cc-est { color: var(--ochre); }
 .g-next ul { margin: 6px 0; padding-left: 18px; }
