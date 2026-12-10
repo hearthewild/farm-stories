@@ -1,4 +1,6 @@
-"""farmOS records land on the right things: numbered and lettered areas stay apart."""
+"""farmOS records land on the right things: numbered and lettered areas stay apart, species match by whole name, a
+log's type decides before its name, every plant of a planting log is planted, and a second run finishes what the first
+began (one plant, to-dos ticked off)."""
 import json
 import os
 import sqlite3
@@ -136,6 +138,42 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(self.one("SELECT planting_uid FROM harvest_lots WHERE uid='farmos-log-11'")[0], chard[0])
         again = self.bring(assets, logs)
         self.assertEqual((again["plants_added"], again["events"], again["harvests"]), ([], 0, 0))
+
+    # 5. a second run finishes what the first began
+    def test_a_plant_farmos_plants_later_stays_one_plant(self):
+        kg = [{"measure": "weight", "value": 3.0, "unit": "kg", "label": None, "inventory": None}]
+        tomato = asset(7, "plant", "Tomato", plant_types=["Tomato"])
+        first = [log(40, "harvest", "Harvest tomato", assets=[7], quantities=kg)]
+        self.bring([tomato], first)                               # no planting log yet: a plant with no date
+        self.assertEqual(self.rows("SELECT uid, planted_on FROM plantings"), [("farmos-planting-asset-7", None)])
+        later = first + [log(31, "transplanting", "Transplant tomato", assets=[7], timestamp=T0 - 86400 * 30),
+                         log(41, "harvest", "Harvest tomato", assets=[7], timestamp=T0 + 86400 * 20, quantities=kg)]
+        r = self.bring([tomato], later)
+        self.assertEqual(r["plants_added"], [])
+        self.assertEqual(self.rows("SELECT uid, planted_on FROM plantings"), [("farmos-planting-asset-7", "2024-12-02")])
+        self.assertEqual(self.one("SELECT kind, subject_uid FROM events WHERE uid='farmos-log-31'"),
+                         ("planted", "farmos-planting-asset-7"))
+        self.assertEqual(self.rows("SELECT uid, planting_uid FROM harvest_lots ORDER BY uid"),
+                         [("farmos-log-40", "farmos-planting-asset-7"), ("farmos-log-41", "farmos-planting-asset-7")])
+        again = self.bring([tomato], later)
+        self.assertEqual((again["plants_added"], again["events"]), ([], 0))
+        self.assertEqual(self.one("SELECT count(*) FROM plantings")[0], 1)
+
+    def test_a_todo_done_in_farmos_is_done_here(self):
+        fence = log(50, "activity", "Mend the fence", status="pending", timestamp=T0 + 86400 * 10)
+        self.bring([], [fence])
+        self.assertEqual(self.rows("SELECT status FROM tasks WHERE json_extract(attrs,'$.farmos_log')=50"), [("open",)])
+        self.bring([], [dict(fence, status="done")])
+        task = self.one("SELECT status, done_at, json_extract(attrs,'$.record_uid') FROM tasks "
+                        "WHERE json_extract(attrs,'$.farmos_log')=50")
+        self.assertEqual(task[0], "done")
+        self.assertIsNotNone(task[1])
+        self.assertEqual(task[2], "farmos-log-50")                       # its diary line is farmOS's own record
+        self.assertEqual(self.rows("SELECT uid FROM events WHERE deleted_at IS NULL AND notes LIKE 'Mend the fence%'"),
+                         [("farmos-log-50",)])                         # once, not twice
+        again = self.bring([], [dict(fence, status="done")])
+        self.assertEqual(again["events"], 0)
+        self.assertEqual(self.rows("SELECT status FROM tasks"), [("done",)])
 
 
 if __name__ == "__main__":

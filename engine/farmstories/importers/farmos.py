@@ -388,7 +388,8 @@ class FarmOSImport:
                 for n, blob in enumerate(points):
                     one = base if len(points) == 1 else "%s-%d" % (base, n + 1)
                     attrs = {"farmos_log": log["id"], "farmos_name": log["name"], "from": src.group(1).strip() if src else None,
-                             "count": count, "of_points": len(points) if len(points) > 1 else None}
+                             "count": count, "of_points": len(points) if len(points) > 1 else None,
+                             "farmos_asset": plant["id"] if plant else None}
                     p_uid = self._plant(one, at, sp, kind_name, label, blob, area_uid, attrs, log["notes"],
                                         plant.get("status") if plant else None)
                     if plant and p_uid and plant["id"] not in self.plant_of:
@@ -414,6 +415,22 @@ class FarmOSImport:
             self.report["skipped_existing"] += 1
             r = self.con.execute("SELECT subject_uid FROM events WHERE uid=?", (one,)).fetchone()
             return r[0] if r else None
+        else:
+            # A plant brought in before from its farmOS plant alone (farmOS had no planting log for it then): this log
+            # plants that plant, not a new one. Only once: a plant that has its 'planted' moment is not taken again.
+            known = next((r for r in self.con.execute(
+                "SELECT uid, planted_on FROM plantings WHERE deleted_at IS NULL AND json_extract(attrs,'$.farmos_asset')=?",
+                (attrs.get("farmos_asset"),)).fetchall() if r[0] not in self.used), None)
+            if known:
+                p_uid, planted = known
+                self.used.add(p_uid)
+                self._event(one, at, "planted", ("planting", p_uid), notes, attrs, blob)
+                self.report["plants_matched"] += 1
+                if not planted:
+                    self.con.execute("UPDATE plantings SET planted_on=?, updated_at=? WHERE uid=?", (at[:10], self.now, p_uid))
+                elif planted[:10] != at[:10]:
+                    self.report["date_differs"].append({"plant": p_uid, "kind": kind_name, "map": planted[:10], "farmos": at[:10]})
+                return p_uid
         pt = _point(blob)
         cands = sorted(((c, _metres(pt, c[1])) for c in self.spots.get(sp, []) if c[0] not in self.used),
                        key=lambda x: x[1]) if pt else []
@@ -509,6 +526,23 @@ class FarmOSImport:
                               "attrs": {"farmos_log": log["id"], "from": "farmOS"}})
         self.report["todos"] += 1
 
+    def todo_done(self, log: Dict[str, Any]) -> None:
+        """A log the farm holds as an open to-do, done now in farmOS: ticked off the way the app does it. The diary
+        line for it is then the farmOS log's own record (when it made one), not a second line saying the same."""
+        r = self.con.execute("SELECT uid FROM tasks WHERE status='open' AND deleted_at IS NULL AND "
+                             "json_extract(attrs,'$.farmos_log')=?", (log["id"],)).fetchone()
+        if not r:
+            return
+        from .. import tasks as _tasks
+        t = _tasks.done(self.con, r[0])["task"]
+        rec = self.con.execute("SELECT uid FROM events WHERE uid=? OR uid LIKE ? ORDER BY uid LIMIT 1",
+                               ("farmos-log-%d" % log["id"], "farmos-log-%d-%%" % log["id"])).fetchone()
+        mine, now = t["attrs"].get("record_uid"), _now()
+        if rec and mine and mine != rec[0]:
+            self.con.execute("UPDATE events SET deleted_at=?, updated_at=? WHERE uid=?", (now, now, mine))
+            self.con.execute("UPDATE tasks SET attrs=?, updated_at=? WHERE uid=?",
+                             (json.dumps(dict(t["attrs"], record_uid=rec[0]), ensure_ascii=False), now, t["uid"]))
+
     def other_logs(self) -> None:
         for log in self.b["logs"]:
             if self._is_planting(log) and log.get("status") != "pending":
@@ -530,6 +564,9 @@ class FarmOSImport:
                                 "quantities": log["quantities"]}, wkt_to_blob(log["geometry"]), q)
             if made:
                 self._media(uid, log["images"] + log["files"], at)
+        for log in self.b["logs"]:           # to-dos from an earlier import that farmOS has since done
+            if log.get("status") != "pending":
+                self.todo_done(log)
 
     def assets_in(self) -> None:
         for a in self.b["assets"]:
