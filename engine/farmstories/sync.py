@@ -200,6 +200,7 @@ from . import water as _water
 from . import certplan as _certplan
 from . import history as _history
 from . import seasons as _seasons
+from .importers import farmos_job as _farmos_job
 from . import assistant as _assistant
 from . import mail as _mail
 from . import guidelines as _guidelines
@@ -855,62 +856,6 @@ class FarmSync:
             finally:
                 con.close()
 
-    # --- farmOS: read once, in the background (signing in and fetching photos can take minutes)
-    def farmos_status(self) -> Dict[str, Any]:
-        st = dict(getattr(self, "farmos", None) or {"state": "idle"})
-        con = self._con()
-        try:
-            last = {k: v for k, v in con.execute("SELECT key, value FROM farm_meta WHERE key IN ('farmos_url','farmos_user')")}
-        except sqlite3.OperationalError:
-            last = {}
-        finally:
-            con.close()
-        st["last"] = {"url": last.get("farmos_url") or "", "user": last.get("farmos_user") or ""}
-        return st
-
-    def farmos_start(self, url: str, user: str, password: str) -> Dict[str, Any]:
-        from .importers import farmos as _fo
-        from .importers import farmos_api as _fa
-        if (getattr(self, "farmos", None) or {}).get("state") == "running":
-            raise SyncError("A farmOS import is already running.")
-        if not url.strip() or not user.strip() or not password:
-            raise SyncError("Fill in your farmOS address, username and password.")
-        self.farmos = {"state": "running", "step": "Signing in to farmOS", "started": _now()}
-
-        def run(pw: str) -> None:
-            import shutil
-            import tempfile
-            import traceback
-            st, tmp = self.farmos, None
-            try:
-                c = _fa.Client.sign_in(url, user, pw)
-                pw = ""
-                tmp = tempfile.mkdtemp(prefix="farmos-")
-                st["step"] = "Reading your farmOS"
-                _fa.read(c, tmp, lambda said: st.update(step="Reading your farmOS: " + said))
-                st["step"] = "Adding it to your farm"
-
-                def put(con: sqlite3.Connection) -> Dict[str, Any]:
-                    r = _fo.FarmOSImport(con, tmp, self.farm_path).run()
-                    for k, v in (("farmos_url", c.url), ("farmos_user", user.strip())):
-                        con.execute("INSERT INTO farm_meta (key, value) VALUES (?, ?) "
-                                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
-                    con.commit()
-                    return r
-                st.update(state="done", step="", report=_fo.summary(self.write(put)), finished=_now())
-            except _fa.FarmOSError as ex:
-                st.update(state="failed", step="", error=str(ex))
-            except Exception as ex:  # noqa: BLE001 - said plainly; the detail goes to the log
-                traceback.print_exc()
-                st.update(state="failed", step="", error="The import stopped (%s). What came in before it stopped is "
-                          "kept; try again and only the rest is added." % type(ex).__name__)
-            finally:
-                if tmp:
-                    shutil.rmtree(tmp, ignore_errors=True)
-
-        threading.Thread(target=run, args=(password,), name="farmos-import", daemon=True).start()
-        return self.farmos_status()
-
     def plan_draft(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """Slow (a minute or two): the model is asked without holding the lock; the answer is stored after."""
         goals = [str(g) for g in (body.get("goals") or [])][:10]
@@ -1265,6 +1210,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def _vault_dir(self) -> Optional[str]:
             return sync.vault_dir if self._here() else None
 
+        def _farm_computer(self) -> bool:
+            """This computer, or (on a server) one of the farm's computers, by its computer code. Never a phone."""
+            return self._here() or (remote and self.is_computer)
+
         def _send_bytes(self, data: bytes, ctype: str) -> None:
             self.send_response(200)
             self._cors()
@@ -1520,8 +1469,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, {"papers": sync.read(_docread.to_check, self._vault_dir())})
             if url.path == "/soil":
                 return self._send(200, {"tests": sync.read(_docread.soil)})
-            if url.path == "/import/farmos":   # how a farmOS import is going (never the password)
-                return self._send(200, sync.farmos_status())
+            if url.path == "/import/farmos":   # how a farmOS import is going (never the password), for the farm's computers
+                if not self._farm_computer():
+                    return self._send(403, {"error": "Only the farm's computers can see the farmOS import."})
+                return self._send(200, _farmos_job.status(sync))
             if url.path == "/land":
                 return self._send(200, sync.read(_docread.parcels, self._vault_dir()))
             m = re.match(r"^/docs/([0-9a-f-]{36})/file$", url.path)
@@ -2112,17 +2063,14 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/import/farmos":   # {url, username, password}: read farmOS once, in the background
-                if copy:
-                    return self._send(409, {"error": "Your server can't be reached just now. Bring in from farmOS "
-                                            "once it answers again."})
-                if not (self._here() or (remote and self.is_computer)):
+                if not self._farm_computer():   # (a computer's copy never gets here: it passes this on to the server)
                     return self._send(403, {"error": "Bring in from farmOS on the farm's computer."})
                 body = self._json()
                 if body is None:
                     return
                 try:
-                    return self._send(202, sync.farmos_start(str(body.get("url") or ""), str(body.get("username") or ""),
-                                                             str(body.get("password") or "")))
+                    return self._send(202, _farmos_job.start(sync, str(body.get("url") or ""),
+                                                             str(body.get("username") or ""), str(body.get("password") or "")))
                 except SyncError as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/soil/estimate":  # fetch SoilGrids' estimate for the farm (outside the lock: slow)

@@ -176,9 +176,11 @@ def _sha(path: str) -> str:
 
 # ------------------------------------------------------------------ the import
 class FarmOSImport:
-    def __init__(self, con: sqlite3.Connection, bundle: str, farm_path: str, device: str = "farmos-import"):
+    def __init__(self, con: sqlite3.Connection, bundle: str, farm_path: str, device: str = "farmos-import",
+                 hashes: Optional[Dict[str, str]] = None):
         self.con = con
         self.bundle = bundle
+        self.hashes = hashes or {}                        # file path in the bundle -> sha256, from stage_files()
         with open(os.path.join(bundle, "farmos.json"), encoding="utf-8") as f:
             self.b = json.load(f)
         self.media_dir = os.path.splitext(farm_path)[0] + ".media"
@@ -311,7 +313,7 @@ class FarmOSImport:
             src = os.path.join(self.bundle, "files", f["path"])
             if not _inside(os.path.join(self.bundle, "files"), src) or not os.path.isfile(src):
                 continue                                         # a file named to reach outside the bundle is left out
-            h = _sha(src)
+            h = self.hashes.get(f["path"]) or _sha(src)
             os.makedirs(self.media_dir, exist_ok=True)
             ext = os.path.splitext(src)[1].lower()
             name = h[:16] + ext
@@ -555,6 +557,26 @@ class FarmOSImport:
                      source_sha256=_sha(os.path.join(self.bundle, "farmos.json")), report_json=json.dumps(self.report))
         self.con.commit()
         return self.report
+
+
+def stage_files(bundle: str, media_dir: str) -> Dict[str, str]:
+    """Copy the bundle's files into the farm's media folder (named by their contents, as the importer names them)
+    before the farm is locked, so the import itself only adds rows. Returns path in the bundle -> sha256."""
+    with open(os.path.join(bundle, "farmos.json"), encoding="utf-8") as f:
+        files = json.load(f).get("files") or {}
+    root, out = os.path.join(bundle, "files"), {}
+    for f in files.values():
+        src = os.path.join(root, f.get("path") or "")
+        if not f.get("path") or not _inside(root, src) or not os.path.isfile(src):
+            continue
+        h = _sha(src)
+        out[f["path"]] = h
+        os.makedirs(media_dir, exist_ok=True)
+        dest = os.path.join(media_dir, h[:16] + os.path.splitext(src)[1].lower())
+        if not os.path.exists(dest):
+            shutil.copy2(src, dest + ".part")
+            os.replace(dest + ".part", dest)
+    return out
 
 
 def summary(rep: Dict[str, Any]) -> Dict[str, Any]:

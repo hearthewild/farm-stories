@@ -152,8 +152,12 @@ class Client:
         self.token = token
         self.open = opener or _opener(self.url)
         self.deadline = time.monotonic() + MAX_TIME
+        self.stopped: Callable[[], bool] = lambda: False      # the engine sets this: True once it is closing
 
     def _in_time(self) -> None:
+        if self.stopped():
+            raise FarmOSStop("Farm Stories was closing, so the import stopped. Run it again: what was already "
+                             "fetched is kept.")
         if time.monotonic() > self.deadline:
             raise FarmOSStop("Reading farmOS has taken more than %d hours, so it stopped." % (MAX_TIME // 3600))
 

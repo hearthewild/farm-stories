@@ -107,6 +107,12 @@ def _now() -> str:
 
 
 # ====================================================================== the farm's home
+
+def _farmos_busy(sync: Any) -> bool:
+    """A farmOS import is adding to this farm: it must finish before the farm's home moves."""
+    from .importers import farmos_job
+    return farmos_job.busy(sync)
+
 def home_of(con: sqlite3.Connection, default_where: str = "server") -> Dict[str, Any]:
     try:
         r = con.execute("SELECT value FROM farm_meta WHERE key='home'").fetchone()
@@ -515,6 +521,10 @@ def _write(sync: Any, h: Any, remote: bool, path: str) -> bool:
         if path == "/sync/home/release":
             if not remote:
                 raise ValueError("only a server lets go of the farm")
+            if _farmos_busy(sync):
+                h._send(409, {"error": "A farmOS import is running on the server. Move the farm once it is done.",
+                              "home": home})
+                return True
             if home["where"] != "server":
                 h._send(409, {"error": "the farm's home is already %s" % (home.get("name") or "a computer"), "home": home})
                 return True
@@ -1699,6 +1709,9 @@ def handle_home_post(sync: Any, h: Any) -> bool:
     remote = server_from_env(sync.farm_path)
     if remote is None:
         h._send(400, {"error": "This computer doesn't know the server. Use the farm on my server once first."})
+        return True
+    if _farmos_busy(sync):
+        h._send(409, {"error": "A farmOS import is running. Send the farm once it is done."})
         return True
     if getattr(sync, "sending", None) and sync.sending.get("busy"):
         h._send(409, {"error": "already sending"})

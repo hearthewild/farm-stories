@@ -12,8 +12,8 @@ export function FarmOSBox({ settings }: { settings: Settings }) {
   const [msg, setMsg] = useState('')
   const load = useCallback(() => getFarmOS(settings).then((s) => {
     setSt(s)
-    setUrl((u) => u || s.last.url)
-    setUser((u) => u || s.last.user)
+    setUrl((u) => u || s.previous.url)
+    setUser((u) => u || s.previous.user)
   }).catch((e: Error) => setMsg(e.message)), [settings])
   useEffect(() => { void load() }, [load])
   useEffect(() => {                                 // while it runs, look again every two seconds

@@ -328,39 +328,124 @@ class FileNamesTest(unittest.TestCase):
 
 
 class FromTheAppTest(unittest.TestCase):
-    """The app's way: the engine signs in and imports in the background; the app asks how it is going."""
+    """The app's way: the engine signs in and imports in the background; the app asks how it is going (#15)."""
+
+    def setUp(self):
+        from farmstories.sync import FarmSync
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)                 # last, after any server a test started has stopped
+        self.farm = os.path.join(self.tmp.name, "farm.gpkg")
+        new_farm(self.farm, "Test farm", "Europe/Berlin")
+        self.sync = FarmSync(self.farm)
+
+    def tearDown(self):
+        self.sync.stop()
+
+    def wait(self):
+        import time
+        from farmstories.importers import farmos_job
+        for _ in range(200):
+            if not farmos_job.busy(self.sync):
+                break
+            time.sleep(0.05)
+        return farmos_job.status(self.sync)
 
     def test_start_progress_result(self):
-        import time
+        from farmstories.importers import farmos_job
+        from farmstories.sync import SyncError
+        with self.assertRaises(SyncError):
+            farmos_job.start(self.sync, BASE, "me", "", opener=FakeFarmOS())        # a password is needed
+        st = farmos_job.start(self.sync, BASE, "me", "pw", opener=FakeFarmOS())
+        self.assertEqual(st["state"], "running")
+        st = self.wait()
+        self.assertEqual(st["state"], "done", st)
+        self.assertIn([1, "harvest lot"], st["report"]["lines"])
+        self.assertEqual(st["previous"], {"url": BASE, "user": "me"})            # filled in next time
+        self.assertNotIn("pw", json.dumps(st))                                   # the password is not kept
+        self.assertFalse(os.path.exists(farmos_job.download_dir(self.farm)))     # the download goes once it is in
+        farmos_job.start(self.sync, BASE, "me", "wrong", opener=FakeFarmOS())
+        st = self.wait()
+        self.assertEqual(st["state"], "failed")
+        self.assertIn("did not accept", st["error"])
+
+    def test_one_at_a_time(self):
+        import threading
+        from farmstories.importers import farmos_job
+        from farmstories.sync import SyncError
+        gate = threading.Event()
+
+        class Slow(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                gate.wait(5)
+                return super().__call__(req, timeout)
+        farmos_job.start(self.sync, BASE, "me", "pw", opener=Slow())
+        with self.assertRaisesRegex(SyncError, "already running"):
+            farmos_job.start(self.sync, BASE, "me", "pw", opener=Slow())
+        gate.set()
+        self.assertEqual(self.wait()["state"], "done")
+
+    def test_closing_the_engine_stops_the_import(self):
+        from farmstories.importers import farmos_job
+        self.sync.stopping.set()
+        farmos_job.start(self.sync, BASE, "me", "pw", opener=FakeFarmOS())
+        st = self.wait()
+        self.assertEqual(st["state"], "failed")
+        self.assertIn("was closing", st["error"])
+
+    def test_after_a_restart_a_running_import_says_it_stopped(self):
+        from farmstories.importers import farmos_job
+        con = sqlite3.connect(self.farm)
+        con.execute("INSERT INTO farm_meta (key, value) VALUES (?, ?)", (farmos_job.KEY, json.dumps(
+            {"state": "running", "started": "2026-12-11T10:00:00+00:00"})))
+        con.commit()
+        con.close()
+        st = farmos_job.status(self.sync)
+        self.assertEqual(st["state"], "failed")
+        self.assertIn("stopped when Farm Stories closed", st["error"])
+
+    def test_photos_are_in_the_media_folder_before_the_farm_is_locked(self):
+        from farmstories.importers import farmos_job
+        seen = {}
+        real_write = self.sync.write
+
+        def write(fn, *a):
+            seen["media"] = sorted(os.listdir(self.sync.media_dir)) if os.path.isdir(self.sync.media_dir) else []
+            return real_write(fn, *a)
+        self.sync.write = write
+        farmos_job.start(self.sync, BASE, "me", "pw", opener=FakeFarmOS())
+        self.assertEqual(self.wait()["state"], "done")
+        self.assertEqual(len(seen["media"]), 1)                                  # the kale photo was already there
+
+    def test_only_the_farms_computers_see_it(self):
+        import threading
+        import urllib.request
         from unittest import mock
-        from farmstories.sync import FarmSync, SyncError
-        with tempfile.TemporaryDirectory() as d:
-            farm = os.path.join(d, "farm.gpkg")
-            new_farm(farm, "Test farm", "Europe/Berlin")
-            sync = FarmSync(farm)
-            with mock.patch("farmstories.importers.farmos_api._opener", lambda base: FakeFarmOS()):
-                with self.assertRaises(SyncError):
-                    sync.farmos_start(BASE, "me", "")                     # a password is needed
-                st = sync.farmos_start(BASE, "me", "pw")
-                self.assertEqual(st["state"], "running")
-                for _ in range(100):
-                    if sync.farmos_status()["state"] != "running":
-                        break
-                    time.sleep(0.05)
-            st = sync.farmos_status()
-            self.assertEqual(st["state"], "done", st)
-            self.assertIn([1, "harvest lot"], st["report"]["lines"])
-            self.assertEqual(st["last"], {"url": BASE, "user": "me"})     # filled in next time
-            self.assertNotIn("pw", json.dumps(st))                         # the password is not kept
-            with mock.patch("farmstories.importers.farmos_api._opener", lambda base: FakeFarmOS()):
-                sync.farmos_start(BASE, "me", "wrong")
-                for _ in range(100):
-                    if sync.farmos_status()["state"] != "running":
-                        break
-                    time.sleep(0.05)
-            self.assertEqual(sync.farmos_status()["state"], "failed")
-            self.assertIn("did not accept", sync.farmos_status()["error"])
-            sync.stop() if hasattr(sync, "stop") else None
+        from farmstories import homecopy as hc
+        from farmstories.sync import FarmSync, make_server
+        jobs = ("watch_station", "watch_mail", "watch_backup", "watch_satellite", "watch_birds", "watch_daybook",
+                "watch_inat", "read_waiting")
+        for n in jobs:
+            p = mock.patch.object(FarmSync, n)
+            p.start()
+            self.addCleanup(p.stop)
+        srv = make_server(self.farm, "1234-5678-9012", "127.0.0.1", 0, remote=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base = "http://127.0.0.1:%d/import/farmos" % srv.server_address[1]
+
+        def ask(code, body=None):
+            r = urllib.request.Request(base, data=json.dumps(body).encode() if body is not None else None,
+                                       headers={"X-Farm-Code": code, "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(r, timeout=10) as resp:
+                    return resp.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        self.assertEqual(ask("1234-5678-9012"), 403)                               # a phone can't see it
+        self.assertEqual(ask("1234-5678-9012", {"url": BASE, "username": "me", "password": "pw"}), 403)
+        self.assertEqual(ask(hc.computer_code(self.farm)), 200)                    # the farm's computer can
+        self.assertEqual(ask(hc.computer_code(self.farm), {"url": BASE, "username": "me", "password": ""}), 400)
 
 
 if __name__ == "__main__":

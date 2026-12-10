@@ -542,7 +542,7 @@ export const getBackup = (s: Settings) => call<BackupSettings>(s, '/backup')
 export type FarmOSStatus = {
   state: 'idle' | 'running' | 'done' | 'failed'; step?: string; error?: string; started?: string; finished?: string
   report?: { lines: [number, string][]; new_plants: string[]; date_differs: { kind: string; map: string; farmos: string }[] }
-  last: { url: string; user: string }
+  previous: { url: string; user: string }
 }
 export const getFarmOS = (s: Settings) => call<FarmOSStatus>(s, '/import/farmos')
 export const startFarmOS = (s: Settings, url: string, username: string, password: string) =>
