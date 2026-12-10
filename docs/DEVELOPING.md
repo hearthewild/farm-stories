@@ -17,11 +17,15 @@ Everything about a farm lives in one file, `<farm>.gpkg` (a GeoPackage, which is
 
 ```bash
 cd engine
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+uv venv --seed --python 3.13 .venv            # or: python3.13 -m venv .venv
+uv pip install --python .venv/bin/python --require-hashes -r requirements.lock   # or: .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m farmstories demo /tmp/demo.gpkg                 # a made-up farm to work on
 .venv/bin/python -m farmstories serve /tmp/demo.gpkg --port 8787    # prints the address and pairing code
 ```
+
+Use Python 3.13 for work on the engine: the apps carry 3.13 and the test workflow runs on it, so a problem only 3.13
+shows (its warning about a database connection left open, for one) shows here too. The engine itself still runs on
+3.10 and later, for servers that have an older Python.
 
 Other commands: `farmstories new FILE --name NAME` (an empty farm), `import SOURCE.gpkg FARM.gpkg` (a QGIS project),
 `export`, `computer-code FARM`, `serve --remote` (on a server, see [SELF-HOSTING.md](SELF-HOSTING.md)).
