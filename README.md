@@ -16,7 +16,8 @@
   <a href="docs/INSTALL.md">Install guide</a> ·
   <a href="https://hearthewild.github.io/farm-stories/">Website and videos</a> ·
   <a href="https://github.com/hearthewild/farm-stories/discussions">Ideas and questions</a> ·
-  <a href="https://github.com/hearthewild/farm-stories/issues/new/choose">Report a problem</a>
+  <a href="https://github.com/hearthewild/farm-stories/issues/new/choose">Report a problem</a> ·
+  <a href="mailto:contact@hearthewild.org">Email us</a>
 </p>
 
 <p align="center">
@@ -119,6 +120,8 @@ This is a beta, and it gets better with every farm that tries it.
 
 - **Found a problem?** [Report it](https://github.com/hearthewild/farm-stories/issues/new/choose).
 - **Have an idea, or a question?** Start a [discussion](https://github.com/hearthewild/farm-stories/discussions).
+- **Not on GitHub?** Write to [contact@hearthewild.org](mailto:contact@hearthewild.org). Problems, ideas and questions
+  are all welcome there.
 - **Want to help build it?** Read [CONTRIBUTING.md](CONTRIBUTING.md). Help with translations, farm practices from
   your part of the world, and testing on Windows, Linux and Android is especially welcome.
 - **Found a security problem?** Please report it privately: [SECURITY.md](SECURITY.md).

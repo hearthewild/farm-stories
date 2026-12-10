@@ -5,7 +5,8 @@ Thank you for looking. Farm Stories is a free tool for small farms, made by a fa
 ## The most useful things you can do
 
 - **Use it on your farm and tell us what happened.** A bug report or an idea from a real farm is worth more than code:
-  [open an issue](https://github.com/hearthewild/farm-stories/issues/new/choose).
+  [open an issue](https://github.com/hearthewild/farm-stories/issues/new/choose), or, if you don't use GitHub, write to
+  [contact@hearthewild.org](mailto:contact@hearthewild.org).
 - **Fix a bug or a confusing word.** Small pull requests are welcome at any time.
 - **Something bigger** (a new page, a new kind of record, a change to the farm file): open an issue first, so we can
   agree on the shape before you spend your evenings on it.
