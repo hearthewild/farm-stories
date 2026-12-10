@@ -54,6 +54,10 @@ ESTIMATE_NUTRIENTS = ("SoilGrids gives total nitrogen, not the “available” n
 NASA_LINE = ("Rain and warmth are NASA's 40-year averages for a square of about 50 km around the farm, not your own "
              "gauge. A weather station on the farm, or a rain gauge read every day, makes this the farm's own.")
 STATION_LINE = "Rain and warmth are your weather station's own monthly averages ({years})."
+TEXTURE_LINE = "Your test gives no texture, so the public map's is used: %s (an estimate)."
+COMPARE_LINE = ("The public soil map's estimate for the farm's square kilometre, beside your test. It never replaces a "
+                "number your test gives. Only where the test gives no texture is the map's texture used, and marked as "
+                "an estimate.")
 GROUND_RULE = ("A first sorting, not a promise: try a new crop on a small patch first. What has grown well on this farm "
                "beats any table.")
 
@@ -368,6 +372,7 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         if not s["texture"] and est and est.get("texture"):
             s["texture"] = est["texture"]                      # the test gave no texture: the map's, marked
             s["texture_source"] = "estimate"
+            s["texture_line"] = TEXTURE_LINE % est["texture"]
         return s
 
     inside = _within(con, list(per_area))
@@ -457,7 +462,7 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         fits = sorted((judge(c, s, cl, wat, fd) for c in crops()), key=lambda r: -r["score"])
         if top:
             fits = fits[:top]
-        srcs = {x for x in (s.get("source"), cl.get("source")) if x}
+        srcs = {x for x in (s.get("source"), s.get("texture_source"), cl.get("source")) if x}
         own = {"test", "farm_test", "area_test", "station"}
         trust = ("none" if not srcs else "own" if srcs <= own else "estimate" if not (srcs & own) else "partly")
         if s.get("partial"):
@@ -495,12 +500,12 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
     if not w_farm:
         nxt.append("A water test of the well or pond shows whether its salt suits salt-shy crops.")
     nxt.append("Legumes and green manure (marked 🌱) feed the next crop: follow a hungry crop with one.")
-    # The public map's numbers for comparing with any area's own test, side by side. They never replace a test.
+    # The public map's numbers for comparing with any area's own test, side by side. They never replace a number the
+    # test gives; only a texture the test lacks is taken from the map (with_map_texture), and said so.
     compare = None
     if est:
         compare = {"values": est.get("values") or {}, "texture": est.get("texture"), "fetched_at": est.get("fetched_at"),
-                   "words": "SoilGrids' estimate for the farm's square kilometre: for comparing only, never in place "
-                            "of your test."}
+                   "words": COMPARE_LINE}
     return {"areas": areas, "climate": cl, "estimate": bool(est), "estimate_credit": _sg.SOURCE["credit"],
             "compare": compare,
             "words": WORDS, "ground_rule": GROUND_RULE, "next": nxt, "crops": len(crops()),

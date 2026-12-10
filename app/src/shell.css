@@ -3255,6 +3255,8 @@ p.where.away { cursor: default; }
 .g-compare thead th { border-top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
 .g-compare small { opacity: .7; }
 .g-compare .far { color: var(--warn-ink); opacity: 1; }
+.g-compare .g-also { margin: 10px 0 4px; font-weight: 600; }
+.g-also-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .g-note.ok { background: var(--brand-wash); color: var(--brand); }
 .g-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .g-tile { position: relative; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; border: 1px solid transparent; min-width: 0;

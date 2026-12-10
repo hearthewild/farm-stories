@@ -114,5 +114,55 @@ class InsideASameNamedAreaTest(NewFarm):
         self.assertNotEqual(by["lower"]["soil"]["source"], "test")
 
 
+class CompareSaysWhatItChangesTest(NewFarm):
+    """Issue 3: pressing Compare fetched the public soil map, whose texture then went into every card while the badge
+    still said "From your own records", the note said "for comparing only", and Undo offered to take it back."""
+
+    def setUp(self):
+        super().setUp()
+        self.station()
+        self.area("field", "Field", "plot", square(76.0, 12.0, 0.01))
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "field", "ph": 6.5, "oc_pct": 0.9})
+
+    def field(self):
+        return next(p for p in cropfit.advice(self.con, TODAY)["areas"] if p["uid"] == "field")
+
+    def test_own_test_and_station_are_own(self):
+        self.assertEqual(self.field()["trust"], "own")
+        self.assertNotIn("texture_line", self.field()["soil"])
+
+    def test_the_maps_texture_is_said_and_makes_it_partly(self):
+        self.estimate()
+        a = cropfit.advice(self.con, TODAY)
+        f = next(p for p in a["areas"] if p["uid"] == "field")
+        self.assertEqual(f["soil"]["texture_source"], "estimate")
+        self.assertEqual(f["trust"], "partly")
+        self.assertEqual(f["soil"]["texture_line"],
+                         "Your test gives no texture, so the public map's is used: clayey (an estimate).")
+        self.assertNotIn("never in place", a["compare"]["words"])
+
+    def test_a_test_with_its_own_texture_stays_own(self):
+        book.add(self.con, "soil_tests", {"day": "2026-04-01", "area_uid": "field", "ph": 6.5,
+                                          "attrs": {"texture": "loamy"}})
+        self.estimate()
+        f = self.field()
+        self.assertEqual((f["trust"], f["soil"]["texture"]), ("own", "loamy"))
+
+    def test_fetching_the_map_is_not_an_undoable_change(self):
+        from farmstories import changes as ch
+        self.locate()
+        self.con.commit()
+        e = soilgrids.estimate({"lat": 12.0, "lon": 76.0}, fake_fetch, workers=1)
+        ch.schema(self.con)                    # as the server makes it
+        w = ch.watch(self.con)
+        ch.start("desk", "test")
+        try:
+            ch.arm(self.con, ch.trigger_sql(w))
+            soilgrids.save(self.con, soilgrids.place(self.con), e)
+        finally:
+            ch.stop()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM change_rows WHERE tbl='farm_meta'").fetchone()[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

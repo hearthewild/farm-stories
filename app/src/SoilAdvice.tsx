@@ -12,7 +12,7 @@ type Fit = { name: string; sci: string; group: string; icon: string; season: str
   note: string; legume: boolean; shade: string; unknown: string[] }
 type SoilVal = { label: string; unit: string; value: number; status?: string; range90?: [number, number]; square?: [number, number] }
 type Soil = { source: Src; words: string; line?: string; nutrients_line?: string; credit?: string; day?: string; fetched_at?: string
-  values: Record<string, SoilVal>; texture: string | null; texture_source?: string; of_area?: string | null; inside?: string; same_name?: string
+  values: Record<string, SoilVal>; texture: string | null; texture_source?: string; texture_line?: string; of_area?: string | null; inside?: string; same_name?: string
   partial?: boolean; tested_parts?: string[]; untested_parts?: string[] }
 type Place = { uid: string | null; name: string; label: string; kind: string | null; soil: Soil; water: { day: string; source: string | null; ec: number | null; ph: number | null } | null
   fed: { day: string; what: string; qty: number | null; unit: string | null }[]; fed_words: string; trust: 'own' | 'partly' | 'estimate' | 'none'; fits: Fit[]
@@ -105,24 +105,35 @@ function CropCard({ f, i }: { f: Fit; i: number }) {
   )
 }
 
-/** Your test beside the public map, for comparing only: the map never replaces the test. */
+/** Your test beside the public map. The map never replaces a number the test gives; only a texture the test lacks is
+ *  taken from it, and the page says so. What only the map gives is listed under the table, not as empty rows. */
 function Compare({ own, map }: { own: Soil; map: NonNullable<Advice['compare']> }) {
   const rows: [string, string, string][] = [['ph', '🧪', 'pH'], ['oc_pct', '🍂', 'Organic carbon'], ['n_total', '🌿', 'Total nitrogen'],
     ['cec', '🧲', 'Holds nutrients (CEC)'], ['clay', '🟫', 'Clay'], ['sand', '⏳', 'Sand']]
   const show = (v?: SoilVal) => v ? `${val(v.value)}${v.unit && v.unit !== '' ? (v.unit === '%' ? '%' : ' ' + v.unit) : ''}` : '—'
+  const likely = (b?: SoilVal) => b?.range90 && <small> (likely {val(b.range90[0])}–{val(b.range90[1])})</small>
+  const ownTex = own.texture_source === 'estimate' ? null : own.texture
+  const both = rows.filter(([key]) => own.values[key])
+  const mapOnly = rows.filter(([key]) => !own.values[key] && map.values[key])
   return (
     <div className="g-compare">
       <p className="hint">{map.words}</p>
-      <table><thead><tr><th></th><th>Your test</th><th>Public map</th></tr></thead>
+      {(both.length > 0 || ownTex) && <table><thead><tr><th></th><th>Your test</th><th>Public map</th></tr></thead>
         <tbody>
-          {rows.filter(([key]) => own.values[key] || map.values[key]).map(([key, icon, label]) => {
+          {both.map(([key, icon, label]) => {
             const a = own.values[key]; const b = map.values[key]
             const far = a && b && b.range90 && (a.value < b.range90[0] || a.value > b.range90[1])
             return <tr key={key}><th scope="row">{icon} {label}</th><td><b>{show(a)}</b></td>
-              <td>{show(b)}{b?.range90 && <small> (likely {val(b.range90[0])}–{val(b.range90[1])})</small>}{far && <small className="far"> · yours is outside it</small>}</td></tr>
+              <td>{show(b)}{likely(b)}{far && <small className="far"> · yours is outside it</small>}</td></tr>
           })}
-          <tr><th scope="row">🪨 Texture</th><td><b>{own.texture_source === 'estimate' ? '—' : own.texture ?? '—'}</b></td><td>{map.texture ?? '—'}</td></tr>
-        </tbody></table>
+          {ownTex && <tr><th scope="row">🪨 Texture</th><td><b>{ownTex}</b></td><td>{map.texture ?? '—'}</td></tr>}
+        </tbody></table>}
+      {(mapOnly.length > 0 || (!ownTex && map.texture)) && <>
+        <p className="g-also">The map also says:</p>
+        <ul className="g-also-list">
+          {mapOnly.map(([key, icon, label]) => <li key={key}>{icon} {label}: <b>{show(map.values[key])}</b>{likely(map.values[key])}</li>)}
+          {!ownTex && map.texture && <li>🪨 Texture: <b>{map.texture}</b>{own.texture_source === 'estimate' ? <small> (used here, as your test gives none)</small> : null}</li>}
+        </ul></>}
     </div>
   )
 }
@@ -176,6 +187,7 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
         {P.soil.partial && <p className="g-note">🧩 <b>Only part of the farm has a soil test:</b> {links(P.soil.tested_parts ?? [])}.
           {(P.soil.untested_parts ?? []).length > 0 && <> No test yet for {links(P.soil.untested_parts ?? [])}.</>} One part's soil
           can be very different from another's, so the whole farm {A.estimate ? <>is shown from the public soil map (an estimate), and each tested part keeps its own numbers: pick it above.</> : <>has no numbers yet. Fetch an estimate from the public soil map for the rest, or pick a tested part above.</>}</p>}
+        {P.soil.texture_line && <p className="g-note">🪨 {P.soil.texture_line}</p>}
         {P.soil.inside && <p className="g-note ok">🧪 This area lies in <b>{P.soil.inside}</b>, so {P.soil.inside}'s soil test is used here.</p>}
         {P.soil.source === 'area_test' && <p className="g-note">🧪 The whole farm has no soil test of its own, so it is shown from <b>{P.soil.of_area}</b>'s test.</p>}
         {(P.soil.source === 'estimate' || P.soil.source === null) && !P.soil.partial && tested.length > 0 && <p className="g-note">🧪 {tested.map((t, j) => <span key={t.uid}>{j ? ', ' : ''}
