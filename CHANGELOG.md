@@ -13,6 +13,32 @@
 Nothing changes in farmOS, and the password is used once and not saved. Run it again any time: only what is new is
 added. On a farm with its own server, the server does the import. There is also a command for very large farms.
 
+**Also in this version**, fixes from a careful review before release (each has its issue on GitHub, #7 to #39):
+
+- **The farmOS import:**
+  - It is safer: files are saved under their own number, the sign-in never goes to another site or over plain
+    http, and there are limits on size and time.
+  - It is sturdier: one import at a time; it stops cleanly when Farm Stories closes, and says so after a restart.
+  - Every failure gets a plain message, and the summary counts photos it couldn't fetch.
+  - "Bed 1" and "Bed 2" stay apart, Watermelon isn't Melon, and a log's type decides what it is. Every plant a
+    seeding names is planted, and a second run neither doubles a plant nor leaves a done to-do open.
+- **What to grow:**
+  - A new farm with no numbers yet no longer shows every crop as a good fit.
+  - Comparing with the public soil map says what it changes. Low organic carbon is marked low, and crop cards say why
+    a crop needs care.
+  - Waiting on the public soil map has a 4-minute limit.
+  - Bigger text, better contrast, narrow windows, and your units from Settings.
+  - The crop table says where its numbers come from.
+  - Plan my farm is never sent your land records' names.
+- **The weather station:** "Make a new key" works on a Mac, the midnight reading counts in its own day, and the setup
+  lines are easy to copy, with your farm's address filled in.
+- **Main buttons** are green again.
+- **Behind the scenes:**
+  - The tests run on every change.
+  - Releases are built from pinned, checked packages.
+  - Photos keep their orientation and colour when their location is taken out.
+  - The publishing check looks inside pictures and videos.
+
 ## 0.9.1 (beta)
 
 **What to grow**, much improved:
