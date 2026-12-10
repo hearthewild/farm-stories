@@ -1,0 +1,31 @@
+name: Draft release
+
+# A version tag such as v0.9.3 gets its draft release at once, so the builds (mac.yml, windows.yml, linux.yml,
+# android.yml, web.yml), which take many minutes, all add their files to this one draft. They make one only if it is
+# truly missing (scripts/release-upload.sh), and stop if a tag ever has more than one. Never published by this: the
+# owner reads the draft and publishes it.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Make the draft release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release-upload.sh
+          sparse-checkout-cone-mode: false
+      - name: Make the draft (if there is none)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-upload.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"

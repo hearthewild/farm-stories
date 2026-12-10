@@ -104,6 +104,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release-upload.sh
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           pattern: farm-stories-mac-*
@@ -115,21 +120,16 @@ jobs:
         run: |
           # fixed names, so the website's links (releases/latest/download/<name>) always reach the newest one:
           # Apple silicon is the Mac download, Intel the second one
+          shopt -s nullglob
+          one() {  # the one file matching $1 is named $2: none, or more than one, stops the upload
+            local m=($1)
+            if [ "${#m[@]}" -ne 1 ]; then echo "::error::${#m[@]} files match $1, not one: ${m[*]}"; exit 1; fi
+            mv "${m[0]}" "$2"
+          }
           cd out
-          for f in *_aarch64.dmg; do mv "$f" Farm-Stories-mac.dmg; done
-          for f in *_x64.dmg; do mv "$f" Farm-Stories-mac-intel.dmg; done
+          one '*_aarch64.dmg' Farm-Stories-mac.dmg
+          one '*_x64.dmg' Farm-Stories-mac-intel.dmg
           ls -l
-          test -f Farm-Stories-mac.dmg && test -f Farm-Stories-mac-intel.dmg
           cd ..
-          # GitHub sometimes answers 500 for a moment: try again, and never make a second draft.
-          for i in 1 2 3 4 5; do
-            gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
-            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft \
-              --title "Farm Stories $GITHUB_REF_NAME" --notes "What changed: CHANGELOG.md. How to install: docs/INSTALL.md." && break
-            sleep $((i * 15))
-          done
-          for i in 1 2 3 4 5; do
-            gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --clobber && break
-            [ "$i" = 5 ] && exit 1
-            sleep $((i * 15))
-          done
+          # one draft for the tag (release.yml makes it); every file checked, retried when GitHub answers 500
+          bash scripts/release-upload.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" out/Farm-Stories-mac.dmg out/Farm-Stories-mac-intel.dmg

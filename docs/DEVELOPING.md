@@ -104,7 +104,9 @@ keeps Expo's shared debug key, which is fine for trying the app but must never b
 1. Update `CHANGELOG.md`, and set the version in `app/package.json`, `app/src-tauri/tauri.conf.json`,
    `app/src-tauri/Cargo.toml`, `mobile/app.json`, `mobile/package.json` and `engine/farmstories/__init__.py`.
 2. Tag it: `git tag v0.9.1 && git push origin v0.9.1`.
-3. The Windows, Linux, Mac, Android and browser-page workflows build, and each adds its files to a **draft** release.
+3. `release.yml` makes the tag's **draft** release at once; the Windows, Linux, Mac, Android and browser-page
+   workflows build, and each adds its files to it (`scripts/release-upload.sh`, which makes the draft only if it is
+   truly missing, stops if the tag ever has two, and retries when GitHub answers 500).
 4. Read the draft, try the files, then publish it by hand, as the **latest release** (not "pre-release"): the
    website's download buttons point at `releases/latest/download/` with fixed file names
    (`Farm-Stories-windows-setup.exe`, `Farm-Stories-windows.msi`, `Farm-Stories-linux.AppImage`,
