@@ -1,0 +1,19 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "resources": {
+      "engine-linux/": "engine/"
+    },
+    "category": "Utility",
+    "shortDescription": "Your farm's map, records and stories, kept on your own computer",
+    "linux": {
+      "deb": {
+        "section": "misc"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}

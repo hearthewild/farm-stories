@@ -1,0 +1,20 @@
+name: An idea
+description: Something Farm Stories could do for your farm
+labels: [idea]
+body:
+  - type: textarea
+    id: farm
+    attributes:
+      label: What happens on your farm?
+      description: The job or question, in your own words. What do you do today, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: input
+    id: kind
+    attributes:
+      label: Your kind of farm (optional)
+      placeholder: Coffee and pepper under shade, 4 acres

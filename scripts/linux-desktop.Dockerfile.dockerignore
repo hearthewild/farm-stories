@@ -1,0 +1,20 @@
+# Only what the Linux build needs; never a farm (.gpkg, .media, .vault) or the app's local farm copy.
+*
+!app
+!engine
+!scripts
+!shared
+**/node_modules
+**/target
+**/__pycache__
+**/*.pyc
+**/.venv
+**/*.gpkg
+**/*.gpkg-*
+**/*.media
+**/*.vault
+app/dist
+app/public/farm
+app/src-tauri/engine-*
+app/src-tauri/gen
+engine/tests

@@ -1,0 +1,124 @@
+// One plant's whole story on the phone, as on the computer's map: what it is, how it is doing, and every moment of its
+// life, newest first. Read from the last sync, so it works in the field; photos come from the computer when in reach
+// and are kept on the phone after that.
+import { useEffect, useMemo, useState } from 'react'
+import { Image, Pressable, ScrollView, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { router } from 'expo-router'
+import { usePalette } from '../theme'
+import { appStyles } from '../ui/styles'
+import { Badge, Chip, Rise } from '../ui/look'
+import { age, describe, kindIcon, kindLabel, latestHealth, niceDate, plantName, plantings, type Planting } from '../lib/story'
+import { photoUri, useLive } from '../lib/live'
+
+function Photo({ path, c }: { path: string; c: ReturnType<typeof usePalette> }) {
+  const [uri, setUri] = useState<string | null | undefined>(undefined)
+  useEffect(() => { let on = true; photoUri(path).then((u) => { if (on) setUri(u) }); return () => { on = false } }, [path])
+  if (uri) return <Image source={{ uri }} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: c.wash }} resizeMode="cover" accessibilityLabel="A photo from its story" />
+  return (
+    <View style={{ height: 70, borderRadius: 14, backgroundColor: c.wash, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: c.muted, fontSize: 14 }}>{uri === undefined ? 'Fetching the photo…' : '📷 Photo on your computer: it shows here after you open it once at home'}</Text>
+    </View>
+  )
+}
+
+function Fact({ k, v, s }: { k: string; v: string | null | undefined; s: ReturnType<typeof appStyles> }) {
+  if (!v) return null
+  return <View style={s.setRow}><Text style={s.setKey}>{k}</Text><Text style={s.setVal} numberOfLines={3}>{v}</Text></View>
+}
+
+const words = (x: string | null | undefined) => (x ? x.replace(/_/g, ' ').replace(/^./, (a) => a.toUpperCase()) : null)
+
+export function PlantScreen({ uid }: { uid: string }) {
+  const c = usePalette()
+  const s = useMemo(() => appStyles(c), [c])
+  const live = useLive()
+  const all = useMemo(() => plantings(), [])
+  const p: Planting | undefined = all[uid]
+  const open = (u: string | null) => { if (u && all[u]) router.push({ pathname: '/plant/[uid]', params: { uid: u } }) }
+
+  const head = (
+    <View style={[s.top, { justifyContent: 'space-between' }]}>
+      <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{p ? plantName(p) : 'Plant'}</Text>
+      <Pressable onPress={() => router.back()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close"
+        style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>Done</Text></Pressable>
+    </View>
+  )
+  if (!p) {
+    return (
+      <SafeAreaView style={s.safe} edges={['top', 'bottom']}>{head}
+        <View style={{ padding: 16 }}><Text style={s.body}>This plant isn’t on the phone yet. Sync with your computer to bring every plant’s story here.</Text></View>
+      </SafeAreaView>
+    )
+  }
+  const story = [...(p.events ?? [])].reverse()
+  const photos = story.reduce((n, e) => n + (e.media?.length ?? 0), 0)
+  const health = latestHealth(p)
+  const held = Object.entries(all).filter(([, x]) => x.support_uid === uid && x.status === 'alive')
+  const kind = p.common_name || p.label
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
+      {head}
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+        <Rise style={s.card}>
+          {p.status === 'alive' ? <Badge brand="plants" c={c} /> : <Badge icon="🍂" c={c} />}
+          {p.nickname ? <Text style={s.hint}>{[kind, p.number != null ? `#${p.number}` : null].filter(Boolean).join(' ')}</Text> : null}
+          {p.scientific_name ? <Text style={[s.hint, { fontStyle: 'italic' }]}>{p.scientific_name}</Text> : null}
+          {p.area ? <Text style={s.body}>In {p.area}</Text> : null}
+          <View style={[s.row, { flexWrap: 'wrap' }]}>
+            {p.status !== 'alive' && <Chip c={c} text={p.ended_on ? `${words(p.status)} ${niceDate(p.ended_on)}` : words(p.status) ?? ''} />}
+            {p.to_check && <Chip c={c} text="To check on the ground" />}
+            {live && <Chip c={c} text="● Live from your computer" />}
+          </View>
+        </Rise>
+
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Rise i={1} style={s.tile}><Text style={s.tileNum}>{age(p) ?? '—'}</Text><Text style={s.tileLab}>{p.status === 'alive' ? 'on the farm' : 'it lived'}</Text></Rise>
+          <Rise i={2} style={s.tile}><Text style={s.tileNum}>{story.length}</Text><Text style={s.tileLab}>moments{photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : ''}</Text></Rise>
+        </View>
+
+        <Rise i={3} style={s.card}>
+          <Text style={s.cardTitle}>About it</Text>
+          <Fact s={s} k="How it is doing" v={health ?? words(p.status)} />
+          <Fact s={s} k="Planted" v={p.planted_on ? niceDate(p.planted_on) : null} />
+          <Fact s={s} k="Came from" v={p.source} />
+          <Fact s={s} k="Variety" v={p.variety} />
+          <Fact s={s} k="How many" v={p.count && p.count > 1 ? String(p.count) : null} />
+          <Fact s={s} k="Layer" v={words(p.canopy_layer)} />
+          <Fact s={s} k="Form" v={p.growth_form} />
+          <Fact s={s} k="Native" v={words(p.native_status)} />
+          <Fact s={s} k="What it does" v={p.functions?.length ? p.functions.map((f) => f.replace(/_/g, ' ')).join(', ') : null} />
+          {p.support && <Pressable onPress={() => open(p.support_uid)}><Fact s={s} k="Climbs on" v={p.support + ' ›'} /></Pressable>}
+          {p.mother && <Pressable onPress={() => open(p.mother_uid)}><Fact s={s} k="Grown from" v={p.mother + ' ›'} /></Pressable>}
+          {held.length > 0 && <Text style={s.hint}>Holds up: {held.map(([, x]) => plantName(x)).join(', ')}</Text>}
+          {p.notes ? <Text style={[s.body, { marginTop: 6 }]}>{p.notes}</Text> : null}
+        </Rise>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Pressable style={({ pressed }) => [s.save, { flex: 1, marginTop: 0 }, pressed && s.pressed]} accessibilityRole="button"
+            onPress={() => { router.back(); router.navigate({ pathname: '/log', params: { plant: uid } }) }}>
+            <Text style={s.saveText}>Log something</Text>
+          </Pressable>
+          <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} accessibilityRole="button"
+            onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { show: uid } }) }}>
+            <Text style={s.btnText}>On the map</Text>
+          </Pressable>
+        </View>
+
+        <Rise i={4} style={s.card}>
+          <Text style={s.cardTitle}>Its story</Text>
+          {story.length === 0 && <Text style={s.hint}>Nothing told yet.</Text>}
+          {story.map((e, i) => (
+            <View key={e.uid ?? `${e.at}-${i}`} style={[s.entry, { gap: 6 }]}>
+              <Text style={s.entryMeta}>{niceDate(e.at.slice(0, 10))}</Text>
+              <Text style={s.entryTitle}>{kindIcon(e.kind)} {kindLabel(e.kind)}{describe(e) ? <Text style={{ fontWeight: '400', color: c.muted }}>{'  ' + describe(e)}</Text> : null}</Text>
+              {e.notes ? <Text style={s.body}>{e.notes}</Text> : null}
+              {(e.media ?? []).filter((m) => /\.(jpe?g|png|webp|heic)$/i.test(m)).slice(0, 4).map((m) => <Photo key={m} path={m} c={c} />)}
+            </View>
+          ))}
+        </Rise>
+      </ScrollView>
+    </SafeAreaView>
+  )
+}

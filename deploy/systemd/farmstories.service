@@ -1,0 +1,40 @@
+# Farm Stories engine on a server (docs/SELF-HOSTING.md). Runs only while this server holds the farm: the hand-over
+# (scripts/farm-server.sh hand) creates /srv/farmstories/farm/HELD and starts it; "back" stops it and removes HELD.
+# A farm that lives on the server for good: create HELD once and leave it.
+[Unit]
+Description=Farm Stories engine (remote mode, private network only)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/farmstories/farm/HELD
+Conflicts=farm-door.service
+
+[Service]
+Type=simple
+User=farm
+Group=farm
+WorkingDirectory=/srv/farmstories/engine
+EnvironmentFile=/srv/farmstories/server.env
+Environment=HOME=/srv/farmstories/home PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# 127.0.0.1 only: the private network's proxy (tailscale serve, Caddy) is the one way in.
+ExecStart=/srv/farmstories/venv/bin/python -m farmstories serve /srv/farmstories/farm/farm.gpkg --host 127.0.0.1 --port ${FARM_PORT} --remote
+# SIGTERM is a clean stop: the write-ahead log is folded back into the farm file.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=15
+# Share the server politely (it may run other things): memory is squeezed from 250 MB and capped at 350 MB, CPU at
+# half a core, lower priority; and if the whole server ever runs short, the kernel picks this engine before the
+# server's other services (OOMScoreAdjust).
+MemoryHigh=250M
+MemoryMax=350M
+CPUQuota=50%
+Nice=10
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/farmstories/farm /srv/farmstories/home
+
+[Install]
+WantedBy=multi-user.target

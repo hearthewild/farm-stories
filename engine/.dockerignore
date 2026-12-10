@@ -1,0 +1,9 @@
+.venv
+**/__pycache__
+**/*.pyc
+tests
+# never a farm in the image
+**/*.gpkg
+**/*.gpkg-*
+**/*.media
+**/*.vault

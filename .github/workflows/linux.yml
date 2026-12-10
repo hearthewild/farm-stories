@@ -1,0 +1,117 @@
+name: Linux packages
+
+# Builds Farm Stories for Linux: an AppImage and a .deb for x86_64 PCs, kept as this run's artifact for 14 days. It never
+# makes a GitHub release and never signs anything. It runs only when started by hand (Actions › Linux packages › Run
+# workflow) or when a version tag such as v0.2.0 is pushed, like the Windows installer. Ubuntu 22.04: the packages then
+# run on Ubuntu 22.04 and newer, Debian 12, Fedora 36 and newer (glibc 2.35). docs/BUILD-LINUX.md has more.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Build on Ubuntu 22.04
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Libraries the app is built against (WebKitGTK 4.1, GTK 3)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf file
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Engine for the packages (standalone Python, the engine's packages, the engine)
+        run: python3 scripts/build_linux_engine.py
+
+      - name: Engine checks with the bundled Python
+        working-directory: engine
+        run: ../app/src-tauri/engine-linux/bin/python3 -X utf8 -m unittest discover -s tests -t . -p 'test_remote.py' -v
+
+      - name: App packages
+        working-directory: app
+        run: npm ci
+
+      - name: App path tests
+        working-directory: app
+        run: npm test
+
+      - name: Build the AppImage and the .deb
+        working-directory: app
+        run: npm run desktop:build:linux
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: farm-stories-linux-x86_64-${{ github.ref_name }}-${{ github.run_number }}
+          path: |
+            app/src-tauri/target/release/bundle/appimage/*.AppImage
+            app/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      # The whole engine suite, with the Python the packages carry. Shown, not yet required (as on Windows).
+      - name: Whole engine suite with the bundled Python (shown, not yet required)
+        continue-on-error: true
+        working-directory: engine
+        run: ../app/src-tauri/engine-linux/bin/python3 -X utf8 -m unittest discover -s tests -t .
+
+  # A version tag: the files go to a draft release (never published by this; the owner reads it and publishes).
+  release:
+    name: Add the Linux packages to the draft release
+    needs: linux
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          pattern: farm-stories-linux-*
+          merge-multiple: true
+          path: out
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # fixed names, so the website's links (releases/latest/download/<name>) always reach the newest one
+          cd out
+          for f in *.AppImage; do mv "$f" Farm-Stories-linux.AppImage; done
+          for f in *.deb; do mv "$f" Farm-Stories-linux.deb; done
+          cd ..
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft \
+              --title "Farm Stories $GITHUB_REF_NAME" --notes "What changed: CHANGELOG.md. How to install: docs/INSTALL.md." || true
+          gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --clobber

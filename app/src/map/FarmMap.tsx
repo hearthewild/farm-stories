@@ -1,0 +1,813 @@
+// The farm map: look, filter, draw, reshape, split, join, measure, plant, move, undo; crowns, colours, 3D and a time
+// slider. Like a small GIS for one farm. Every shape is saved through the engine, which keeps each earlier version.
+import { KEY } from '../lib/paths'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import * as maplibregl from 'maplibre-gl'
+import { baseStyle, lookOf, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
+import { fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
+import { mapKinds, mapTimeline, mergeAreas, removeShape, revertShape, saveShape, shapeInfo, splitArea,
+  type Geom, type Kinds, type MapTable, type Settings, type ShapeRef, type TimeSpan } from '../farm'
+import type { FarmData, Feature } from '../types'
+import { BasemapPicker } from './Basemaps'
+import { Editor, type DrawKind } from './editor'
+import { bounds, join, measure, middle } from './geo'
+import { build, COLOUR_BY, kindsOf, legend, NO_FILTERS, type ColourBy, type Filters, type P } from './look'
+import { MapFilters, type SavedView } from './Filters'
+import { ShapePanel } from './ShapePanel'
+import { AreaDrawer } from './AreaDrawer'
+import { CLICKABLE, SOURCE_NAMES, withFarmMap } from './style'
+import { plantIcons } from './plantIcons'
+import { ThreeDHint } from './ThreeDHint'
+import { NewPlant } from '../plant/NewPlant'
+import { getContours, type ContourSet } from './drone'
+import { contourLabels, contourPaint, contourSummary } from './contourLabels'
+
+type Tool = 'look' | 'area' | 'line' | 'point' | 'plant' | 'move' | 'measure' | 'measure-area' | 'reshape' | 'split' | 'join' | 'drawfor'
+// changed: undo and redo each go back to the version before; created: undo takes it off, redo puts it back;
+// removed: undo puts it back, redo takes it off again.
+type UndoOp = { table: MapTable; uid: string; kind: 'changed' | 'created' | 'removed' }
+type Step = { label: string; ops: UndoOp[] }
+export type Pick = { item: string; summary: string; kind: string; count: number; area: string | null; candidates: string[]; chosen: string[] }
+
+const TOOL_HINT: Partial<Record<Tool, string>> = {
+  area: 'Click each corner; click the first corner again (or double-click) to finish. Corners snap to nearby shapes.',
+  line: 'Click along the line; double-click to finish.',
+  point: 'Click where it is.',
+  plant: 'Click where the plant is.',
+  move: 'Drag a plant or a point to where it really is.',
+  measure: 'Click along what you want to measure; double-click to finish. Nothing is saved.',
+  'measure-area': 'Click around the area; click the first corner to finish. Nothing is saved.',
+  reshape: 'Drag a corner to move it; drag a small middle dot to add a corner; right-click a corner to remove it; drag inside to move it all.',
+  split: 'Draw a line from outside the area, right across it, to outside again; double-click to finish.',
+  join: 'Click the areas to join to it (they must touch), then press Join.',
+  drawfor: 'Click each corner of it; click the first corner again to finish.',
+}
+const today = () => new Date().toISOString().slice(0, 10)
+const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d } catch { return d } }
+
+export type PlantAct = 'add' | 'height' | 'edit' | 'name' | 'harvest'
+
+export function FarmMap({ data, settings, live, visible, selected, onPlant, shape, onShape, pick, onPickTap, pickBar, onChanged, onMap, storyPanel, onPlantAct, recent }: {
+  data: FarmData; settings: Settings; live: boolean; visible: boolean
+  selected: string | null; onPlant: (uid: string | null) => void
+  shape: ShapeRef | null; onShape: (r: ShapeRef | null) => void
+  pick: Pick | null; onPickTap: (uid: string) => void; pickBar: ReactNode
+  onChanged: () => void; onMap?: (m: maplibregl.Map | null) => void; storyPanel: ReactNode
+  /** right-click a plant: do something with it straight away */ onPlantAct?: (uid: string, act: PlantAct) => void
+  /** plants opened lately, newest first */ recent?: string[]
+}) {
+  const u = useUnits()
+  const f = fmt(u)
+  const el = useRef<HTMLDivElement>(null)
+  const [map, setMap] = useState<maplibregl.Map | null>(null)
+  const editor = useRef<Editor | null>(null)
+  const fitted = useRef(false)
+  const [basemap, setBasemap] = useState<Basemap>(() => (localStorage.getItem('farmstories.basemap') as Basemap) || 'plain')
+  const [filters, setFiltersRaw] = useState<Filters>(() => load('farmstories.mapfilters', NO_FILTERS))
+  const setFilters = (x: Filters) => { setFiltersRaw(x); localStorage.setItem('farmstories.mapfilters', JSON.stringify(x)) }
+  const [colourBy, setColourByRaw] = useState<ColourBy>(() => (localStorage.getItem('farmstories.colourby') as ColourBy) || 'layer')
+  const setColourBy = (c: ColourBy) => { setColourByRaw(c); localStorage.setItem('farmstories.colourby', c) }
+  const [views, setViews] = useState<SavedView[]>(() => { try { return JSON.parse(localStorage.getItem('farmstories.mapviews') || '[]') } catch { return [] } })
+  const [panel, setPanel] = useState(() => localStorage.getItem('farmstories.mappanel') !== 'closed')
+  // the right-click menu: a plant or a shape, where the mouse was
+  const [menu, setMenu] = useState<{ x: number; y: number; uid: string; shape?: { table: 'spots' | 'lines' | 'areas'; uid: string; name: string } } | null>(null)
+  const [drawer, setDrawer] = useState(false)
+  const [keyOpen, setKeyOpen] = useState(() => localStorage.getItem('farmstories.mapkey') !== 'folded')
+  const [threeD, setThreeD] = useState(false)
+  const [timeOn, setTimeOn] = useState(false)
+  const [timeAt, setTimeAt] = useState(today())
+  const [playing, setPlaying] = useState(false)
+  const [spans, setSpans] = useState<TimeSpan[] | null>(null)
+  const [tool, setTool] = useState<Tool>('look')
+  const [toolFor, setToolFor] = useState<{ uid: string; layer: string; name: string | null } | null>(null)
+  const [draftSize, setDraftSize] = useState<string>('')
+  const [newShape, setNewShape] = useState<{ table: MapTable; geometry: Geom } | null>(null)
+  const [newPlant, setNewPlant] = useState<{ lon: number; lat: number } | null>(null)
+  const [joinSet, setJoinSet] = useState<string[]>([])
+  const [kinds, setKinds] = useState<Kinds | null>(null)
+  const [rev, setRev] = useState(0)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const [undo, setUndo] = useState<Step[]>([])
+  const [redo, setRedo] = useState<Step[]>([])
+  const { pics, picture } = useSatellite(settings, timeOn ? timeAt : null)
+  const { flights, flight, picture: dronePic, choose: chooseFlight } = useDrone(settings, timeOn ? timeAt : null)
+  const droneTick = useDroneTick()
+  const [contours, setContours] = useState<ContourSet | null>(null)
+  const contoursRef = useRef<ContourSet | null>(null)
+  contoursRef.current = contours
+  const [showContours, setShowContoursRaw] = useState(() => localStorage.getItem('farmstories.contours') !== 'off')
+  const setShowContours = (on: boolean) => { setShowContoursRaw(on); localStorage.setItem('farmstories.contours', on ? 'on' : 'off') }
+  const onPhoto = lookOf(basemap) === 'satellite'
+
+  useEffect(() => { mapKinds(settings).then(setKinds).catch(() => {}) }, [settings])
+  // Contour lines: from the newest drone survey with a surface model, else Copernicus GLO-30 (see engine contours.py).
+  useEffect(() => {
+    if (!live) return
+    let on = true
+    getContours(settings).then((c) => on && setContours(c)).catch(() => on && setContours(null))
+    return () => { on = false }
+  }, [settings, live, droneTick])
+  useEffect(() => { if (timeOn) mapTimeline(settings).then((t) => setSpans(t.spans)).catch(() => setSpans([])) }, [timeOn, settings, rev])
+
+  const built = useMemo(() => build(data, filters, colourBy, timeOn ? timeAt : null, timeOn ? spans : null), [data, filters, colourBy, timeOn, timeAt, spans])
+  const builtRef = useRef(built)
+  builtRef.current = built
+  const firstDay = useMemo(() => {
+    const ds = data['spots.geojson'].features.map((x) => (x.properties as P).from as string).filter(Boolean).sort()
+    return ds[0] ?? today()
+  }, [data])
+
+  // ---- the map, made once
+  useEffect(() => {
+    if (!el.current) return
+    const m = new maplibregl.Map({ container: el.current, style: { version: 8, sources: {}, layers: [] }, attributionControl: { compact: true }, maxPitch: 70 })
+    m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right')
+    m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
+    m.doubleClickZoom.disable()
+    plantIcons(m)
+    setMap(m)
+    onMap?.(m)
+    return () => { editor.current?.stop(); m.remove(); setMap(null); onMap?.(null); fitted.current = false }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- background and farm layers: restyled only when the background (or the picture for the day) changes
+  useEffect(() => {
+    if (!map) return
+    localStorage.setItem('farmstories.basemap', basemap)
+    const wasEditing = editor.current?.active
+    editor.current?.stop()
+    map.setStyle(baseStyle(basemap, picture, dronePic), {
+      transformStyle: (_p, next) => {
+        const base = next as maplibregl.StyleSpecification
+        const st = withFarmMap(base, builtRef.current.sources, lookOf(basemap), threeD)
+        // Contours lie on the background, under every farm layer.
+        const c = contoursRef.current
+        const look = lookOf(basemap) === 'satellite'
+        return {
+          ...st,
+          sources: { ...st.sources, contours: { type: 'geojson', data: c?.lines ?? { type: 'FeatureCollection', features: [] }, ...(c?.attribution ? { attribution: c.attribution } : {}) } },
+          layers: [...st.layers.slice(0, base.layers.length),
+            { id: 'contours', type: 'line', source: 'contours', layout: { 'line-join': 'round', visibility: showContours ? 'visible' : 'none' }, paint: contourPaint(look, c?.source === 'glo30') },
+            ...st.layers.slice(base.layers.length)],
+        }
+      },
+    })
+    if (wasEditing) setTool('look')
+  }, [map, basemap, picture?.url, dronePic?.url, contours?.attribution, contours?.source]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- contours: new lines (another spacing, a new survey), shown or hidden, and their height labels
+  useEffect(() => {
+    if (!map) return
+    const go = () => {
+      ;(map.getSource('contours') as maplibregl.GeoJSONSource | undefined)?.setData(contours?.lines ?? { type: 'FeatureCollection', features: [] })
+      if (map.getLayer('contours')) map.setLayoutProperty('contours', 'visibility', showContours ? 'visible' : 'none')
+    }
+    if (map.isStyleLoaded() && map.getSource('contours')) go()
+    else map.once('idle', go)
+  }, [map, contours, showContours])
+  useEffect(() => {
+    if (!map || !showContours || !contours?.labels) return
+    return contourLabels(map, contours.labels, onPhoto)
+  }, [map, contours, showContours, onPhoto])
+
+  // Show the whole farm, clear of the panel on the left. Only once the map has a size: it is made while hidden.
+  const fitFarm = () => {
+    if (!map || (el.current?.clientWidth ?? 0) < 100) return
+    const b = bounds([...builtRef.current.areas, ...builtRef.current.visible].map((x) => x.geometry as unknown as Geom))
+    if (!b) return
+    map.fitBounds(b, { padding: { top: 70, bottom: 110, left: panel ? 390 : 100, right: 70 }, duration: 0, maxZoom: 19 })
+    fitted.current = true
+  }
+
+  // ---- new data, filters, colours or day: swap the sources
+  useEffect(() => {
+    if (!map) return
+    const push = () => {
+      for (const n of SOURCE_NAMES) {
+        if (n === 'draft') continue
+        (map.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(built.sources[n])
+      }
+      if (!fitted.current) fitFarm()
+    }
+    if (map.isStyleLoaded() && map.getSource('spots')) push()
+    else map.once('idle', push)
+  }, [map, built])
+
+  // ---- 3D: tilt, and swap flat crowns for standing trees
+  useEffect(() => {
+    if (!map) return
+    const apply = () => {
+      if (!map.getLayer('crowns-3d')) return
+      for (const id of ['crowns-3d', 'trunks-3d', 'buildings-3d', 'shadows-3d']) map.setLayoutProperty(id, 'visibility', threeD ? 'visible' : 'none')
+      for (const id of ['crowns-fill', 'crowns-rim', 'plants']) map.setLayoutProperty(id, 'visibility', threeD ? 'none' : 'visible')
+    }
+    apply()
+    map.on('styledata', apply)
+    map.easeTo({ pitch: threeD ? 58 : 0, bearing: threeD ? -18 : 0, duration: 900 })
+    return () => { map.off('styledata', apply) }
+  }, [map, threeD])
+
+  // ---- what is selected, and the trees to pick from
+  useEffect(() => {
+    if (!map) return
+    const apply = () => {
+      if (!map.getLayer('spots-selected')) return
+      map.setFilter('spots-selected', pick ? ['in', ['get', 'planting_uid'], ['literal', pick.chosen]] : ['==', ['get', 'last_planting_uid'], selected ?? ''])
+      map.setFilter('spots-candidate', ['in', ['get', 'planting_uid'], ['literal', pick?.candidates ?? []]])
+      const sel = shape?.uid ?? ''
+      const joined = tool === 'join' ? joinSet : []
+      map.setFilter('shape-selected-line', ['in', ['get', 'uid'], ['literal', shape?.table === 'areas' ? [sel, ...joined] : joined]])
+      map.setFilter('line-selected', ['==', ['get', 'uid'], shape?.table === 'lines' ? sel : ''])
+      map.setFilter('point-selected', ['==', ['get', 'uid'], shape?.table === 'spots' ? sel : ''])
+    }
+    apply()
+    map.on('styledata', apply)
+    return () => { map.off('styledata', apply) }
+  }, [map, selected, pick, shape, tool, joinSet])
+
+  // Fly to a plant chosen elsewhere (search, a story link).
+  useEffect(() => {
+    if (!map || !selected || pick) return
+    const x = data['spots.geojson'].features.find((s) => (s.properties as P).last_planting_uid === selected)
+    if (x) map.easeTo({ center: (x.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(map.getZoom(), 18.5), duration: 500 })
+  }, [map, selected]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The map stays loaded while other pages show: give it its size back, and go to the plant chosen meanwhile.
+  useEffect(() => {
+    if (!visible || !map) return
+    const t = setTimeout(() => {
+      map.resize()
+      if (!fitted.current) fitFarm()
+      const x = selected && !pick ? data['spots.geojson'].features.find((s) => (s.properties as P).last_planting_uid === selected) : null
+      if (x) map.jumpTo({ center: (x.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(map.getZoom(), 18.5) })
+    }, 30)
+    return () => clearTimeout(t)
+  }, [visible, map]) // eslint-disable-line react-hooks/exhaustive-deps
+  const side = !!(selected || shape)
+  useEffect(() => { if (map) setTimeout(() => map.resize(), 30) }, [map, panel, side])
+
+  // ---- labels: names and sizes of areas, and plants' names up close (HTML, so they work with no internet)
+  useEffect(() => {
+    if (!map) return
+    const marks: maplibregl.Marker[] = []
+    // label, its size on screen, where it sits, its area's box, and its area (bigger areas' names win a clash)
+    const fits: { div: HTMLElement; w: number; h: number; at: [number, number]; b: [[number, number], [number, number]]; m2: number }[] = []
+    const chosenLayer = shape?.table === 'areas' ? String((built.areas.find((a) => (a.properties as P).uid === shape.uid)?.properties as P | undefined)?.layer ?? '') : ''
+    if (filters.labelAreas || filters.labelSizes) {
+      for (const a of built.areas) {
+        const p = a.properties as P
+        // irrigation zones lie over the plots: their names only when one of them is chosen
+        if (p.layer === 'irrigation_zone' && chosenLayer !== 'irrigation_zone') continue
+        const name = filters.labelAreas && p.name ? String(p.name) : ''
+        const size = filters.labelSizes && p.area_m2 ? land(Number(p.area_m2), u.area) : ''
+        if (!name && !size) continue
+        const div = document.createElement('div')
+        div.className = `ml-area ml-${String(p.layer)}`
+        div.innerHTML = `${name ? `<b></b>` : ''}${size ? `<span></span>` : ''}`
+        if (name) div.querySelector('b')!.textContent = name
+        if (size) div.querySelector('span')!.textContent = size
+        const at = middle(a.geometry as unknown as Geom)
+        marks.push(new maplibregl.Marker({ element: div }).setLngLat(at).addTo(map))
+        const b = bounds([a.geometry as unknown as Geom])
+        // the chosen shape's name wins a clash, then bigger areas'
+        if (b) fits.push({ div, w: div.offsetWidth || 60, h: div.offsetHeight || 30, at, b, m2: shape?.uid === p.uid ? Infinity : Number(p.area_m2) || 0 })
+      }
+    }
+    if (filters.labelPlants) {
+      for (const x of built.visible) {
+        const p = x.properties as P
+        if (!p.nickname) continue
+        const div = document.createElement('div')
+        div.className = 'ml-plant'
+        div.textContent = String(p.nickname)
+        marks.push(new maplibregl.Marker({ element: div, offset: [0, -14] }).setLngLat((x.geometry as GeoJSON.Point).coordinates as [number, number]).addTo(map))
+      }
+    }
+    let frame = 0
+    const zoomed = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        el.current?.classList.toggle('close', map.getZoom() >= 18.5)
+        // A name shows when its area is big enough on screen to hold it and it doesn't cover a bigger area's name.
+        const kept: { x0: number; y0: number; x1: number; y1: number }[] = []
+        for (const f of [...fits].sort((x, y) => y.m2 - x.m2)) {
+          const p0 = map.project(f.b[0]), p1 = map.project(f.b[1]), c = map.project(f.at)
+          const r = { x0: c.x - f.w / 2 - 4, y0: c.y - f.h / 2 - 2, x1: c.x + f.w / 2 + 4, y1: c.y + f.h / 2 + 2 }
+          const ok = Math.abs(p1.x - p0.x) >= f.w * 0.8 && Math.abs(p1.y - p0.y) >= 24 &&
+            !kept.some((k) => r.x0 < k.x1 && r.x1 > k.x0 && r.y0 < k.y1 && r.y1 > k.y0)
+          f.div.style.visibility = ok ? '' : 'hidden'
+          if (ok) kept.push(r)
+        }
+      })
+    }
+    zoomed()
+    map.on('zoom', zoomed)
+    map.on('pitch', zoomed)
+    map.on('rotate', zoomed)
+    return () => { cancelAnimationFrame(frame); marks.forEach((m) => m.remove()); map.off('zoom', zoomed); map.off('pitch', zoomed); map.off('rotate', zoomed) }
+  }, [map, built, filters.labelAreas, filters.labelSizes, filters.labelPlants, u.area, shape])
+
+  // ---- watch it grow
+  useEffect(() => {
+    if (!playing) return
+    const t = setInterval(() => {
+      setTimeAt((d) => {
+        const n = new Date(d + 'T00:00:00'); n.setDate(n.getDate() + 30)
+        const s = n.toISOString().slice(0, 10)
+        if (s >= today()) { setPlaying(false); return today() }
+        return s
+      })
+    }, 140)
+    return () => clearInterval(t)
+  }, [playing])
+
+  // ---- after any change
+  const changed = useCallback((label: string, ops?: UndoOp[]) => {
+    if (ops?.length) { setUndo((s) => [...s.slice(-49), { label, ops }]); setRedo([]) }
+    setMsg(label); setErr('')
+    setRev((r) => r + 1)
+    onChanged()
+  }, [onChanged])
+  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 3500); return () => clearTimeout(t) }, [msg])
+
+  const revertLatest = async (r: ShapeRef) => {
+    const i = await shapeInfo(settings, r)
+    const v = i.history.find((x) => !x.was_removed)
+    if (!v) throw new Error('nothing earlier to go back to')
+    await revertShape(settings, r, v.uid)
+  }
+  const doUndo = async (back: boolean) => {
+    const stack = back ? undo : redo
+    const step = stack[stack.length - 1]
+    if (!step) return
+    try {
+      for (const op of [...step.ops].reverse()) {
+        if ((back && op.kind === 'created') || (!back && op.kind === 'removed')) await removeShape(settings, op)
+        else await revertLatest(op)
+      }
+      if (back) { setUndo(stack.slice(0, -1)); setRedo((s) => [...s, step]) } else { setRedo(stack.slice(0, -1)); setUndo((s) => [...s, step]) }
+      setMsg(`${back ? 'Undone' : 'Done again'}: ${step.label.toLowerCase()}`)
+      setRev((x) => x + 1); onChanged()
+    } catch (e) { setErr((e as Error).message) }
+  }
+
+  // ---- tools
+  const stopTool = () => {
+    editor.current?.stop()
+    setTool('look'); setToolFor(null); setDraftSize(''); setNewShape(null); setNewPlant(null); setJoinSet([])
+    ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
+  }
+  const snapTo = () => {
+    const b = builtRef.current
+    const out: number[][][] = []
+    for (const a of b.areas) if (a.geometry.type === 'Polygon') out.push(a.geometry.coordinates[0] as number[][])
+    for (const l of b.lines) if (l.geometry.type === 'LineString') out.push(l.geometry.coordinates as number[][])
+    return out
+  }
+  const ed = () => { if (!editor.current && map) editor.current = new Editor(map, snapTo); return editor.current! }
+  const sizeText = (g: Geom | null) => {
+    const m = measure(g)
+    return m.area_m2 != null ? `${land(m.area_m2, u.area)} · ${f.len(m.perimeter_m ?? 0)} around` : m.length_m != null ? f.len(m.length_m) : ''
+  }
+  const start = (t: Tool) => {
+    stopTool()
+    if (!map) return
+    setTool(t); setErr('')
+    const kind: DrawKind | null = t === 'area' || t === 'measure-area' || t === 'drawfor' ? 'polygon' : t === 'line' || t === 'measure' || t === 'split' ? 'linestring' : t === 'point' ? 'point' : null
+    if (!kind) return
+    ed().drawNew(kind, (g) => {
+      if (t === 'measure' || t === 'measure-area') { setDraftSize(sizeText(g)); return }
+      if (t === 'split') { finishSplit(g); return }
+      setNewShape({ table: kind === 'polygon' ? 'areas' : kind === 'linestring' ? 'lines' : 'spots', geometry: g })
+      setDraftSize(sizeText(g))
+    }, (g) => setDraftSize(sizeText(g)))
+  }
+  const splitFor = useRef<string | null>(null)
+  const finishSplit = async (line: Geom) => {
+    const uid = splitFor.current
+    if (!uid) return
+    try {
+      const r = await splitArea(settings, uid, line)
+      stopTool()
+      changed(`Split in two: ${land(r.kept_m2, u.area)} and ${land(r.new_m2, u.area)}`, [{ table: 'areas', uid, kind: 'changed' }, { table: 'areas', uid: r.new, kind: 'created' }])
+      onShape({ table: 'areas', uid })
+    } catch (e) { setErr((e as Error).message); start('split') }
+  }
+  const featureOf = (r: ShapeRef): Feature | undefined => {
+    const src = r.table === 'areas' ? data['areas.geojson'] : r.table === 'lines' ? data['lines.geojson'] : data['spots.geojson']
+    return src.features.find((x) => (x.properties as P).uid === r.uid)
+  }
+  const actions = {
+    reshape: (r: ShapeRef) => {
+      const x = featureOf(r)
+      if (!x || !map) return
+      stopTool(); setTool('reshape')
+      try {
+        ed().edit(x.geometry as unknown as Geom, (g) => setDraftSize(sizeText(g)))
+        setDraftSize(sizeText(x.geometry as unknown as Geom))
+        const b = bounds([x.geometry as unknown as Geom])
+        if (b && x.geometry.type !== 'Point') map.fitBounds(b, { padding: 120, maxZoom: 20, duration: 400 })
+      } catch (e) { setErr((e as Error).message); setTool('look') }
+    },
+    split: (uid: string) => { splitFor.current = uid; start('split') },
+    join: (uid: string) => { stopTool(); setTool('join'); setJoinSet([uid]) },
+    drawFor: (uid: string, layer: string, name: string | null) => { start('drawfor'); setToolFor({ uid, layer, name }) },
+    showKind: (kind: string, insideArea: string) => setFilters({ ...filters, plants: true, kinds: [kind], insideArea }),
+    openPlant: (uid: string) => { onShape(null); onPlant(uid) },
+  }
+  const saveReshape = async () => {
+    const g = editor.current?.current()
+    if (!g || !shape) return
+    try {
+      await saveShape(settings, { table: shape.table, uid: shape.uid, geometry: g, how: 'drawn' })
+      stopTool()
+      changed(shape.table === 'spots' ? 'Moved' : 'Outline saved', [{ table: shape.table, uid: shape.uid, kind: 'changed' }])
+    } catch (e) { setErr((e as Error).message) }
+  }
+  const finishJoin = async () => {
+    const gs = joinSet.map((uid) => featureOf({ table: 'areas', uid })?.geometry as unknown as Geom).filter(Boolean)
+    const g = join(gs)
+    if (!g) { setErr("These areas don't touch, so they can't become one. Reshape them so they share an edge (corners snap), then join."); return }
+    try {
+      const r = await mergeAreas(settings, joinSet, g)
+      stopTool()
+      changed(`Joined into one area of ${land(r.m2, u.area)}`, [{ table: 'areas', uid: r.kept, kind: 'changed' }, ...r.removed.map((uid) => ({ table: 'areas' as MapTable, uid, kind: 'removed' as const }))])
+      onShape({ table: 'areas', uid: r.kept })
+    } catch (e) { setErr((e as Error).message) }
+  }
+
+  // ---- clicks, and dragging a plant or point
+  const stateRef = useRef({ tool, pick, joinSet, shape, live })
+  stateRef.current = { tool, pick, joinSet, shape, live }
+  useEffect(() => {
+    if (!map) return
+    const hits = (pt: maplibregl.PointLike) => map.queryRenderedFeatures(pt, { layers: CLICKABLE.filter((l) => map.getLayer(l)) })
+    const click = (e: maplibregl.MapMouseEvent) => {
+      const st = stateRef.current
+      if (st.tool === 'plant') {
+        setNewPlant({ lon: e.lngLat.lng, lat: e.lngLat.lat })
+        ;(map.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }, properties: {} }] })
+        return
+      }
+      if (st.tool !== 'look' && st.tool !== 'join') return
+      const hs = hits(e.point)
+      if (st.pick) {
+        const h = hs.find((x) => x.properties?.planting_uid)
+        if (h) onPickTap(String(h.properties!.planting_uid))
+        return
+      }
+      if (st.tool === 'join') {
+        const a = hs.filter((x) => x.layer.id === 'areas-fill' || x.layer.id === 'areas-line').sort((x, y) => Number(x.properties?.area_m2 ?? 0) - Number(y.properties?.area_m2 ?? 0))[0]
+        if (a) { const uid = String(a.properties!.uid); setJoinSet((s) => s.includes(uid) ? (s[0] === uid ? s : s.filter((x) => x !== uid)) : [...s, uid]) }
+        return
+      }
+      const plant = hs.find((x) => x.properties?.last_planting_uid)
+      if (plant) { onShape(null); onPlant(String(plant.properties!.last_planting_uid)); return }
+      const point = hs.find((x) => x.layer.id === 'points')
+      if (point) { onPlant(null); onShape({ table: 'spots', uid: String(point.properties!.uid) }); return }
+      const line = hs.find((x) => x.layer.id === 'lines')
+      if (line) { onPlant(null); onShape({ table: 'lines', uid: String(line.properties!.uid) }); return }
+      const area = hs.filter((x) => ['areas-fill', 'zones-fill', 'areas-line', 'buildings-3d'].includes(x.layer.id))
+        .sort((x, y) => Number(x.properties?.area_m2 ?? 0) - Number(y.properties?.area_m2 ?? 0))[0]
+      if (area) { onPlant(null); onShape({ table: 'areas', uid: String(area.properties!.uid) }); return }
+      onShape(null)
+    }
+    let drag: { uid: string; table: 'spots'; from: number[] } | null = null
+    const down = (e: maplibregl.MapMouseEvent) => {
+      if (stateRef.current.tool !== 'move') return
+      const h = hits(e.point).find((x) => x.layer.id === 'plants' || x.layer.id === 'points')
+      if (!h) return
+      e.preventDefault()
+      map.dragPan.disable()
+      drag = { uid: String(h.properties!.uid), table: 'spots', from: [e.lngLat.lng, e.lngLat.lat] }
+      map.getCanvas().style.cursor = 'grabbing'
+    }
+    const moveAt = (e: maplibregl.MapMouseEvent) => {
+      const st = stateRef.current
+      if (drag) {
+        ;(map.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }, properties: {} }] })
+        return
+      }
+      if (st.tool === 'look' || st.tool === 'move' || st.tool === 'join') {
+        const hs = hits(e.point)
+        const on = st.tool === 'move' ? hs.some((x) => x.layer.id === 'plants' || x.layer.id === 'points') : hs.length > 0
+        map.getCanvas().style.cursor = on ? (st.tool === 'move' ? 'grab' : 'pointer') : ''
+      } else if (st.tool === 'plant') map.getCanvas().style.cursor = 'crosshair'
+    }
+    const up = async (e: maplibregl.MapMouseEvent) => {
+      if (!drag) return
+      const d = drag
+      drag = null
+      map.dragPan.enable()
+      map.getCanvas().style.cursor = ''
+      ;(map.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
+      const px = map.project(d.from as [number, number])
+      if (Math.hypot(px.x - e.point.x, px.y - e.point.y) < 3) return
+      try {
+        await saveShape(settings, { table: 'spots', uid: d.uid, geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }, how: 'drawn', why: 'moved' })
+        changed('Moved', [{ table: 'spots', uid: d.uid, kind: 'changed' }])
+      } catch (ex) { setErr((ex as Error).message) }
+    }
+    // right-click: a small menu of what to do with the plant (or shape) under the mouse
+    const ctx = (e: maplibregl.MapMouseEvent) => {
+      const st = stateRef.current
+      if (st.tool !== 'look' || st.pick) return
+      e.preventDefault()
+      const hs = hits(e.point)
+      const plant = hs.find((x) => x.properties?.last_planting_uid)
+      if (plant) { setMenu({ x: e.point.x, y: e.point.y, uid: String(plant.properties!.last_planting_uid) }); return }
+      const sh = hs.find((x) => x.layer.id === 'points') ?? hs.find((x) => x.layer.id === 'lines') ??
+        hs.filter((x) => ['areas-fill', 'zones-fill', 'areas-line', 'buildings-3d'].includes(x.layer.id)).sort((x, y) => Number(x.properties?.area_m2 ?? 0) - Number(y.properties?.area_m2 ?? 0))[0]
+      if (sh) {
+        const table = sh.layer.id === 'points' ? 'spots' : sh.layer.id === 'lines' ? 'lines' : 'areas'
+        setMenu({ x: e.point.x, y: e.point.y, uid: '', shape: { table, uid: String(sh.properties!.uid), name: String(sh.properties?.name ?? sh.properties?.kind ?? sh.properties?.layer ?? 'This shape') } })
+        return
+      }
+      setMenu(null)
+    }
+    const shut = () => setMenu(null)
+    map.on('contextmenu', ctx)
+    map.on('movestart', shut)
+    map.on('click', click)
+    map.on('mousedown', down)
+    map.on('mousemove', moveAt)
+    map.on('mouseup', up)
+    return () => { map.off('click', click); map.off('mousedown', down); map.off('mousemove', moveAt); map.off('mouseup', up); map.off('contextmenu', ctx); map.off('movestart', shut) }
+  }, [map, settings, onPlant, onShape, onPickTap, changed]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- keys: Esc stops a tool, Cmd-Z / Shift-Cmd-Z undo and redo, Enter saves an outline
+  useEffect(() => {
+    if (!visible) return
+    const key = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select')
+      if (e.key === 'Escape' && menu) { setMenu(null); return }
+      if (e.key === 'Escape' && tool !== 'look') { stopTool(); return }
+      if (typing) return
+      // Esc closes the plant or shape panel and gives the map back; ← and → step through the plants of its kind
+      if (e.key === 'Escape' && (selected || shape)) { onPlant(null); onShape(null); return }
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected && !e.metaKey && !e.altKey) {
+        const pl = data['plantings.json'], me = pl[selected]
+        if (!me) return
+        const same = Object.entries(pl).filter(([, x]) => x.label === me.label && x.status !== 'dead' && x.status !== 'removed')
+          .sort(([, a], [, b]) => (a.number ?? 1e9) - (b.number ?? 1e9)).map(([u]) => u)
+        const to = same[same.indexOf(selected) + (e.key === 'ArrowRight' ? 1 : -1)]
+        if (to) { e.preventDefault(); onPlant(to) }
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(!e.shiftKey) }
+      if (e.key === 'Enter' && tool === 'reshape') saveReshape()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+
+  const kindsList = useMemo(() => kindsOf(data), [data])
+  const legendRows = legend(colourBy, kindsList)
+  const toolBtn = (t: Tool, label: string, title: string, icon: string) => (
+    <button className={tool === t ? 'on' : ''} onClick={() => (tool === t ? stopTool() : start(t))} title={title} disabled={!live}>
+      <svg viewBox="0 0 24 24" aria-hidden><path d={icon} /></svg><span>{label}</span>
+    </button>
+  )
+
+  return (
+    <>
+      <div id="map" className={`farm-map${panel ? ' with-panel' : ''}${tool !== 'look' ? ' tooling' : ''}${side ? '' : ' fm-full'}`}>
+        <div ref={el} className="fm-gl" />
+        {menu && <PlantMenu data={data} menu={menu} live={live} close={() => setMenu(null)}
+          open={(uid) => { onShape(null); onPlant(uid) }} act={(uid, a) => onPlantAct?.(uid, a)}
+          openShape={(r) => { onPlant(null); onShape({ table: r.table, uid: r.uid }) }}
+          zoom={(uid) => {
+            const f = data['spots.geojson'].features.find((x) => (x.properties as P).last_planting_uid === uid)
+            if (f && map) map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(map.getZoom(), 20), duration: 600 })
+          }} />}
+        {recent && recent.length > 0 && !selected && !shape && tool === 'look' && (
+          <div className="fm-recent" role="navigation" aria-label="Plants opened lately">
+            <span>Lately</span>
+            {recent.slice(0, 6).filter((u) => data['plantings.json'][u]).map((u) => {
+              const p = data['plantings.json'][u]
+              return <button key={u} onClick={() => { onShape(null); onPlant(u) }}>{p.nickname ?? `${p.label ?? 'A plant'}${p.number != null ? ` #${p.number}` : ''}`}</button>
+            })}
+          </div>
+        )}
+        {panel ? <MapFilters data={data} f={filters} set={setFilters} shownPlants={built.plantsShown} allPlants={built.plantsAll} views={views}
+          saveView={(name) => { const v = [...views.filter((x) => x.name !== name), { name, filters, colourBy }]; setViews(v); localStorage.setItem('farmstories.mapviews', JSON.stringify(v)) }}
+          useView={(v) => { setFilters(v.filters); setColourBy(v.colourBy) }}
+          dropView={(name) => { const v = views.filter((x) => x.name !== name); setViews(v); localStorage.setItem('farmstories.mapviews', JSON.stringify(v)) }}
+          onClose={() => { setPanel(false); localStorage.setItem('farmstories.mappanel', 'closed') }}
+          extra={<section>
+            <h4>Lie of the land</h4>
+            <label className={`mf-row${showContours && contours?.source ? '' : ' off'}`}>
+              <input type="checkbox" checked={showContours} disabled={!contours?.source} onChange={() => setShowContours(!showContours)} />
+              <i style={{ background: '#8a6a3c', height: 2, borderRadius: 0 }} />
+              <span>Contour lines</span>
+            </label>
+            <p className="hint mf-hint mf-contour-note">{contours?.source ? contourSummary(contours)
+              : 'None yet. Get rough ones (free) on the Water page, or import a drone survey on Land over time for 1 m lines.'}</p>
+          </section>} />
+          : <button className="mf-open" onClick={() => { setPanel(true); localStorage.setItem('farmstories.mappanel', 'open') }} title="Choose what the map shows">☰ Show</button>}
+
+        <div className="fm-tools" role="toolbar" aria-label="Map tools">
+          {toolBtn('area', 'Area', 'Draw an area: a plot, section, bed, field…', 'M4 7l7-4 9 5-2 11-12 2z')}
+          {toolBtn('line', 'Line', 'Draw a line: a fence, path, pipe, swale…', 'M4 19L10 9l4 5 6-10')}
+          {toolBtn('point', 'Point', 'Mark a point: a tank, valve, hive, gate…', 'M12 21s-6-6.5-6-11a6 6 0 1112 0c0 4.5-6 11-6 11zM12 12a2 2 0 100-4 2 2 0 000 4z')}
+          {toolBtn('plant', 'Plant', 'Add a plant where you click', 'M12 21V11M12 11c0-4 3-7 7-7 0 4-3 7-7 7zM12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z')}
+          {toolBtn('move', 'Move', 'Drag a plant or a point to where it really is', 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3')}
+          <span className="fm-sep" />
+          {toolBtn('measure', 'Measure', 'Measure a distance (nothing is saved)', 'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2')}
+          {toolBtn('measure-area', 'Size', 'Measure an area (nothing is saved)', 'M4 4h16v16H4zM4 9h16M9 4v16')}
+          <span className="fm-sep" />
+          <button onClick={() => doUndo(true)} disabled={!undo.length} title={undo.length ? `Undo: ${undo[undo.length - 1].label} (${KEY.mod}Z)` : 'Nothing to undo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg><span>Undo</span></button>
+          <button onClick={() => doUndo(false)} disabled={!redo.length} title={redo.length ? `Redo: ${redo[redo.length - 1].label} (${KEY.shiftMod}Z)` : 'Nothing to redo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3" /></svg><span>Redo</span></button>
+          <span className="fm-sep" />
+          <button className={threeD ? 'on' : ''} onClick={() => setThreeD(!threeD)} title="Tilt the map: trees and buildings stand up"><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg><span>3D</span></button>
+          <button className={timeOn ? 'on' : ''} onClick={() => { setTimeOn(!timeOn); setPlaying(false); if (!timeOn) setTimeAt(firstDay) }} title="Watch the farm grow, from the first planting to today"><svg viewBox="0 0 24 24" aria-hidden><path d="M12 7v5l3 3M12 21a9 9 0 110-18 9 9 0 010 18z" /></svg><span>Grow</span></button>
+        </div>
+
+        {tool !== 'look' && !newShape && !newPlant && (
+          <div className="fm-toolbar-hint" role="status">
+            <p>{toolFor ? <>Drawing <b>{toolFor.name || toolFor.layer}</b>. </> : null}{TOOL_HINT[tool]}</p>
+            {draftSize && <p className="fm-size">{draftSize}</p>}
+            <div className="sp-row">
+              {tool === 'reshape' && <button className="solid" onClick={saveReshape}>Save the outline</button>}
+              {tool === 'join' && <button className="solid" disabled={joinSet.length < 2} onClick={finishJoin}>Join {joinSet.length} areas</button>}
+              <button className="ghost" onClick={stopTool}>{tool.startsWith('measure') ? 'Done' : 'Cancel'}</button>
+            </div>
+          </div>
+        )}
+        {msg && <div className="fm-msg" role="status">{msg}</div>}
+        {err && <div className="fm-err" role="alert">{err}<button className="mf-drop" onClick={() => setErr('')}>×</button></div>}
+
+        {newShape && (
+          <NewShapeForm table={newShape.table} kinds={kinds} forShape={toolFor} size={draftSize}
+            onCancel={stopTool}
+            onSave={async (b) => {
+              try {
+                const s = await saveShape(settings, { table: newShape.table, geometry: newShape.geometry, how: 'drawn', ...(toolFor ? { uid: toolFor.uid } : {}), ...b })
+                const forUid = toolFor?.uid
+                stopTool()
+                changed(forUid ? 'Outline drawn' : 'Added to the map', [{ table: newShape.table, uid: s.uid, kind: forUid ? 'changed' : 'created' }])
+                onPlant(null); onShape({ table: newShape.table, uid: s.uid })
+              } catch (e) { setErr((e as Error).message) }
+            }} />
+        )}
+        {newPlant && (
+          <NewPlant settings={settings} at={newPlant} plantings={data['plantings.json']}
+            onCancel={() => setNewPlant(null)}
+            onMove={(p) => {
+              setNewPlant(p)
+              ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: {} }] })
+              map?.easeTo({ center: [p.lon, p.lat], duration: 600 })
+            }}
+            onSaved={(r) => {
+              setNewPlant(null)
+              changed(`${r.name} added`)
+              onShape(null); onPlant(r.planting_uid)
+            }} />
+        )}
+
+        {threeD && <ThreeDHint map={map} />}
+
+        <div className="fm-corner">
+          <BasemapPicker value={basemap} onChange={setBasemap} picture={picture} drone={dronePic} flights={flights} flight={flight} onFlight={chooseFlight} />
+          <div className="fm-units" title="How land sizes are shown">
+            <select value={u.area} onChange={(e) => setUnits({ ...u, area: e.target.value as typeof u.area })} aria-label="Land sizes in">
+              {LAND_UNITS.map((x) => <option key={x.key} value={x.key}>{x.short}</option>)}
+            </select>
+          </div>
+        </div>
+
+        {pickBar}
+
+        <div className={`fm-legend${keyOpen ? '' : ' folded'}`}>
+          <div className="fm-legend-top">
+            <label className="fm-colourby">Colour by
+              <select value={colourBy} onChange={(e) => setColourBy(e.target.value as ColourBy)}>
+                {COLOUR_BY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+            <button className="mf-x" onClick={() => { setKeyOpen(!keyOpen); localStorage.setItem('farmstories.mapkey', keyOpen ? 'folded' : 'open') }}
+              aria-label={keyOpen ? 'Fold the key away' : 'Show the key'} title={keyOpen ? 'Fold the key away' : 'Show the key'}>{keyOpen ? '▾' : '▸'}</button>
+          </div>
+          {keyOpen && <div className="fm-keys">
+            {legendRows.map(([k, c]) => <span key={k} className="key"><i style={{ background: c }} />{k}</span>)}
+            <span className="key"><i className="ring" />Has a name</span>
+          </div>}
+        </div>
+
+        {timeOn && (
+          <div className="fm-time">
+            <button className="solid" onClick={() => { if (timeAt >= today()) setTimeAt(firstDay); setPlaying(!playing) }}>{playing ? 'Pause' : 'Play'}</button>
+            <input type="range" min={0} max={Math.max(1, Math.round((Date.parse(today()) - Date.parse(firstDay)) / 864e5))}
+              value={Math.round((Date.parse(timeAt) - Date.parse(firstDay)) / 864e5)}
+              onChange={(e) => { setPlaying(false); setTimeAt(new Date(Date.parse(firstDay) + Number(e.target.value) * 864e5).toISOString().slice(0, 10)) }} aria-label="Day" />
+            <b>{new Date(timeAt + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b>
+            <span className="hint">{built.plantsShown} plants{basemap === 'satellite' && picture ? ` · satellite ${picture.date}` : basemap === 'satellite' && pics?.list.length ? '' : ''}{basemap === 'drone' && flight ? ` · drone photo ${flight.date}` : ''}</span>
+          </div>
+        )}
+
+        <AreaDrawer settings={settings} rev={rev} open={drawer} setOpen={setDrawer}
+          shown={{ plants: built.visible, areas: built.areas, lines: built.lines, points: built.points }}
+          onPick={(r) => {
+            onPlant(null); onShape(r)
+            const x = featureOf(r)
+            const b = x && bounds([x.geometry as unknown as Geom])
+            if (b && map) map.fitBounds(b, { padding: 140, maxZoom: 19.5, duration: 500 })
+          }}
+          onPlant={(uid) => { onShape(null); onPlant(uid) }}
+          onDraw={(uid, layer, name) => { onPlant(null); onShape({ table: 'areas', uid }); actions.drawFor(uid, layer, name) }} />
+      </div>
+      {shape ? <ShapePanel settings={settings} sel={shape} kinds={kinds} rev={rev} onChanged={changed} onClose={() => { onShape(null); stopTool() }} act={actions} /> : side ? storyPanel : null}
+    </>
+  )
+}
+
+function NewShapeForm({ table, kinds, forShape, size, onSave, onCancel }: {
+  table: MapTable; kinds: Kinds | null; forShape: { uid: string; layer: string; name: string | null } | null; size: string
+  onSave: (b: { layer: string; name: string | null; planned: boolean }) => void; onCancel: () => void
+}) {
+  const list = kinds?.[table] ?? []
+  const [layer, setLayer] = useState(forShape?.layer ?? (table === 'areas' ? 'plot' : list[0]?.value ?? ''))
+  const [own, setOwn] = useState('')
+  const [name, setName] = useState(forShape?.name ?? '')
+  const [planned, setPlanned] = useState(false)
+  if (forShape) {
+    return (
+      <div className="fm-form">
+        <h3>Save the outline of {forShape.name || 'this area'}?</h3>
+        {size && <p className="fm-size">{size}</p>}
+        <div className="sp-row"><button className="solid" onClick={() => onSave({ layer: forShape.layer, name: forShape.name, planned: false })}>Save</button><button className="ghost" onClick={onCancel}>Cancel</button></div>
+      </div>
+    )
+  }
+  return (
+    <form className="fm-form" onSubmit={(e) => { e.preventDefault(); onSave({ layer: (layer === '_own' ? own : layer).trim().toLowerCase().replace(/\s+/g, '_'), name: name.trim() || null, planned }) }}>
+      <h3>What is it?</h3>
+      {size && <p className="fm-size">{size}</p>}
+      <label>Kind
+        <select value={layer} onChange={(e) => setLayer(e.target.value)} autoFocus>
+          {table === 'areas' && <option value="section">Section</option>}
+          {table === 'areas' && <option value="field">Field</option>}
+          {list.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+          {table === 'areas' && <option value="irrigation_zone">Irrigation zone</option>}
+          <option value="_own">Something else…</option>
+        </select>
+      </label>
+      {layer === '_own' && <label>Call it<input value={own} onChange={(e) => setOwn(e.target.value)} placeholder="e.g. orchard, pasture, windbreak" maxLength={40} /></label>}
+      <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="optional" maxLength={120} /></label>
+      <label className="sp-check"><input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} /> Planned, not there yet</label>
+      <div className="sp-row"><button className="solid" disabled={layer === '_own' && !own.trim()}>Save</button><button type="button" className="ghost" onClick={onCancel}>Cancel</button></div>
+    </form>
+  )
+}
+
+
+/** What to do with a plant (or a shape) right away, from a right-click on the map. */
+function PlantMenu({ data, menu, live, close, open, act, openShape, zoom }: {
+  data: FarmData; menu: { x: number; y: number; uid: string; shape?: { table: 'spots' | 'lines' | 'areas'; uid: string; name: string } }; live: boolean
+  close: () => void; open: (uid: string) => void; act: (uid: string, a: PlantAct) => void
+  openShape: (r: { table: 'spots' | 'lines' | 'areas'; uid: string }) => void; zoom: (uid: string) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close() }
+    window.addEventListener('mousedown', off, true)
+    ref.current?.querySelector('button')?.focus()
+    return () => window.removeEventListener('mousedown', off, true)
+  }, [close])
+  const p = menu.uid ? data['plantings.json'][menu.uid] : null
+  const run = (f: () => void) => () => { close(); f() }
+  // keep it inside the map
+  const style = { left: Math.max(8, Math.min(menu.x, (ref.current?.parentElement?.clientWidth ?? 9999) - 230)), top: Math.max(8, Math.min(menu.y, (ref.current?.parentElement?.clientHeight ?? 9999) - 300)) }
+  const keys = (e: React.KeyboardEvent) => {
+    const bs = [...(ref.current?.querySelectorAll('button') ?? [])] as HTMLButtonElement[]
+    const i = bs.indexOf(document.activeElement as HTMLButtonElement)
+    if (e.key === 'ArrowDown') { e.preventDefault(); bs[(i + 1) % bs.length]?.focus() }
+    if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length]?.focus() }
+    if (e.key === 'Escape') close()
+  }
+  if (!p && menu.shape) return (
+    <div ref={ref} className="fm-menu" style={style} role="menu" onKeyDown={keys} onContextMenu={(e) => e.preventDefault()}>
+      <p className="fm-menu-head"><b>{menu.shape.name}</b></p>
+      <button role="menuitem" onClick={run(() => openShape(menu.shape!))}><span aria-hidden>📋</span>Open its details</button>
+    </div>
+  )
+  if (!p) return null
+  const name = p.nickname ?? `${p.label ?? 'A plant'}${p.number != null ? ` #${p.number}` : ''}`
+  const alive = p.status === 'alive'
+  return (
+    <div ref={ref} className="fm-menu" style={style} role="menu" onKeyDown={keys} onContextMenu={(e) => e.preventDefault()}>
+      <p className="fm-menu-head"><b>{name}</b>{p.nickname && <small>{p.label}{p.number != null ? ` #${p.number}` : ''}</small>}</p>
+      <button role="menuitem" onClick={run(() => open(menu.uid))}><span aria-hidden>📖</span>Open its story</button>
+      {live && <>
+        <button role="menuitem" onClick={run(() => act(menu.uid, 'add'))}><span aria-hidden>✍️</span>Add to its story</button>
+        {alive && <button role="menuitem" onClick={run(() => act(menu.uid, 'height'))}><span aria-hidden>📏</span>Add a height</button>}
+        {alive && <button role="menuitem" onClick={run(() => act(menu.uid, 'harvest'))}><span aria-hidden>🧺</span>Record a harvest</button>}
+        {alive && <button role="menuitem" onClick={run(() => act(menu.uid, 'name'))}><span aria-hidden>🏷️</span>{p.nickname ? 'Rename it' : 'Give it a name'}</button>}
+        <button role="menuitem" onClick={run(() => act(menu.uid, 'edit'))}><span aria-hidden>✏️</span>Change details</button>
+      </>}
+      <button role="menuitem" onClick={run(() => zoom(menu.uid))}><span aria-hidden>🔍</span>Zoom in to it</button>
+    </div>
+  )
+}

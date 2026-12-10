@@ -1,0 +1,30 @@
+[package]
+name = "farm-stories"
+version = "0.9.0"
+description = "Farm Stories desktop app"
+authors = ["Hear The Wild"]
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/hearthewild/farm-stories"
+edition = "2024"
+rust-version = "1.92"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "farm_stories_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-log = "2"
+tauri-plugin-opener = "2"
+
+# Windows (and Linux): the system's own file and folder windows. The Mac asks Finder through osascript instead.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rfd = "0.18"   # MIT

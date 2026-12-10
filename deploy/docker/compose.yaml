@@ -1,0 +1,40 @@
+# Farm Stories engine with Docker Compose (docs/SELF-HOSTING.md). From this folder:
+#   sudo mkdir -p /srv/farmstories/farm /srv/farmstories/home /srv/farmstories/backups   (outside this repository:
+#                                            the farm must never be committed)
+#   copy farm.gpkg and farm.media into farm/ (never the .vault)
+#   sudo chown -R 10001:10001 /srv/farmstories/farm /srv/farmstories/home /srv/farmstories/backups
+#   docker compose up -d --build
+# The engine answers on 127.0.0.1:8788 only; publish it on your private network (tailscale serve, or Caddy).
+# Snapshots (settings in /srv/farmstories/server.env, as for the systemd setup: deploy/server.env.example):
+#   docker compose run --rm snapshot python -m farmstories.snapshot new-key   (once; keep a copy of the key)
+#   docker compose run --rm snapshot          (from a host timer or cron)
+# The snapshot container sees home/ (the backup key, .aws/credentials for S3) and backups/ (a folder store) at the
+# same paths as on a systemd server, so one server.env works for both.
+# FARM_DIR, FARM_HOME_DIR, FARM_BACKUPS and FARM_ENV move the farm, the home folder, the folder store and the settings.
+services:
+  engine:
+    build:
+      context: ../../engine
+      dockerfile: ../deploy/docker/Dockerfile
+    image: farmstories-engine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - ${FARM_DIR:-/srv/farmstories/farm}:/farm
+    mem_limit: 400m
+    cpus: 0.5
+    stop_grace_period: 90s   # a clean stop folds the write-ahead log back into the farm file
+
+  snapshot:
+    image: farmstories-engine
+    profiles: ["tools"]
+    env_file: ${FARM_ENV:-/srv/farmstories/server.env}
+    environment:
+      FARM_FILE: /farm/farm.gpkg
+      HOME: /srv/farmstories/home   # boto3 finds .aws/credentials here; rclone's settings too
+    volumes:
+      - ${FARM_DIR:-/srv/farmstories/farm}:/farm
+      - ${FARM_HOME_DIR:-/srv/farmstories/home}:/srv/farmstories/home
+      - ${FARM_BACKUPS:-/srv/farmstories/backups}:/srv/farmstories/backups
+    command: ["python", "-m", "farmstories.snapshot", "run"]

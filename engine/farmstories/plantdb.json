@@ -1,0 +1,1775 @@
+{
+"about": "Plants common on farms in India: what each is called, its scientific name, its type and layer in a food forest, and whether it is native to India (Verify: not sure; check). Written for Farm Stories from general knowledge (no outside list copied); a farm's own records always win over it.",
+"plants": [
+{
+"name": "Silver Oak",
+"sci": "Grevillea robusta",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Grevillea",
+"Silver oak tree"
+],
+"jobs": [
+"support_tree",
+"windbreak",
+"timber",
+"shade"
+]
+},
+{
+"name": "Jackfruit",
+"sci": "Artocarpus heterophyllus",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Halasu",
+"Kathal",
+"Jack"
+],
+"jobs": [
+"fruit",
+"timber",
+"shade"
+]
+},
+{
+"name": "Mango",
+"sci": "Mangifera indica",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Maavu",
+"Aam"
+],
+"jobs": [
+"fruit",
+"shade"
+]
+},
+{
+"name": "Jamun",
+"sci": "Syzygium cumini",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Nerale",
+"Java plum",
+"Black plum"
+],
+"jobs": [
+"fruit",
+"bird_food"
+]
+},
+{
+"name": "Neem",
+"sci": "Azadirachta indica",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Bevu"
+],
+"jobs": [
+"medicinal",
+"shade"
+]
+},
+{
+"name": "Honge",
+"sci": "Pongamia pinnata",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Pongamia",
+"Karanj",
+"Indian beech"
+],
+"jobs": [
+"nitrogen_fixer",
+"shade"
+]
+},
+{
+"name": "Peepal",
+"sci": "Ficus religiosa",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Sacred fig",
+"Ashwattha",
+"Arali mara"
+],
+"jobs": [
+"bird_food",
+"shade"
+]
+},
+{
+"name": "Banyan",
+"sci": "Ficus benghalensis",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Aala",
+"Ala mara",
+"Vad"
+],
+"jobs": [
+"bird_food",
+"shade"
+]
+},
+{
+"name": "Teak",
+"sci": "Tectona grandis",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Tega",
+"Sagwan"
+],
+"jobs": [
+"timber"
+]
+},
+{
+"name": "Malabar Neem",
+"sci": "Melia dubia",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Melia dubia",
+"Hebbevu"
+],
+"jobs": [
+"timber"
+]
+},
+{
+"name": "Mahogany",
+"sci": "Swietenia macrophylla",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Swietenia"
+],
+"jobs": [
+"timber"
+]
+},
+{
+"name": "Tamarind",
+"sci": "Tamarindus indica",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Hunase",
+"Imli"
+],
+"jobs": [
+"fruit",
+"shade"
+]
+},
+{
+"name": "Sweet Tamarind",
+"sci": "Tamarindus indica",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Breadfruit",
+"sci": "Artocarpus altilis",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Deevi halasu"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Avocado",
+"sci": "Persea americana",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Butter fruit",
+"Butterfruit"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Nagalinga Pushpa",
+"sci": "Couroupita guianensis",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Cannonball tree",
+"Nagalinga"
+]
+},
+{
+"name": "Tabebuia Rosea",
+"sci": "Tabebuia rosea",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Pink trumpet tree",
+"Pink poui",
+"Tabebuia"
+],
+"jobs": [
+"pollinators"
+]
+},
+{
+"name": "Gulmohar",
+"sci": "Delonix regia",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Flame tree",
+"Royal poinciana"
+],
+"jobs": [
+"shade"
+]
+},
+{
+"name": "Rain Tree",
+"sci": "Samanea saman",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Monkey pod",
+"Samanea"
+],
+"jobs": [
+"nitrogen_fixer",
+"shade"
+]
+},
+{
+"name": "Arjuna",
+"sci": "Terminalia arjuna",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Arjun",
+"Matti"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Indian Almond",
+"sci": "Terminalia catappa",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Verify",
+"also": [
+"Tropical almond",
+"Country almond",
+"Badam tree"
+],
+"jobs": [
+"shade"
+]
+},
+{
+"name": "Kadamba",
+"sci": "Neolamarckia cadamba",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Kadam"
+],
+"jobs": [
+"timber"
+]
+},
+{
+"name": "Mahua",
+"sci": "Madhuca longifolia",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Hippe",
+"Madhuca"
+]
+},
+{
+"name": "Champak",
+"sci": "Magnolia champaca",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Native",
+"also": [
+"Sampige"
+]
+},
+{
+"name": "Eucalyptus",
+"sci": "Eucalyptus",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Nilgiri"
+],
+"jobs": [
+"timber"
+]
+},
+{
+"name": "Casuarina",
+"sci": "Casuarina equisetifolia",
+"form": "Tree",
+"layer": "Canopy",
+"native": "Non-native",
+"also": [
+"Gali mara",
+"She-oak"
+],
+"jobs": [
+"windbreak",
+"nitrogen_fixer"
+]
+},
+{
+"name": "Coconut",
+"sci": "Cocos nucifera",
+"form": "Palm",
+"layer": "Canopy",
+"native": "Verify",
+"also": [
+"Tengu",
+"Nariyal"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Arecanut",
+"sci": "Areca catechu",
+"form": "Palm",
+"layer": "Canopy",
+"native": "Verify",
+"also": [
+"Adike",
+"Betel nut",
+"Supari"
+]
+},
+{
+"name": "Palmyra",
+"sci": "Borassus flabellifer",
+"form": "Palm",
+"layer": "Canopy",
+"native": "Verify",
+"also": [
+"Tale mara"
+]
+},
+{
+"name": "Indian Date Palm",
+"sci": "Phoenix sylvestris",
+"form": "Palm",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Wild date palm",
+"Ichalu"
+]
+},
+{
+"name": "Fishtail Palm",
+"sci": "Caryota urens",
+"form": "Palm",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Bagani"
+]
+},
+{
+"name": "Cashew",
+"sci": "Anacardium occidentale",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Geru",
+"Kaju"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Bamboo",
+"sci": "Bambusa bambos",
+"form": "Bamboo/Grass",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Thorny bamboo",
+"Bidiru"
+],
+"jobs": [
+"timber",
+"windbreak"
+]
+},
+{
+"name": "Golden Bamboo",
+"sci": "Bambusa vulgaris",
+"form": "Bamboo/Grass",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Yellow bamboo",
+"Bambusa vulgaris"
+],
+"jobs": [
+"windbreak"
+]
+},
+{
+"name": "Buddha Bamboo",
+"sci": "Bambusa ventricosa",
+"form": "Bamboo/Grass",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Buddha belly bamboo"
+]
+},
+{
+"name": "Giant Bamboo",
+"sci": "Dendrocalamus giganteus",
+"form": "Bamboo/Grass",
+"layer": "Canopy",
+"native": "Verify",
+"also": [
+"Dendrocalamus"
+],
+"jobs": [
+"timber"
+]
+},
+{
+"name": "Amla",
+"sci": "Phyllanthus emblica",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Nellikai",
+"Indian gooseberry",
+"Amalaki"
+],
+"jobs": [
+"fruit",
+"medicinal"
+]
+},
+{
+"name": "Sapota",
+"sci": "Manilkara zapota",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Chikoo",
+"Chiku",
+"Sapodilla",
+"Sapota chikoo"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Ramphal",
+"sci": "Annona reticulata",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Ram Phal",
+"Ramphal Wild sweetsop",
+"Bullock's heart",
+"Wild sweetsop"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Custard Apple",
+"sci": "Annona squamosa",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Sitaphal",
+"Seethaphala",
+"Sugar apple",
+"Sweetsop"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Soursop",
+"sci": "Annona muricata",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Lakshman phal",
+"Mullu seethaphala",
+"Graviola"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Guava",
+"sci": "Psidium guajava",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Seebe",
+"Amrood"
+],
+"jobs": [
+"fruit",
+"bird_food"
+]
+},
+{
+"name": "Papaya",
+"sci": "Carica papaya",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Parangi",
+"Pappaya"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Banana",
+"sci": "Musa",
+"form": "Herb",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Bale",
+"Plantain",
+"Kela"
+],
+"jobs": [
+"fruit",
+"mulch"
+],
+"note": "A giant herb, not a tree."
+},
+{
+"name": "Grapefruit",
+"sci": "Citrus paradisi",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Orange",
+"sci": "Citrus reticulata",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Verify",
+"also": [
+"Kittale",
+"Santra",
+"Mandarin"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Sweet Orange",
+"sci": "Citrus sinensis",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Malta"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Sweet Lime",
+"sci": "Citrus limetta",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Verify",
+"also": [
+"Mosambi",
+"Mousambi"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Lime / Lemon",
+"sci": "Citrus limon",
+"form": "Tree",
+"layer": "Understory",
+"native": "Verify",
+"also": [
+"Lemon",
+"Lime",
+"Nimbe",
+"Nimbu"
+],
+"jobs": [
+"fruit"
+],
+"note": "Lemons and limes are several kinds of Citrus; pick the closest."
+},
+{
+"name": "Pomelo",
+"sci": "Citrus maxima",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Verify",
+"also": [
+"Chakotha"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Kaffir Lime",
+"sci": "Citrus hystrix",
+"form": "Tree",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Makrut lime"
+]
+},
+{
+"name": "Rose Apple",
+"sci": "Syzygium jambos",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Pannerale",
+"Malabar plum"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Water Apple",
+"sci": "Syzygium aqueum",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Watery rose apple",
+"Bell fruit"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Java Apple",
+"sci": "Syzygium samarangense",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Wax apple"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Singapore Cherry",
+"sci": "Muntingia calabura",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Jamaica cherry",
+"Muntingia",
+"Panama berry"
+],
+"jobs": [
+"fruit",
+"bird_food"
+]
+},
+{
+"name": "Fig",
+"sci": "Ficus carica",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Anjeer",
+"Anjura"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Apple",
+"sci": "Malus domestica",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Pomegranate",
+"sci": "Punica granatum",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Verify",
+"also": [
+"Dalimbe",
+"Anar"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Mulberry",
+"sci": "Morus alba",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Verify",
+"also": [
+"Hippunerale",
+"Shahtoot"
+],
+"jobs": [
+"fruit",
+"fodder",
+"bird_food"
+]
+},
+{
+"name": "Star Fruit",
+"sci": "Averrhoa carambola",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Carambola",
+"Kamrakh"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Bilimbi",
+"sci": "Averrhoa bilimbi",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Bimbli",
+"Irumban puli"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Litchi",
+"sci": "Litchi chinensis",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Lychee"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Rambutan",
+"sci": "Nephelium lappaceum",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Mangosteen",
+"sci": "Garcinia mangostana",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Kokum",
+"sci": "Garcinia indica",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Murugalu",
+"Punarpuli"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Bael",
+"sci": "Aegle marmelos",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Bilva",
+"Bel"
+],
+"jobs": [
+"fruit",
+"medicinal"
+]
+},
+{
+"name": "Wood Apple",
+"sci": "Limonia acidissima",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Belada",
+"Kaith"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Ber",
+"sci": "Ziziphus mauritiana",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Elachi",
+"Indian jujube",
+"Bore"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Drumstick",
+"sci": "Moringa oleifera",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Moringa",
+"Nugge",
+"Sahjan"
+],
+"jobs": [
+"fruit",
+"fodder",
+"medicinal"
+]
+},
+{
+"name": "Curry Leaf",
+"sci": "Murraya koenigii",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Karibevu",
+"Kadi patta"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Beppali",
+"sci": "Wrightia tinctoria",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Wrightia Tinctoria (Beppali)",
+"Wrightia",
+"Pala indigo",
+"Sweet indrajao"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Gliricidia",
+"sci": "Gliricidia sepium",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Glyricidia",
+"Gliricidia sepium",
+"Mother of cocoa"
+],
+"jobs": [
+"nitrogen_fixer",
+"support_tree",
+"fodder",
+"mulch",
+"hedge"
+]
+},
+{
+"name": "Indian Coral Tree",
+"sci": "Erythrina variegata",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Native",
+"also": [
+"Erythrina",
+"Harivana",
+"Pangara"
+],
+"jobs": [
+"nitrogen_fixer",
+"support_tree"
+]
+},
+{
+"name": "Subabul",
+"sci": "Leucaena leucocephala",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Leucaena",
+"River tamarind"
+],
+"jobs": [
+"nitrogen_fixer",
+"fodder"
+]
+},
+{
+"name": "Agathi",
+"sci": "Sesbania grandiflora",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Verify",
+"also": [
+"Sesbania",
+"Hummingbird tree"
+],
+"jobs": [
+"nitrogen_fixer",
+"fodder"
+]
+},
+{
+"name": "Cinnamon",
+"sci": "Cinnamomum verum",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Dalchini"
+]
+},
+{
+"name": "Clove",
+"sci": "Syzygium aromaticum",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Lavanga"
+]
+},
+{
+"name": "Nutmeg",
+"sci": "Myristica fragrans",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Jaikai",
+"Jaiphal"
+]
+},
+{
+"name": "Cocoa",
+"sci": "Theobroma cacao",
+"form": "Tree",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Cacao"
+]
+},
+{
+"name": "Coffee",
+"sci": "Coffea arabica",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Arabica coffee",
+"Kaafi"
+]
+},
+{
+"name": "Robusta Coffee",
+"sci": "Coffea canephora",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native"
+},
+{
+"name": "Miracle Fruit",
+"sci": "Synsepalum dulcificum",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Miracle berry"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Almond",
+"sci": "Prunus dulcis",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"jobs": [
+"fruit"
+],
+"unsure": true,
+"note": "In much of India \"almond\" means the tropical almond (Indian Almond, Terminalia catappa); check which it is."
+},
+{
+"name": "Parijata",
+"sci": "Nyctanthes arbor-tristis",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Night jasmine",
+"Parijatha",
+"Harsingar"
+]
+},
+{
+"name": "Oleander",
+"sci": "Nerium oleander",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Verify",
+"also": [
+"Kaner",
+"Kanagile"
+]
+},
+{
+"name": "Hibiscus",
+"sci": "Hibiscus rosa-sinensis",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Dasavala",
+"Shoe flower",
+"Gudhal"
+],
+"jobs": [
+"pollinators",
+"hedge"
+]
+},
+{
+"name": "Bridal Bouquet",
+"sci": "Plumeria pudica",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Plumeria pudica"
+]
+},
+{
+"name": "Frangipani",
+"sci": "Plumeria rubra",
+"form": "Tree",
+"layer": "Sub-canopy",
+"native": "Non-native",
+"also": [
+"Plumeria",
+"Temple tree",
+"Deva kanagile"
+]
+},
+{
+"name": "Ixora",
+"sci": "Ixora coccinea",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Kepala",
+"Jungle geranium"
+],
+"jobs": [
+"pollinators",
+"hedge"
+]
+},
+{
+"name": "Rosemary",
+"sci": "Salvia rosmarinus",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native"
+},
+{
+"name": "Lavender",
+"sci": "Lavandula angustifolia",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Lavendar"
+],
+"jobs": [
+"pollinators"
+]
+},
+{
+"name": "Mexican Heather",
+"sci": "Cuphea hyssopifolia",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"False heather",
+"Cuphea"
+],
+"jobs": [
+"pollinators"
+]
+},
+{
+"name": "Periwinkle",
+"sci": "Catharanthus roseus",
+"form": "Herb",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Madagascar periwinkle",
+"Nithyapushpa",
+"Sadabahar"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Lantana",
+"sci": "Lantana camara",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Lantana camara"
+]
+},
+{
+"name": "Rose",
+"sci": "Rosa",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Gulabi"
+]
+},
+{
+"name": "Jasmine",
+"sci": "Jasminum sambac",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Verify",
+"also": [
+"Mallige",
+"Mogra"
+]
+},
+{
+"name": "Bougainvillea",
+"sci": "Bougainvillea",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Non-native",
+"also": [
+"Paper flower"
+],
+"jobs": [
+"hedge"
+]
+},
+{
+"name": "Karonda",
+"sci": "Carissa carandas",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Kavali",
+"Carissa"
+],
+"jobs": [
+"fruit",
+"hedge"
+]
+},
+{
+"name": "Phalsa",
+"sci": "Grewia asiatica",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Grewia"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Tulsi",
+"sci": "Ocimum tenuiflorum",
+"form": "Herb",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Holy basil"
+],
+"jobs": [
+"medicinal",
+"pollinators"
+]
+},
+{
+"name": "Pigeon Pea",
+"sci": "Cajanus cajan",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Togari",
+"Tur",
+"Arhar"
+],
+"jobs": [
+"nitrogen_fixer"
+]
+},
+{
+"name": "Sunn Hemp",
+"sci": "Crotalaria juncea",
+"form": "Herb",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Crotalaria"
+],
+"jobs": [
+"nitrogen_fixer",
+"mulch"
+]
+},
+{
+"name": "Calliandra",
+"sci": "Calliandra calothyrsus",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"jobs": [
+"nitrogen_fixer",
+"fodder"
+]
+},
+{
+"name": "Pandan",
+"sci": "Pandanus amaryllifolius",
+"form": "Shrub",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Rampe"
+]
+},
+{
+"name": "Cardamom",
+"sci": "Elettaria cardamomum",
+"form": "Herb",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Elakki",
+"Elaichi"
+]
+},
+{
+"name": "Napier Grass",
+"sci": "Cenchrus purpureus",
+"form": "Bamboo/Grass",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Elephant grass"
+],
+"jobs": [
+"fodder"
+]
+},
+{
+"name": "Chilli",
+"sci": "Capsicum annuum",
+"form": "Herb",
+"layer": "Understory",
+"native": "Non-native",
+"also": [
+"Menasinakai",
+"Mirchi"
+]
+},
+{
+"name": "Brinjal",
+"sci": "Solanum melongena",
+"form": "Herb",
+"layer": "Understory",
+"native": "Native",
+"also": [
+"Badanekai",
+"Eggplant"
+]
+},
+{
+"name": "Tomato",
+"sci": "Solanum lycopersicum",
+"form": "Herb",
+"layer": "Understory",
+"native": "Non-native"
+},
+{
+"name": "Black Pepper",
+"sci": "Piper nigrum",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Native",
+"also": [
+"Pepper",
+"Menasu",
+"Kali mirch"
+]
+},
+{
+"name": "Long Pepper",
+"sci": "Piper longum",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Native",
+"also": [
+"Pippali",
+"Hippali"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Betel Leaf",
+"sci": "Piper betle",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Verify",
+"also": [
+"Veelyadele",
+"Paan"
+]
+},
+{
+"name": "Vanilla",
+"sci": "Vanilla planifolia",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Non-native"
+},
+{
+"name": "Passion Fruit",
+"sci": "Passiflora edulis",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Non-native",
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Dragon Fruit",
+"sci": "Selenicereus undatus",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Non-native",
+"also": [
+"Pitaya",
+"Kamalam"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Butterfly Pea",
+"sci": "Clitoria ternatea",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Verify",
+"also": [
+"Shankhapushpi",
+"Aparajita",
+"Clitoria"
+],
+"jobs": [
+"nitrogen_fixer"
+]
+},
+{
+"name": "Malabar Spinach",
+"sci": "Basella alba",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Native",
+"also": [
+"Basale",
+"Basella"
+]
+},
+{
+"name": "Ivy Gourd",
+"sci": "Coccinia grandis",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Native",
+"also": [
+"Tondekai",
+"Kundru"
+]
+},
+{
+"name": "Winged Bean",
+"sci": "Psophocarpus tetragonolobus",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Non-native",
+"also": [
+"Goa bean"
+],
+"jobs": [
+"nitrogen_fixer"
+]
+},
+{
+"name": "Grape",
+"sci": "Vitis vinifera",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Non-native",
+"also": [
+"Drakshi"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Giloy",
+"sci": "Tinospora cordifolia",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Native",
+"also": [
+"Amruthaballi",
+"Guduchi"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Yam",
+"sci": "Dioscorea alata",
+"form": "Climber/Vine",
+"layer": "Climber",
+"native": "Verify",
+"also": [
+"Greater yam"
+]
+},
+{
+"name": "Pumpkin",
+"sci": "Cucurbita moschata",
+"form": "Climber/Vine",
+"layer": "Ground cover",
+"native": "Non-native",
+"also": [
+"Kumbalakai"
+]
+},
+{
+"name": "Turmeric",
+"sci": "Curcuma longa",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Native",
+"also": [
+"Arishina",
+"Haldi"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Ginger",
+"sci": "Zingiber officinale",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Verify",
+"also": [
+"Shunti",
+"Adrak"
+]
+},
+{
+"name": "Vetiver",
+"sci": "Chrysopogon zizanioides",
+"form": "Bamboo/Grass",
+"layer": "Ground cover",
+"native": "Native",
+"also": [
+"Lavancha",
+"Khus"
+],
+"jobs": [
+"mulch",
+"hedge"
+]
+},
+{
+"name": "Lemongrass",
+"sci": "Cymbopogon citratus",
+"form": "Bamboo/Grass",
+"layer": "Ground cover",
+"native": "Verify",
+"also": [
+"Majjige hullu"
+]
+},
+{
+"name": "Sweet Potato",
+"sci": "Ipomoea batatas",
+"form": "Ground cover",
+"layer": "Ground cover",
+"native": "Non-native",
+"also": [
+"Genasu"
+]
+},
+{
+"name": "Pineapple",
+"sci": "Ananas comosus",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Non-native",
+"also": [
+"Ananas"
+],
+"jobs": [
+"fruit"
+]
+},
+{
+"name": "Brahmi",
+"sci": "Bacopa monnieri",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Native",
+"also": [
+"Bacopa"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Mint",
+"sci": "Mentha",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Verify",
+"also": [
+"Pudina"
+]
+},
+{
+"name": "Mexican Mint",
+"sci": "Plectranthus amboinicus",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Non-native",
+"also": [
+"Doddapatre",
+"Ajwain leaf",
+"Indian borage"
+],
+"jobs": [
+"medicinal"
+]
+},
+{
+"name": "Taro",
+"sci": "Colocasia esculenta",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Verify",
+"also": [
+"Colocasia",
+"Kesu"
+]
+},
+{
+"name": "Elephant Foot Yam",
+"sci": "Amorphophallus paeoniifolius",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Native",
+"also": [
+"Suvarna gadde"
+]
+},
+{
+"name": "Marigold",
+"sci": "Tagetes",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Non-native",
+"also": [
+"Chendu hoovu",
+"Genda"
+],
+"jobs": [
+"pollinators"
+]
+},
+{
+"name": "Aloe Vera",
+"sci": "Aloe vera",
+"form": "Herb",
+"layer": "Ground cover",
+"native": "Non-native",
+"also": [
+"Lolesara"
+],
+"jobs": [
+"medicinal"
+]
+}
+]
+}

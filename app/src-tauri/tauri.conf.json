@@ -1,0 +1,48 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Farm Stories",
+  "version": "0.9.0",
+  "identifier": "org.hearthewild.farmstories",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5191",
+    "beforeDevCommand": "npm run dev -- --port 5191 --strictPort",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Farm Stories",
+        "width": 1440,
+        "height": 900,
+        "resizable": true,
+        "fullscreen": false,
+        "minWidth": 900,
+        "minHeight": 600,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 22
+        }
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost https://tiles.openfreemap.org https://inaturalist-open-data.s3.amazonaws.com https://static.inaturalist.org https://hearthewild.org https://www.hearthewild.org; media-src 'self' blob: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; frame-src blob: https: http:; connect-src 'self' blob: ipc: http://ipc.localhost http://127.0.0.1:8787 http://localhost:8787 https://tiles.openfreemap.org"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "android": {
+      "debugApplicationIdSuffix": ".debug"
+    }
+  }
+}

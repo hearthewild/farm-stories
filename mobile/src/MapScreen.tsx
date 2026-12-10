@@ -1,0 +1,397 @@
+// The phone's farm map: where you are, the farm's areas, lines and plants (kept from the last sync, so it works
+// offline), and the tools for the field:
+//   Plant here  - a new plant at your feet (GPS averaged for a few seconds)
+//   Add a point - a tank, borewell, hive, gate…
+//   Walk        - record a fence, path or an area's edge by walking it
+//   Tap points  - draw a line or an area by tapping the map
+// Everything is saved on the phone at once and goes to the computer with the next sync.
+// Tap a plant to read its story; search finds one by name or number and shows it.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import * as Location from 'expo-location'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { findPlants, plantName } from './lib/story'
+import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
+import { farmMap, localPlants, localShapes, saveShape, savePlant, uid, type Geo } from './db'
+import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
+
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
+type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
+type Fix = { lon: number; lat: number; acc: number }
+type Tool = null | 'walk' | 'tap'
+
+const KINDS = {
+  areas: [['plot', 'Plot'], ['grove', 'Grove'], ['bed', 'Bed'], ['land', 'Farm boundary'], ['water', 'Pond or water'], ['building', 'Building'], ['compost', 'Compost place'], ['nursery', 'Nursery'], ['wild', 'Left wild']],
+  lines: [['fence', 'Fence'], ['path', 'Path'], ['irrigation_line', 'Pipe'], ['swale', 'Swale or trench'], ['hedge', 'Hedge'], ['stream', 'Stream']],
+  spots: [['tank', 'Tank'], ['borewell', 'Borewell or well'], ['valve', 'Valve'], ['hive', 'Bee hive'], ['gate', 'Gate'], ['marker', 'Marker or stone'], ['sensor', 'Sensor'], ['nest', 'Nest'], ['other', 'Something else']],
+} as const
+
+const empty: FC = { type: 'FeatureCollection', features: [] }
+const today = () => new Date().toISOString().slice(0, 10)
+
+function metres(a: [number, number], b: [number, number]): number {
+  const kx = 111320 * Math.cos((a[1] * Math.PI) / 180)
+  return Math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 110540)
+}
+
+function sizeOf(pts: [number, number][], area: boolean): string {
+  if (pts.length < 2) return ''
+  if (!area) {
+    let m = 0
+    for (let i = 1; i < pts.length; i++) m += metres(pts[i - 1], pts[i])
+    return `${Math.round(m)} m`
+  }
+  if (pts.length < 3) return ''
+  const lat0 = pts.reduce((s, p) => s + p[1], 0) / pts.length
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180), ky = 110540
+  let a = 0
+  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; a += p[0] * kx * q[1] * ky - q[0] * kx * p[1] * ky })
+  const m2 = Math.abs(a) / 2
+  return m2 > 4000 ? `${(m2 / 4046.86).toFixed(2)} acres (${Math.round(m2)} m²)` : `${Math.round(m2)} m²`
+}
+
+/** A few seconds of GPS, keeping the best fixes: steadier than one reading under trees. */
+async function steadyFix(seconds = 5): Promise<Fix | null> {
+  const perm = await Location.requestForegroundPermissionsAsync()
+  if (!perm.granted) return null
+  const fixes: Fix[] = []
+  const sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 500, distanceInterval: 0 },
+    (p) => fixes.push({ lon: p.coords.longitude, lat: p.coords.latitude, acc: p.coords.accuracy ?? 99 }))
+  await new Promise((r) => setTimeout(r, seconds * 1000))
+  sub.remove()
+  if (!fixes.length) return null
+  const best = [...fixes].sort((a, b) => a.acc - b.acc).slice(0, Math.max(1, Math.ceil(fixes.length / 2)))
+  return { lon: best.reduce((s, f) => s + f.lon, 0) / best.length, lat: best.reduce((s, f) => s + f.lat, 0) / best.length, acc: Math.round(best[best.length - 1].acc) }
+}
+
+export function MapScreen({ onSaved }: { onSaved: () => void }) {
+  const c = usePalette()
+  const s = useMemo(() => styles(c), [c])
+  const cam = useRef<CameraRef>(null)
+  const [panelH, setPanelH] = useState(180)   // the action panel's height: the map's own buttons sit just above it
+  const [finding, setFinding] = useState(false)
+  /** Fly the map to where the phone is (the blue GPS dot). */
+  const showMe = async () => {
+    setFinding(true)
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync()
+      if (perm.status !== 'granted') return Alert.alert('Location is off for Farm Stories', 'Turn it on in Settings › Farm Stories › Location to see where you are on the map.')
+      const p = (await Location.getLastKnownPositionAsync({ maxAge: 15000 })) ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false }))
+      cam.current?.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 19, duration: 900 })
+    } catch { Alert.alert('No GPS fix yet. Try again in the open.') } finally { setFinding(false) }
+  }
+  const [tick, setTick] = useState(0)
+  // The tab stays open in the background: read the phone's farm map again each time it comes into view, so a sync made
+  // meanwhile (from Today or the Sync sheet) shows without restarting the app.
+  useFocusEffect(useCallback(() => { setTick((n) => n + 1) }, []))
+  const [tool, setTool] = useState<Tool>(null)
+  const [pts, setPts] = useState<[number, number][]>([])
+  const [worst, setWorst] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [busy, setBusy] = useState('')
+  const [form, setForm] = useState<null | { kind: 'plant' | 'point' | 'finish'; fix?: Fix }>(null)
+  const walkSub = useRef<Location.LocationSubscription | null>(null)
+  const pausedRef = useRef(false)
+  const [q, setQ] = useState('')
+  const [found, setFound] = useState<string | null>(null)    // the plant shown by search or "On the map"
+  const hits = useMemo(() => (q.trim().length > 0 ? findPlants(q, 6) : []), [q])
+  const { show } = useLocalSearchParams<{ show?: string }>()
+  useEffect(() => { pausedRef.current = paused }, [paused])   // read by the GPS callback, not while drawing
+
+  // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet.
+  const data = useMemo(() => {
+    const local = localShapes()
+    const plants = localPlants()
+    const flat = (c: any): any => (typeof c[0] === 'number' ? [c[0], c[1]] : c.map(flat))  // drop heights: 2D is all the map needs
+    const add = (fc: FC | null, tbl: string): FC => {
+      const f = (fc?.features ?? []).filter((x) => x.geometry && x.geometry.type === ({ areas: 'Polygon', lines: 'LineString', spots: 'Point' } as Record<string, string>)[tbl])
+        .map((x) => ({ ...x, geometry: { ...x.geometry, coordinates: flat(x.geometry.coordinates) } }))
+      for (const x of local) if (x.tbl === tbl && !x.synced) f.push({ type: 'Feature', geometry: x.geometry, properties: { uid: x.uid, layer: x.layer, name: x.name, mine: 1 } })
+      if (tbl === 'spots') for (const p of plants) if (!p.synced) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { uid: p.spot_uid, layer: 'plant_spot', status: 'alive', species: p.species, mine: 1 } })
+      return { type: 'FeatureCollection', features: f }
+    }
+    return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots: add(farmMap<FC>('spots'), 'spots') }
+  }, [tick])
+
+  const bounds = useMemo(() => {
+    const cs: number[][] = []
+    const land = data.areas.features.filter((f) => f.properties.layer === 'land')
+    for (const f of land.length ? land : data.areas.features) cs.push(...(f.geometry.coordinates[0] ?? []))
+    if (!cs.length) for (const f of data.spots.features) cs.push(f.geometry.coordinates)
+    if (!cs.length) return null
+    const xs = cs.map((p) => p[0]), ys = cs.map((p) => p[1])
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as [number, number, number, number]
+  }, [data])
+
+  // The first sync brings the farm while the map shows all of Karnataka: fly to it once it is there.
+  const hadFarm = useRef(bounds !== null)
+  useEffect(() => {
+    if (bounds && !hadFarm.current) cam.current?.fitBounds(bounds, { padding: { top: 90, bottom: panelH + 40, left: 30, right: 30 }, duration: 900 })
+    hadFarm.current = bounds !== null
+  }, [bounds])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const spotOf = (planting: string): [number, number] | null => {
+    const f = data.spots.features.find((x) => x.properties.planting_uid === planting || x.properties.last_planting_uid === planting)
+    return f ? (f.geometry.coordinates as unknown as [number, number]) : null
+  }
+  const fly = (planting: string) => {
+    const at = spotOf(planting)
+    if (at) cam.current?.flyTo({ center: at, zoom: 19.5, duration: 900 })
+    else Alert.alert('This plant has no place on the map yet.')
+  }
+  const goTo = (planting: string) => { setQ(''); setFound(planting); fly(planting) }
+  const [shown, setShown] = useState<string | undefined>()
+  if (show !== shown) { setShown(show); if (show) setFound(show) }      // "On the map" from a plant's story
+  useEffect(() => { if (show) { fly(show); router.setParams({ show: undefined }) } }, [show])   // eslint-disable-line react-hooks/exhaustive-deps
+  const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
+    if (tool) return
+    const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid || x.properties?.last_planting_uid)
+    const u = f?.properties?.planting_uid || f?.properties?.last_planting_uid
+    if (u) router.push({ pathname: '/plant/[uid]', params: { uid: String(u) } })
+  }
+  const foundFC: FC = useMemo(() => {
+    const at = found ? spotOf(found) : null
+    return at ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: at } as Geo, properties: {} }] } : empty
+  }, [found, data])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const colour = (prop: string) => ['match', ['get', prop], ...Object.entries(LAYER_COLOURS).flat(), c.brand] as any
+
+  // --- walking: a point every 2 m or more, when the GPS is good enough
+  const startWalk = async () => {
+    const perm = await Location.requestForegroundPermissionsAsync()
+    if (!perm.granted) return Alert.alert('Farm Stories needs your location to record what you walk.')
+    setPts([]); setWorst(0); setPaused(false); setTool('walk')
+    walkSub.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 1000, distanceInterval: 2 }, (p) => {
+      if (pausedRef.current) return
+      const acc = p.coords.accuracy ?? 99
+      if (acc > 20) return  // too rough to keep
+      const pt: [number, number] = [p.coords.longitude, p.coords.latitude]
+      setWorst((w) => Math.max(w, Math.round(acc)))
+      setPts((x) => (x.length && metres(x[x.length - 1], pt) < 2 ? x : [...x, pt]))
+    })
+  }
+  const stopWalk = () => { walkSub.current?.remove(); walkSub.current = null }
+  useEffect(() => stopWalk, [])
+  const cancel = () => { stopWalk(); setTool(null); setPts([]); setForm(null) }
+
+  const drawing: FC = useMemo(() => {
+    if (pts.length < 1) return empty
+    const f: FC['features'] = pts.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: {} }))
+    if (pts.length > 1) f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: pts }, properties: {} })
+    return { type: 'FeatureCollection', features: f }
+  }, [pts])
+
+  const plantHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'plant', fix: f }) }
+  const pointHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(4); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'point', fix: f }) }
+
+  const saved = () => { setForm(null); setTool(null); setPts([]); stopWalk(); setTick((n) => n + 1); onSaved() }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Map style={{ flex: 1 }} mapStyle={STYLE} compass scaleBar attribution logo={false}
+        compassPosition={{ top: 72, right: 14 }} scaleBarPosition={{ top: 78, left: 16 }} attributionPosition={{ bottom: panelH + 20, left: 12 }}
+        onPress={(e) => { if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]]) }}>
+        <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : { center: [76.5, 12.5], zoom: 6 }}
+          trackUserLocation={tool === 'walk' ? 'course' : undefined} />
+        <GeoJSONSource id="areas" data={data.areas as any}>
+          <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['case', ['==', ['get', 'layer'], 'land'], 0.08, 0.28] }} />
+          <Layer id="areas-edge" type="line" paint={{ 'line-color': colour('layer'), 'line-width': ['case', ['==', ['get', 'layer'], 'land'], 3, 1.5] }} />
+          <Layer id="areas-name" type="symbol" minzoom={16} layout={{ 'text-field': ['coalesce', ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'] }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
+        </GeoJSONSource>
+        <GeoJSONSource id="lines" data={data.lines as any}>
+          <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />
+        </GeoJSONSource>
+        <GeoJSONSource id="spots" data={data.spots as any} onPress={openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
+          <Layer id="spots-dot" type="circle" paint={{
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 19, 7],
+            'circle-color': ['case', ['==', ['get', 'layer'], 'plant_spot'], ['case', ['==', ['get', 'status'], 'alive'], '#2d6a4f', '#bcb8b1'], '#4895ef'],
+            'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#f4a261', '#ffffff'], 'circle-stroke-width': ['case', ['==', ['get', 'mine'], 1], 2.5, 1] }} />
+        </GeoJSONSource>
+        <GeoJSONSource id="found" data={foundFC as any}>
+          <Layer id="found-ring" type="circle" paint={{ 'circle-radius': 16, 'circle-color': 'rgba(244,162,97,0.18)', 'circle-stroke-color': '#f4a261', 'circle-stroke-width': 3 }} />
+        </GeoJSONSource>
+        <GeoJSONSource id="drawing" data={drawing as any}>
+          <Layer id="drawing-line" type="line" paint={{ 'line-color': '#f4a261', 'line-width': 3, 'line-dasharray': [2, 1] }} />
+          <Layer id="drawing-pts" type="circle" filter={['==', ['geometry-type'], 'Point']} paint={{ 'circle-radius': 4, 'circle-color': '#f4a261', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 }} />
+        </GeoJSONSource>
+        <NativeUserLocation mode="heading" />
+      </Map>
+
+      {!tool && bounds && (
+        <View style={s.search}>
+          <TextInput value={q} onChangeText={setQ} placeholder="Find a plant: name, kind or number" placeholderTextColor={c.faint}
+            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Find a plant" />
+          {hits.map(([u, p]) => (
+            <Pressable key={u} onPress={() => goTo(u)} style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
+              <Text style={s.hitName} numberOfLines={1}>{plantName(p)}</Text>
+              <Text style={s.hitMeta} numberOfLines={1}>{[p.nickname ? p.common_name : null, p.area, p.status !== 'alive' ? p.status : null].filter(Boolean).join(' · ')}</Text>
+            </Pressable>
+          ))}
+          {q.trim() !== '' && hits.length === 0 && <Text style={[s.hitMeta, { padding: 10 }]}>No plant by that name. Sync to bring the newest ones.</Text>}
+        </View>
+      )}
+      {found && !tool && (
+        <Pressable style={s.foundBtn} onPress={() => router.push({ pathname: '/plant/[uid]', params: { uid: found } })} accessibilityRole="button">
+          <Text style={s.foundText}>Read its story ›</Text>
+        </Pressable>
+      )}
+      {!bounds && <View style={s.banner}><Text style={s.bannerText}>Sync once with the computer to see your farm here. You can already place plants and walk shapes.</Text></View>}
+
+      {bounds && (
+        <Pressable onPress={() => cam.current?.fitBounds(bounds, { padding: { top: 90, bottom: panelH + 40, left: 30, right: 30 }, duration: 900 })}
+          accessibilityRole="button" accessibilityLabel="Show the whole farm"
+          style={({ pressed }) => [s.meBtn, { bottom: panelH + 82, opacity: pressed ? 0.6 : 1 }]}>
+          <Text style={s.farmIcon}>⌂</Text>
+        </Pressable>
+      )}
+      <Pressable onPress={showMe} disabled={finding} accessibilityRole="button" accessibilityLabel="Show where I am"
+        style={({ pressed }) => [s.meBtn, { bottom: panelH + 22, opacity: pressed || finding ? 0.6 : 1 }]}>
+        <Text style={s.meIcon}>{finding ? '…' : '◎'}</Text>
+      </Pressable>
+
+      <View style={s.panel} onLayout={(e) => setPanelH(Math.round(e.nativeEvent.layout.height))}>
+        {busy ? <Text style={s.busy}>{busy}</Text> : tool ? (
+          <>
+            <Text style={s.panelTitle}>{tool === 'walk' ? (paused ? 'Paused' : 'Walking: recording your path') : 'Tap the map to add points'}</Text>
+            <Text style={s.panelSub}>{pts.length} points{pts.length > 1 ? ` · ${sizeOf(pts, false)} long` : ''}{pts.length > 2 ? ` · as an area ${sizeOf(pts, true)}` : ''}{tool === 'walk' && worst ? ` · GPS ±${worst} m` : ''}</Text>
+            <View style={s.row}>
+              {tool === 'walk' && <Btn c={c} ghost label={paused ? 'Go on' : 'Pause'} onPress={() => setPaused(!paused)} />}
+              <Btn c={c} ghost label="Undo" disabled={!pts.length} onPress={() => setPts((x) => x.slice(0, -1))} />
+              <Btn c={c} ghost label="Cancel" onPress={cancel} />
+              <Btn c={c} label="Finish" disabled={pts.length < 2} onPress={() => { stopWalk(); setForm({ kind: 'finish' }) }} />
+            </View>
+          </>
+        ) : (
+          <View style={s.grid}>
+            <Btn c={c} big label="Plant here" onPress={plantHere} />
+            <Btn c={c} big ghost label="Add a point" onPress={pointHere} />
+            <Btn c={c} big ghost label="Walk a line or area" onPress={startWalk} />
+            <Btn c={c} big ghost label="Tap points" onPress={() => { setPts([]); setTool('tap') }} />
+          </View>
+        )}
+      </View>
+
+      <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
+        <View style={s.scrim}>
+          <View style={s.sheet}>
+            {form?.kind === 'plant' && form.fix && <PlantForm c={c} fix={form.fix} onCancel={() => setForm(null)} onSave={saved} />}
+            {form?.kind === 'point' && form.fix && <ShapeForm c={c} tbl="spots" geometry={{ type: 'Point', coordinates: [form.fix.lon, form.fix.lat] }} acc={form.fix.acc} how="gps" onCancel={() => setForm(null)} onSave={saved} />}
+            {form?.kind === 'finish' && <ShapeForm c={c} tbl={pts.length > 2 ? 'areas' : 'lines'} canSwitch={pts.length > 2} pts={pts} acc={worst || null} how={tool === 'walk' ? 'walked' : 'tapped'} onCancel={() => setForm(null)} onSave={saved} />}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  )
+}
+
+function Btn({ c, label, onPress, ghost, big, disabled }: { c: Palette; label: string; onPress: () => void; ghost?: boolean; big?: boolean; disabled?: boolean }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
+      style={({ pressed }) => [{
+        flexGrow: 1, flexBasis: big ? '46%' : undefined, paddingVertical: big ? 16 : 11, paddingHorizontal: 14, borderRadius: 14, alignItems: 'center',
+        backgroundColor: ghost ? 'transparent' : c.brand, borderWidth: ghost ? 1 : 0, borderColor: c.rule,
+        opacity: disabled ? 0.4 : 1, transform: [{ scale: pressed ? 0.96 : 1 }],
+      }, pressed && !ghost && { opacity: 0.85 }, pressed && ghost && { backgroundColor: c.wash }]}>
+      <Text style={{ color: ghost ? c.ink : c.onBrand, fontSize: big ? 16 : 15, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  )
+}
+
+function Field({ c, label, ...p }: { c: Palette; label: string } & React.ComponentProps<typeof TextInput>) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: c.muted, fontSize: 13 }}>{label}</Text>
+      <TextInput placeholderTextColor={c.faint} {...p} style={[{ borderWidth: 1, borderColor: c.rule, borderRadius: 10, padding: 12, fontSize: 16, color: c.ink, backgroundColor: c.paper }, p.style]} />
+    </View>
+  )
+}
+
+function PlantForm({ c, fix, onSave, onCancel }: { c: Palette; fix: Fix; onSave: () => void; onCancel: () => void }) {
+  const [what, setWhat] = useState('')
+  const [variety, setVariety] = useState('')
+  const [count, setCount] = useState('1')
+  const [day, setDay] = useState(today())
+  const [notes, setNotes] = useState('')
+  const save = () => {
+    if (!what.trim()) return Alert.alert('What did you plant?')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return Alert.alert('Write the day as 2026-06-20.')
+    savePlant({ planting_uid: uid(), spot_uid: uid(), species: what.trim(), variety: variety.trim() || null, count: Math.max(1, parseInt(count, 10) || 1),
+      planted_on: day, lat: fix.lat, lon: fix.lon, accuracy_m: fix.acc, notes: notes.trim() || null })
+    onSave()
+  }
+  return (
+    <ScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+      <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>Plant here</Text>
+      <Text style={{ color: c.muted }}>Your spot is fixed to ±{fix.acc} m.</Text>
+      <Field c={c} label="What is it?" value={what} onChangeText={setWhat} placeholder="Black pepper, coffee, silver oak…" autoFocus />
+      <Field c={c} label="Variety (if you know)" value={variety} onChangeText={setVariety} placeholder="Panniyur 1" />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Field c={c} label="How many" value={count} onChangeText={setCount} keyboardType="number-pad" /></View>
+        <View style={{ flex: 2 }}><Field c={c} label="Planted on" value={day} onChangeText={setDay} /></View>
+      </View>
+      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline placeholder="From the nursery, with compost…" />
+      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label="Cancel" onPress={onCancel} /><Btn c={c} label="Save the plant" onPress={save} /></View>
+    </ScrollView>
+  )
+}
+
+function ShapeForm({ c, tbl: start, canSwitch, pts, geometry, acc, how, onSave, onCancel }: {
+  c: Palette; tbl: 'areas' | 'lines' | 'spots'; canSwitch?: boolean; pts?: [number, number][]; geometry?: Geo; acc: number | null; how: string; onSave: () => void; onCancel: () => void
+}) {
+  const [tbl, setTbl] = useState(start)
+  const [layer, setLayer] = useState<string>(KINDS[start][0][0])
+  const [name, setName] = useState('')
+  const [notes, setNotes] = useState('')
+  const save = () => {
+    const g: Geo = geometry ?? (tbl === 'areas' ? { type: 'Polygon', coordinates: [[...pts!, pts![0]]] } : { type: 'LineString', coordinates: pts })
+    saveShape({ uid: uid(), tbl, layer, name: name.trim() || null, notes: notes.trim() || null, geometry: g, how, accuracy_m: acc })
+    onSave()
+  }
+  return (
+    <ScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+      <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>{tbl === 'spots' ? 'What is here?' : tbl === 'areas' ? 'Save the area' : 'Save the line'}</Text>
+      {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas')}{acc ? ` · GPS ±${acc} m` : ''}</Text>}
+      {canSwitch && (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['areas', 'lines'] as const).map((t) => <Chip key={t} c={c} on={tbl === t} label={t === 'areas' ? 'An area (closed)' : 'A line (open)'} onPress={() => { setTbl(t); setLayer(KINDS[t][0][0]) }} />)}
+        </View>)}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {KINDS[tbl].map(([v, l]) => <Chip key={v} c={c} on={layer === v} label={l} onPress={() => setLayer(v)} />)}
+      </View>
+      <Field c={c} label="Name (optional)" value={name} onChangeText={setName} placeholder={tbl === 'areas' ? 'Upper plot' : tbl === 'lines' ? 'North fence' : 'Sump'} />
+      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline />
+      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label="Back" onPress={onCancel} /><Btn c={c} label="Save" onPress={save} /></View>
+    </ScrollView>
+  )
+}
+
+function Chip({ c, on, label, onPress }: { c: Palette; on: boolean; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: on ? c.brand : c.rule, backgroundColor: on ? c.brand : pressed ? c.wash : 'transparent' })}>
+      <Text style={{ color: on ? c.onBrand : c.ink, fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  )
+}
+
+const styles = (c: Palette) => StyleSheet.create({
+  meBtn: { position: 'absolute', right: 14, width: 48, height: 48, borderRadius: 24, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, elevation: 5 },
+  farmIcon: { fontSize: 26, lineHeight: 30, color: '#2d6a4f', fontWeight: '700' },
+  meIcon: { fontSize: 26, lineHeight: 30, color: '#1f7fc4', fontWeight: '700' },
+  panel: { position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: c.card, borderRadius: 20, padding: 14, gap: 8, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, elevation: 6 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  row: { flexDirection: 'row', gap: 8 },
+  panelTitle: { color: c.ink, fontSize: 17, fontWeight: '600' },
+  panelSub: { color: c.muted, fontSize: 13 },
+  busy: { color: c.ink, fontSize: 16, textAlign: 'center', paddingVertical: 18 },
+  search: { position: 'absolute', top: 10, left: 12, right: 12, backgroundColor: c.card, borderRadius: 16, padding: 6, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, elevation: 4 },
+  searchInput: { fontSize: 16, color: c.ink, paddingHorizontal: 10, paddingVertical: 9 },
+  hit: { paddingHorizontal: 10, paddingVertical: 9, borderRadius: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line },
+  hitName: { fontSize: 16, color: c.ink, fontWeight: '600' },
+  hitMeta: { fontSize: 13, color: c.muted },
+  foundBtn: { position: 'absolute', top: 66, alignSelf: 'center', backgroundColor: '#f4a261', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
+  foundText: { color: '#3b1d08', fontWeight: '700', fontSize: 15 },
+  banner: { position: 'absolute', top: 12, left: 12, right: 12, backgroundColor: c.card, borderRadius: 14, padding: 12 },
+  bannerText: { color: c.ink, fontSize: 14 },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
+  sheet: { backgroundColor: c.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36, maxHeight: '88%' },
+})

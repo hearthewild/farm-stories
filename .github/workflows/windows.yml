@@ -1,0 +1,135 @@
+name: Windows installer
+
+# Builds Farm Stories for Windows: an .exe installer (NSIS) and an .msi, kept as this run's artifact for 14 days.
+# It never makes a GitHub release and never signs anything. It runs only when started by hand (Actions › Windows
+# installer › Run workflow) or when a version tag such as v0.2.0 is pushed: a build takes about half an hour, and a
+# Windows runner's minutes count double against a private repository's allowance. docs/DEVELOPING.md has more.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Python bundled into the app. scripts/build_windows_engine.py takes python.org's embeddable build of exactly
+  # the version setup-python installs here, and the engine's packages built for it.
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  windows:
+    name: Build on Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Engine for the installer (embeddable Python, the engine's packages, the engine)
+        run: python scripts/build_windows_engine.py
+
+      - name: Windows checks with the bundled Python (paths, keys, drives, the clean stop)
+        working-directory: engine
+        run: ..\app\src-tauri\engine-windows\python.exe -X utf8 -m unittest discover -s tests -t . -p test_windows.py -v
+
+      - name: App packages
+        working-directory: app
+        run: npm ci
+
+      - name: App path tests
+        working-directory: app
+        run: npm test
+
+      - name: Build the installers
+        working-directory: app
+        run: npm run desktop:build:windows
+
+      - name: Keep the installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: farm-stories-windows-${{ github.ref_name }}-${{ github.run_number }}
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      # The whole engine suite has only ever run on a Mac. Its Windows results are shown here; a failure doesn't
+      # stop the installers being kept. Make it required (drop continue-on-error) once it passes.
+      - name: Whole engine suite with the bundled Python (shown, not yet required)
+        continue-on-error: true
+        working-directory: engine
+        run: ..\app\src-tauri\engine-windows\python.exe -X utf8 -m unittest discover -s tests -t .
+
+      # A Windows laptop froze on My farm (10 Dec 2026): three of Home's requests never answered. This asks
+      # a fresh demo farm for what Home and My farm ask for, six at a time as the app does, and prints where every
+      # engine thread waits if anything is stuck after 60 s (scripts/farm_freeze_check.py). Shown, not yet required.
+      - name: First pages answer at once (demo farm, the app's requests six at a time)
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: engine
+        run: |
+          ..\app\src-tauri\engine-windows\python.exe -X utf8 -m farmstories demo "$env:RUNNER_TEMP\demo.gpkg"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ..\app\src-tauri\engine-windows\python.exe -X utf8 ..\scripts\farm_freeze_check.py "$env:RUNNER_TEMP\demo.gpkg"
+
+  # A version tag: the files go to a draft release (never published by this; the owner reads it and publishes).
+  release:
+    name: Add the Windows installers to the draft release
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          pattern: farm-stories-windows-*
+          merge-multiple: true
+          path: out
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # fixed names, so the website's links (releases/latest/download/<name>) always reach the newest one
+          cd out
+          for f in *.exe; do mv "$f" Farm-Stories-windows-setup.exe; done
+          for f in *.msi; do mv "$f" Farm-Stories-windows.msi; done
+          cd ..
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft \
+              --title "Farm Stories $GITHUB_REF_NAME" --notes "What changed: CHANGELOG.md. How to install: docs/INSTALL.md." || true
+          gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --clobber

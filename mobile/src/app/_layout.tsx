@@ -1,0 +1,27 @@
+// Farm Stories, phone: log what happened in the field, offline, and sync it to your computer over home Wi-Fi. Photos
+// and videos are copied into the app's storage, GPS is taken at save time, and nothing leaves the phone except to your
+// own computer. The tabs, and Settings as a sheet over them.
+import { useEffect } from 'react'
+import { Stack } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { startLook } from '../ui/lookSetting'
+import { startLiveWatch } from '../lib/live'
+
+SplashScreen.preventAutoHideAsync()
+startLook()
+
+export default function Layout() {
+  useEffect(() => { SplashScreen.hide() }, [])
+  useEffect(() => startLiveWatch(), [])      // at home: the live dot, and a quiet sync when something waits
+  return (
+    <SafeAreaProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="plant/[uid]" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="sync" options={{ presentation: 'modal' }} />
+      </Stack>
+    </SafeAreaProvider>
+  )
+}

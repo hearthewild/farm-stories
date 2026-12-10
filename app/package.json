@@ -1,0 +1,43 @@
+{
+  "name": "farm-stories-desktop",
+  "private": true,
+  "version": "0.9.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "preview": "vite preview",
+    "load-farm": "../scripts/load-farm.sh",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "desktop:build": "../scripts/build-desktop.sh",
+    "desktop:build:windows": "tauri build --config src-tauri/tauri.windows-installer.conf.json",
+    "desktop:build:linux": "tauri build --config src-tauri/tauri.linux-bundle.conf.json",
+    "desktop:build:mac": "CARGO_TARGET_DIR=target-mac tauri build --config src-tauri/tauri.mac-bundle.conf.json"
+  },
+  "dependencies": {
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/dm-sans": "^5.3.1",
+    "@fontsource/gelasio": "^5.3.1",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "maplibre-gl": "^6.21.0",
+    "polyclip-ts": "^0.16.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "terra-draw": "^1.40.0",
+    "terra-draw-maplibre-gl-adapter": "^1.5.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

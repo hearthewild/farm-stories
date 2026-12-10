@@ -1,0 +1,29 @@
+# Caddy in front of the engine, for a private network that has no built-in HTTPS (plain WireGuard, a farm LAN).
+# Tailscale users don't need this: `tailscale serve` does the same (docs/SELF-HOSTING.md).
+#
+# Listen ONLY on the private network's address, never on a public one: the engine's pairing code is not built to
+# stand alone on the open internet.
+#
+# Certificates, pick one:
+#  - a name you own, with Caddy's DNS challenge (works on a private address; needs a Caddy build with your DNS
+#    provider's module), or
+#  - `tls internal`: Caddy's own authority; install its root certificate on each phone and computer once.
+
+farm.example.org {
+	bind 10.8.0.1                       # the server's WireGuard address
+	tls internal
+
+	# the desktop app built for the browser (npx vite build --base /app/), same address as the engine: no CORS needed
+	redir /app /app/
+	handle_path /app/* {
+		root * /srv/farmstories/app
+		file_server
+	}
+
+	# the engine (systemd unit or container), on 127.0.0.1 only
+	reverse_proxy 127.0.0.1:8788
+
+	request_body {
+		max_size 300MB                  # phone videos and drone photos
+	}
+}

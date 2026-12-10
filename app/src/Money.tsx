@@ -1,0 +1,283 @@
+import { ask } from './lib/ask'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { addMoney, addReceipt, changeMoney, dropMoney, dropReceipt, getMoney, mediaUrl, saveMoneyCsv, type Settings } from './farm'
+import { printPage, Ring } from './Certs'
+import type { Money, MoneyLine } from './types'
+import { inr, plainMoney, reloadFarmCosts, useMoney } from './lib/money'
+import { FarmFactsCard } from './Invoice'
+import { usePlaces } from './Register'
+import { localDay } from './lib/day'
+
+/** Money and bills: what the farm spent and sold, with the bills that prove it. Organic certifiers (PGS-India, NPOP)
+ *  ask for the input purchase record and the sales record, so every input bought is a line here, its bill attached,
+ *  and checked against the inputs organic standards don't allow (a question, never a verdict). */
+
+const nice = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+const monthName = (m: string) => new Date(m + '-01T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+const today = () => localDay()
+const ORGANIC: Record<string, string> = { certified: 'Certified organic', allowed: 'Allowed in organic', not_allowed: 'Not allowed', unsure: 'Organic? not checked' }
+
+const TASKS = ['spray', 'rat control', 'weeding', 'planting', 'harvest', 'pollination', 'other']
+type Draft = Partial<MoneyLine> & { amount?: number }
+const blank = (kind: 'expense' | 'sale', currency: string): Draft => ({ day: today(), kind, currency, amount: undefined, category: kind === 'sale' ? 'Pepper' : 'Manure and compost', organic: kind === 'expense' ? 'unsure' : null })
+
+function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: Draft; onSave: (d: Draft, file: File | null) => Promise<void>; onCancel: () => void; settings: Settings }) {
+  const places = usePlaces(settings)
+  const [d, setD] = useState<Draft>(start)
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const set = (p: Draft) => setD((x) => ({ ...x, ...p }))
+  const kind = d.kind ?? 'expense'
+  const input = kind === 'expense' && ['Seeds and plants', 'Manure and compost', 'Organic sprays', 'Fertiliser', 'Pest control', 'Animal feed'].includes(d.category ?? '')
+  return (
+    <form className="fcard money-form" onSubmit={(e) => {
+      e.preventDefault(); setBusy(true); setErr('')
+      onSave(d, file).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
+    }}>
+      <div className="seg" role="radiogroup" aria-label="Money out or in">
+        <button type="button" role="radio" aria-checked={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => set({ kind: 'expense', category: m.categories.expense[1], organic: 'unsure' })}>Spent</button>
+        <button type="button" role="radio" aria-checked={kind === 'sale'} className={kind === 'sale' ? 'on' : ''} onClick={() => set({ kind: 'sale', category: m.categories.sale[1], organic: null })}>Sold</button>
+      </div>
+      <div className="mf-grid">
+        <label>Date<input type="date" required value={d.day ?? ''} onChange={(e) => set({ day: e.target.value })} /></label>
+        <label>Amount<span className="amt-cur">
+          <input type="number" required min={0} step="0.01" value={d.amount ?? ''} onChange={(e) => set({ amount: e.target.value === '' ? undefined : +e.target.value })} />
+          <select aria-label="Currency" value={d.currency ?? m.money.base} onChange={(e) => set({ currency: e.target.value })}>
+            {[...new Set([m.money.base, d.currency ?? m.money.base, ...m.money.currencies, 'LKR', 'NPR', 'BDT', 'KES', 'AED'])].map((c) => <option key={c}>{c}</option>)}
+          </select></span>
+          {(d.currency ?? m.money.base) !== m.money.base && <small>Turned into {m.money.base} at the rate of the bill's day.</small>}</label>
+        {(d.currency ?? m.money.base) !== m.money.base && !m.money.currencies.includes(d.currency ?? '') && (
+          <label>1 {d.currency} = how many {m.money.base}?<input type="number" min={0} step="any" required value={d.rate ?? ''} onChange={(e) => set({ rate: e.target.value === '' ? null : +e.target.value })} />
+            <small>The bank doesn't publish this one, so give the rate from the bill or your bank.</small></label>
+        )}
+        <label>Category<select value={d.category ?? ''} onChange={(e) => set({ category: e.target.value })}>{m.categories[kind].map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label className="wide">What{kind === 'expense' ? ' was bought' : ' was sold'}<input value={d.what ?? ''} placeholder={kind === 'expense' ? 'Neem cake, 2 bags of 50 kg' : 'Dry black pepper'} onChange={(e) => set({ what: e.target.value })} /></label>
+        <label>Quantity<input type="number" min={0} step="any" value={d.quantity ?? ''} onChange={(e) => set({ quantity: e.target.value === '' ? null : +e.target.value })} /></label>
+        <label>Unit<input value={d.unit ?? ''} placeholder="kg, bags, litres" onChange={(e) => set({ unit: e.target.value })} /></label>
+        <label>{kind === 'expense' ? 'Supplier' : 'Buyer'}<input list="money-suppliers" value={d.supplier ?? ''} onChange={(e) => set({ supplier: e.target.value })} /></label>
+        <label>Bill number<input value={d.invoice_no ?? ''} onChange={(e) => set({ invoice_no: e.target.value })} /></label>
+        {kind === 'expense' && (
+          <label>Organic status<select value={d.organic ?? 'unsure'} onChange={(e) => set({ organic: e.target.value as MoneyLine['organic'] })}>
+            {Object.entries(ORGANIC).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            {input && <small>A certifier reads every input line: say if the label or supplier says it is organic.</small>}</label>
+        )}
+        {kind === 'expense' && (
+          <label>What was it for<select value={d.task ?? ''} onChange={(e) => set({ task: e.target.value || null })}>
+            <option value="">Not said</option>{TASKS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select>
+            <small>Lets Nature's invoice price the work wild helpers do.</small></label>
+        )}
+        <label>For which block<select value={d.area_uid ?? ''} onChange={(e) => set({ area_uid: e.target.value || null })}><option value="">The whole farm</option>
+          {places?.areas.map((a) => <option key={a.uid} value={a.uid}>{a.name}</option>)}</select><small>So Budget and profit can tell what each block costs and earns.</small></label>
+        <label>For which crop<input list="money-crops" value={d.crop ?? ''} placeholder="Not one crop" onChange={(e) => set({ crop: e.target.value || null })} />
+          <datalist id="money-crops">{places?.crops.map((c) => <option key={c} value={c} />)}</datalist></label>
+        <label className="wide">Notes<input value={d.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></label>
+        {!start.uid && <label className="wide file">The bill or a photo of it<input type="file" accept="image/*,.pdf,.heic" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
+      </div>
+      <datalist id="money-suppliers">{m.suppliers.map((x) => <option key={x} value={x} />)}</datalist>
+      {err && <p className="err">{err}</p>}
+      <div className="mf-actions">
+        <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : start.uid ? 'Save changes' : 'Add it'}</button>
+        <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function Receipt({ settings, live, r, onDrop }: { settings: Settings; live: boolean; r: MoneyLine['receipts'][number]; onDrop: () => void }) {
+  const [url, setUrl] = useState('')
+  useEffect(() => { if (r.kind === 'photo') mediaUrl(settings, r.name, live).then(setUrl).catch(() => {}) }, [settings, live, r])
+  // shown here, as Papers shows a paper: the app's window opens no new windows
+  const [view, setView] = useState('')
+  const open = () => mediaUrl(settings, r.name, live).then(setView).catch(() => {})
+  return (
+    <span className="rcpt">
+      {view && <div className="scrim" onClick={() => setView('')}>
+        <article className="sheet doc-viewer" onClick={(e) => e.stopPropagation()}>
+          <header><b>{r.caption ?? r.name}</b><button className="kind-x" aria-label="Close" onClick={() => setView('')}>×</button></header>
+          {r.kind === 'photo' ? <img src={view} alt={r.caption ?? ''} /> : <iframe title={r.caption ?? r.name} src={view} />}
+        </article>
+      </div>}
+      <button type="button" className="rcpt-open" onClick={open} title={r.caption ?? r.name}>
+        {url ? <img src={url} alt="" /> : <span className="rcpt-doc">PDF</span>}
+      </button>
+      <button type="button" className="rcpt-x no-print" aria-label="Remove this bill" onClick={onDrop}>×</button>
+    </span>
+  )
+}
+
+function Bars({ m }: { m: Money }) {
+  // Over many years a month each is too thin to read: then a bar a year.
+  const byYear = m.by_month.length > 24
+  const rows = byYear
+    ? [...m.by_month.reduce((g, x) => { const y = x.month.slice(0, 4), o = g.get(y) ?? { month: y, expense: 0, sale: 0 }; o.expense += x.expense; o.sale += x.sale; return g.set(y, o) }, new Map<string, { month: string; expense: number; sale: number }>()).values()]
+    : m.by_month
+  const max = Math.max(1, ...rows.flatMap((x) => [x.expense, x.sale]))
+  return (
+    <div className="mb-months" role="img" aria-label={byYear ? 'Spent and sold, year by year' : 'Spent and sold, month by month'}>
+      {rows.map((x) => (
+        <div key={x.month} className="mb-month" title={`${byYear ? x.month : monthName(x.month)}: spent ${inr(x.expense)}, sold ${inr(x.sale)}`}>
+          <div className="mb-pair">
+            <span className="out" style={{ height: `${(x.expense / max) * 100}%` }} />
+            <span className="in" style={{ height: `${(x.sale / max) * 100}%` }} />
+          </div>
+          <small>{byYear ? x.month : new Date(x.month + '-01T12:00:00').toLocaleDateString(undefined, { month: 'short' })}</small>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function MoneyPage({ settings, live }: { settings: Settings; live: boolean }) {
+  const [year, setYear] = useState<number | 'all'>(new Date().getFullYear())
+  const [group, setGroup] = useState<'' | 'place' | 'setup' | 'running'>('')
+  const [m, setM] = useState<Money | null>(null)
+  const [err, setErr] = useState('')
+  const [form, setForm] = useState<Draft | null>(null)
+  const [show, setShow] = useState<'all' | 'expense' | 'sale' | 'inputs' | 'missing'>('all')
+  const [saved, setSaved] = useState('')
+  const mo = useMoney(settings)
+  const attachFor = useRef<string>('')
+  const fileEl = useRef<HTMLInputElement>(null)
+  const from = year === 'all' ? '' : `${year}-01-01`, to = year === 'all' ? '' : `${year}-12-31`
+  const when = year === 'all' ? 'in all' : `in ${year}`
+  const load = useCallback(() => getMoney(settings, from, to).then((x) => { setM(x); setErr('') }).catch((e: Error) => setErr(e.message)), [settings, from, to])
+  useEffect(() => { if (live) void load() }, [live, load])
+  const shown = useMemo(() => (m?.lines ?? []).filter((l) => (!group || (l.kind === 'expense' && l.group === group)) && (
+    show === 'all' ? true : show === 'inputs' ? l.input : show === 'missing' ? l.receipts.length === 0 : l.kind === show)), [m, show, group])
+  const months = useMemo(() => {
+    const g = new Map<string, MoneyLine[]>()
+    for (const l of shown) g.set(l.day.slice(0, 7), [...(g.get(l.day.slice(0, 7)) ?? []), l])
+    return [...g.entries()]
+  }, [shown])
+  if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep its money and bills.</p></div>
+  if (err && !m) return <div className="page"><p className="err">{err}</p></div>
+  if (!m) return <div className="page"><p className="hint">Opening the books…</p></div>
+  const t = m.totals
+  const save = async (d: Draft, file: File | null) => {
+    const line = d.uid ? await changeMoney(settings, d.uid, d) : await addMoney(settings, d)
+    if (file) await addReceipt(settings, line.uid, file)
+    setForm(null); await load(); reloadFarmCosts(settings)
+  }
+  const catMax = Math.max(1, ...m.by_category.map((c) => c.amount))
+  return (
+    <div className="page money">
+      <div className="fp-head certs-head">
+        <div>
+          <p className="eyebrow">Money and bills</p>
+          <h1 className="serif">{t.lines ? `${inr(t.spent)} spent, ${inr(t.sold)} sold ${when}` : year === 'all' ? 'The books' : `The books for ${year}`}</h1>
+          <p className="hint">What the farm bought and sold, with the bills. Organic certifiers ask for every input bought and every sale, so each one is kept here with its proof. Totals are in {mo.shownIn}.</p>
+        </div>
+        <div className="row no-print">
+          <label className="year-pick">Show <select value={String(year)} onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
+            <option value="all">All time</option>
+            {[...new Set([new Date().getFullYear(), ...(m.years ?? []), ...(year === 'all' ? [] : [year])])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
+          </select></label>
+          <button className="primary" onClick={() => setForm(blank('expense', m.money.base))}>Add a bill</button>
+          <button className="ghost" onClick={() => saveMoneyCsv(settings, from, to).then((r) => setSaved(r.saved)).catch((e: Error) => setErr(e.message))}>Save as spreadsheet</button>
+          <button className="ghost" onClick={printPage}>Print</button>
+        </div>
+      </div>
+      {(t.no_rate > 0 || m.money.credit) && <p className="hint no-print">{t.no_rate > 0 ? `${t.no_rate} bill${t.no_rate === 1 ? ' is' : 's are'} not in the totals yet: no exchange rate for ${t.no_rate === 1 ? 'its' : 'their'} day (give one by editing the bill). ` : ''}{m.money.base !== mo.shownIn ? `Kept in ${m.money.base}, shown in ${mo.shownIn} at the rate of ${m.money.rate_day}. ` : ''}{m.money.credit ?? ''}</p>}
+      {saved && <p className="hint no-print">Saved: <code>{saved}</code></p>}
+      {err && <p className="err">{err}</p>}
+
+      <section className="money-top no-print">
+        <div className="fcard mt-tile out"><span className="eyebrow">Spent</span><b>{inr(t.spent)}</b><small>{m.by_category[0] ? `most on ${m.by_category[0].category.toLowerCase()}` : 'nothing yet'}</small></div>
+        <div className="fcard mt-tile in"><span className="eyebrow">Sold</span><b>{inr(t.sold)}</b><small>{t.net >= 0 ? `${inr(t.net)} more than spent` : `${inr(-t.net)} less than spent`}</small></div>
+        <div className="fcard mt-tile ring"><Ring done={t.inputs_with_receipt} total={t.inputs} /><div><span className="eyebrow">Inputs with a bill</span>
+          <small>{t.inputs ? (t.inputs_with_receipt === t.inputs ? 'Every input has its proof.' : `${t.inputs - t.inputs_with_receipt} still need a bill or photo.`) : 'Add the seed, manure and sprays you buy.'}</small></div></div>
+        <div className={`fcard mt-tile ${t.flags ? 'warn' : 'ok'}`}><span className="eyebrow">Questions</span><b>{t.flags + t.inputs_unsure}</b>
+          <small>{t.flags ? `${t.flags} bill${t.flags === 1 ? '' : 's'} name something organic standards don't allow` : t.inputs_unsure ? `${t.inputs_unsure} input${t.inputs_unsure === 1 ? '' : 's'}: organic or not?` : 'Nothing to check.'}</small></div>
+      </section>
+
+      {t.lines > 0 && m.groups && (
+        <section className="money-split no-print">
+          {m.groups.map((g) => (
+            <button key={g.key} className={`fcard ms-tile ms-${g.key}${group === g.key ? ' on' : ''}`} onClick={() => setGroup(group === g.key ? '' : g.key)} aria-pressed={group === g.key}>
+              <span className="eyebrow">{g.label}</span><b>{inr(g.spent)}</b>
+              <small>{t.spent ? `${g.spent > 0 && (100 * g.spent) / t.spent < 1 ? 'under 1' : Math.round((100 * g.spent) / t.spent)}% of spending · ${g.lines} bill${g.lines === 1 ? '' : 's'}` : 'nothing'}</small>
+              {g.key === 'running' && <small className={m.farming.net >= 0 ? 'up' : 'down'}>Farming {m.farming.net >= 0 ? 'profit' : 'loss'}: {inr(Math.abs(m.farming.net))} <span className="hint">(sold {inr(m.farming.sold)} − running costs)</span></small>}
+            </button>
+          ))}
+          <p className="hint ms-how">{m.farming.how} Click a box to see only its bills.</p>
+        </section>
+      )}
+
+      {m.by_month.length > 0 && (
+        <section className="frow two-col no-print">
+          <div className="fcard"><div className="cardhead"><h2 className="serif">{m.by_month.length > 24 ? 'Year by year' : 'Month by month'}</h2><span className="legend"><i className="out" /> spent <i className="in" /> sold</span></div><Bars m={m} /></div>
+          <div className="fcard"><div className="cardhead"><h2 className="serif">Where the money went</h2></div>
+            <ul className="mb-cats">{m.by_category.map((c) => <li key={c.category}><span>{c.category}</span><span className="bar"><span style={{ width: `${(c.amount / catMax) * 100}%` }} /></span><b>{inr(c.amount)}</b></li>)}</ul></div>
+        </section>
+      )}
+
+      <details className="no-print facts-fold">
+        <summary>Farm facts for Nature's invoice: acres, sprays, crop, and the costs your bills give</summary>
+        <FarmFactsCard settings={settings} />
+      </details>
+
+      {form && <LineForm m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} />}
+
+      <div className="row no-print money-filter">
+        <div className="seg" role="radiogroup" aria-label="Show">
+          {([['all', 'Everything'], ['expense', 'Spent'], ['sale', 'Sold'], ['inputs', 'Inputs for the certifier'], ['missing', 'Missing a bill']] as const).map(([k, l]) =>
+            <button key={k} role="radio" aria-checked={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}
+        </div>
+        <button className="ghost" onClick={() => setForm(blank('sale', m.money.base))}>Add a sale</button>
+      </div>
+      <input ref={fileEl} type="file" hidden accept="image/*,.pdf,.heic" onChange={(e) => {
+        const f = e.target.files?.[0]; e.target.value = ''
+        if (f && attachFor.current) addReceipt(settings, attachFor.current, f).then(load).catch((x: Error) => setErr(x.message))
+      }} />
+
+      {shown.length === 0 && <section className="fcard empty-state"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
+      {months.map(([month, ls]) => (
+        <section key={month} className="fcard money-month">
+          <div className="cardhead"><h2 className="serif">{monthName(month)}</h2>
+            <span className="hint">{inr(ls.filter((l) => l.kind === 'expense').reduce((n, l) => n + (l.amount_base ?? 0), 0))} spent · {inr(ls.filter((l) => l.kind === 'sale').reduce((n, l) => n + (l.amount_base ?? 0), 0))} sold</span></div>
+          <ul className="money-lines">
+            {ls.map((l) => (
+              <li key={l.uid} className={`ml ${l.kind} ${l.flag ? 'flagged' : ''}`}>
+                <span className="ml-day">{nice(l.day)}</span>
+                <div className="ml-main">
+                  <b>{l.what || l.category}</b>
+                  <span className="hint">{[l.category, l.quantity != null ? `${l.quantity} ${l.unit ?? ''}`.trim() : null, l.supplier, l.invoice_no ? `bill ${l.invoice_no}` : null].filter(Boolean).join(' · ')}</span>
+                  <span className="ml-tags">
+                    {l.input && <span className="tag input">Input</span>}
+                    {l.organic && <span className={`tag org-${l.organic}`}>{ORGANIC[l.organic]}</span>}
+                    {l.flag && <span className="tag warn" title="Organic standards don't allow this. If the bill is right, talk to your group or certifier.">“{l.flag.word}”: {l.flag.what}?</span>}
+                  </span>
+                </div>
+                <div className="ml-rcpts">
+                  {l.receipts.map((r) => <Receipt key={r.uid} settings={settings} live={live} r={r} onDrop={async () => { if (await ask('Remove this bill? It stays in the farm file, marked removed.')) dropReceipt(settings, r.uid).then(load) }} />)}
+                  <button type="button" className={`rcpt-add no-print ${l.receipts.length ? '' : 'need'}`} onClick={() => { attachFor.current = l.uid; fileEl.current?.click() }}>{l.receipts.length ? '+' : 'Add bill'}</button>
+                </div>
+                <span className={`ml-amt ${l.kind}`}>{l.kind === 'sale' ? '+' : '−'}{plainMoney(l.amount, l.currency)}
+                  {l.currency !== mo.shownIn && <small>{l.amount_base == null ? 'rate not known yet' : `= ${inr(l.amount_base)}`}</small>}</span>
+                <span className="ml-act no-print">
+                  <button className="ghost small" onClick={() => setForm({ ...l })}>Edit</button>
+                  <button className="ghost small" onClick={async () => { if (await ask(`Delete "${l.what || l.category}"? It stays in the farm file, marked deleted.`)) dropMoney(settings, l.uid).then(load).then(() => reloadFarmCosts(settings)) }}>Delete</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      <article className="report cert-sheet print-only">
+        <header className="r-head"><p className="eyebrow">Farm records</p><h1 className="serif">Inputs bought and produce sold, {year === 'all' ? 'all years' : year}</h1>
+          <p>Printed {new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Bills are kept with the farm's records.</p></header>
+        {(['expense', 'sale'] as const).map((k) => (
+          <section key={k}>
+            <h2>{k === 'expense' ? 'Bought' : 'Sold'}</h2>
+            <table><thead><tr><th>Date</th><th>What</th><th>Quantity</th><th>{k === 'expense' ? 'Supplier' : 'Buyer'}</th><th>Bill no.</th>{k === 'expense' && <th>Organic status</th>}<th>Amount</th><th>Bill kept</th></tr></thead>
+              <tbody>{[...m.lines].reverse().filter((l) => l.kind === k).map((l) => (
+                <tr key={l.uid}><td>{l.day}</td><td>{l.what || l.category}{l.flag ? ` (check: ${l.flag.word})` : ''}</td><td>{l.quantity != null ? `${l.quantity} ${l.unit ?? ''}` : ''}</td><td>{l.supplier}</td><td>{l.invoice_no}</td>
+                  {k === 'expense' && <td>{l.organic ? ORGANIC[l.organic] : ''}</td>}<td>{plainMoney(l.amount, l.currency)}{l.currency !== m.money.base && l.amount_base != null ? ` (${plainMoney(l.amount_base, m.money.base)})` : ''}</td><td>{l.receipts.length ? 'yes' : 'no'}</td></tr>))}</tbody></table>
+          </section>
+        ))}
+      </article>
+    </div>
+  )
+}

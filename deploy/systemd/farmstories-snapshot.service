@@ -1,0 +1,27 @@
+# One snapshot of the farm into the backup store (FARM_BACKUP_TO in server.env). Started by the timer every 6 hours
+# and by the hand-over at each hand and back. Only while this server holds the farm.
+[Unit]
+Description=Farm Stories snapshot to the backup store
+ConditionPathExists=/srv/farmstories/farm/HELD
+
+[Service]
+Type=oneshot
+User=farm
+Group=farm
+WorkingDirectory=/srv/farmstories/engine
+EnvironmentFile=/srv/farmstories/server.env
+Environment=HOME=/srv/farmstories/home PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/srv/farmstories/venv/bin/python -m farmstories.snapshot run
+Nice=15
+IOSchedulingClass=idle
+MemoryHigh=200M
+MemoryMax=300M
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# the farm folder is read-write only for SQLite's lock files; the snapshot itself goes to /tmp, then the store.
+# A folder store (FARM_BACKUP_TO=/some/folder) needs that folder added here with a drop-in:
+#   systemctl edit farmstories-snapshot.service  ->  [Service] ReadWritePaths=/some/folder
+ReadWritePaths=/srv/farmstories/farm /srv/farmstories/home /srv/farmstories/backups

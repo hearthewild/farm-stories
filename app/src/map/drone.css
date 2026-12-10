@@ -1,0 +1,56 @@
+/* Drone photo maps and contour lines (map/Basemaps.tsx, map/DroneFlights.tsx, map/contourLabels.ts). */
+
+.basemaps .bm-flight { margin: 0 4px 0 2px; border: 0; background: none; font: inherit; font-size: .9rem; color: var(--ink); cursor: pointer; }
+
+/* height labels along contour lines */
+.ml-contour { font: 600 11px/1 var(--sans, system-ui), system-ui, sans-serif; color: #6b4f2a; white-space: nowrap; pointer-events: none;
+  padding: 0 2px; text-shadow: 0 0 3px #fff, 0 0 2px #fff, 0 0 1px #fff; }
+.ml-contour.on-photo { color: #fbf6ea; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+
+/* the contours tick on the farm map */
+.fm-contours { display: flex; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--rule); border-radius: 999px;
+  padding: 4px 12px; font-size: .9rem; color: var(--muted); cursor: pointer; box-shadow: 0 2px 10px rgba(20, 40, 28, .12); }
+.fm-contours input { margin: 0; }
+.fm-contours.on { color: var(--ink); }
+.mf-contour-note { margin: 2px 0 0 26px; }
+
+/* Land over time: drone flights */
+.drone-flights { margin-bottom: 22px; }
+.drone-flights h3 { margin: 0 0 6px; }
+.drone-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.drone-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.drone-chip { display: flex; align-items: center; gap: 8px; border: 1px solid var(--rule); border-radius: 10px; padding: 6px 10px; background: var(--card); }
+.drone-chip b { font-weight: 600; }
+.drone-chip input[type=date] { font: inherit; font-size: .9rem; }
+.drone-up { border: 1px dashed var(--rule); border-radius: 12px; padding: 12px 14px; margin: 10px 0; display: grid; gap: 8px; }
+.drone-up .file { display: flex; justify-content: space-between; gap: 12px; font-size: .95rem; }
+.drone-up .file .bad { color: var(--warn, #b4532a); }
+.drone-up progress { width: 140px; }
+.drone-up .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+.drone-compare { display: grid; gap: 8px; }
+.drone-compare .pick { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: .95rem; }
+.drone-stage { position: relative; width: 100%; overflow: hidden; border-radius: 12px; background: #2b3326; touch-action: none; user-select: none; }
+.drone-stage.close { overflow: auto; }
+.drone-stage .inner { position: relative; width: 100%; }
+.drone-stage.close .inner { width: 250%; }
+.drone-stage img { position: absolute; display: block; max-width: none; pointer-events: none; }
+.drone-stage .later { clip-path: inset(0 0 0 var(--cut, 50%)); }
+.drone-stage .cut { position: absolute; top: 0; bottom: 0; left: var(--cut, 50%); width: 2px; margin-left: -1px; background: #fff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, .6); pointer-events: none; }
+.drone-stage .tag { position: absolute; top: 10px; padding: 3px 9px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font-size: .85rem; }
+.drone-stage .tag.l { left: 10px; }
+.drone-stage .tag.r { right: 10px; }
+.drone-compare input[type=range] { width: 100%; }
+
+/* Water page: where the contours come from */
+.w-contour-about { margin: 2px 0 8px 24px; }
+.w-contour-about.w-credit { font-size: .78rem; opacity: .8; }
+
+/* a background the farm doesn't have yet: pressable, and it says why (10 Dec 2026) */
+.basemaps { position: relative; }
+.basemaps button.bm-missing { opacity: .55; }
+.basemaps button.bm-missing:hover { opacity: .8; }
+.basemaps .bm-why { position: absolute; top: calc(100% + 8px); right: 0; z-index: 5; width: min(360px, 80vw); margin: 0; padding: 10px 30px 10px 12px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--rule); box-shadow: 0 10px 28px rgba(10, 30, 20, .22); font: 400 .8438rem/1.45 var(--ui); color: var(--ink); white-space: normal; text-align: left; }
+.basemaps .bm-why .link { position: absolute; top: 6px; right: 8px; }

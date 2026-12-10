@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f2419">
+<title>Farm Stories: every plant on your farm has a story</title>
+<meta name="description" content="A free farm notebook for small, natural farms. Map every plant, write the day, see what nature does for you. Works offline; your farm stays on your own computer.">
+<meta property="og:title" content="Farm Stories">
+<meta property="og:description" content="Every plant on your farm has a story. A free, open-source farm notebook that works offline.">
+<meta property="og:image" content="images/home-dark.jpg">
+<link rel="icon" href="favicon.svg">
+<!-- No cookies, no analytics, no trackers, nothing loaded from another site: fonts, pictures and videos are all here. -->
+<style>
+  @font-face { font-family: Gelasio; font-weight: 400; font-display: swap; src: url(fonts/gelasio-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family: Gelasio; font-weight: 400; font-style: italic; font-display: swap; src: url(fonts/gelasio-latin-400-italic.woff2) format('woff2'); }
+  @font-face { font-family: Gelasio; font-weight: 600; font-display: swap; src: url(fonts/gelasio-latin-600-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'DM Sans'; font-weight: 400; font-display: swap; src: url(fonts/dm-sans-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'DM Sans'; font-weight: 500; font-display: swap; src: url(fonts/dm-sans-latin-500-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'DM Sans'; font-weight: 700; font-display: swap; src: url(fonts/dm-sans-latin-700-normal.woff2) format('woff2'); }
+  @font-face { font-family: Caveat; font-weight: 700; font-display: swap; src: url(fonts/caveat-latin-700-normal.woff2) format('woff2'); }
+
+  /* the app's dark look: deep forest, lime and ochre (app/src/index.css) */
+  :root {
+    --bg: #0f2419; --bg-2: #0b1c13; --paper: #133020; --card: #17392a; --card-2: #1c4332;
+    --ink: #eef3e6; --muted: rgba(238,243,230,.72); --faint: rgba(238,243,230,.5);
+    --line: rgba(238,243,230,.10); --rule: rgba(238,243,230,.18);
+    --lime: #b5df6a; --on-lime: #10241a; --ochre: #f2a93b; --coral: #f08a63; --wash: rgba(181,223,106,.14);
+    --serif: Gelasio, Georgia, serif; --sans: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; --hand: Caveat, 'Segoe Print', cursive;
+    --r: 28px; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+  body { margin: 0; color: var(--ink); font: 17px/1.65 var(--sans); background: var(--bg); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  img, video { max-width: 100%; height: auto; display: block; }
+  a { color: var(--lime); }
+  .wrap { width: min(1180px, 100% - 40px); margin: 0 auto; }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; line-height: 1.12; margin: 0; letter-spacing: -.01em; }
+  .hand { font-family: var(--hand); font-weight: 700; color: var(--ochre); letter-spacing: 0; }
+  .eyebrow { font-size: .78rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--lime); }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 26px; border-radius: 999px; font: 600 1rem var(--sans); text-decoration: none; transition: transform .2s, box-shadow .2s, background .2s; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn.main { background: var(--lime); color: var(--on-lime); box-shadow: 0 10px 30px rgba(181,223,106,.22); }
+  .btn.main:hover { box-shadow: 0 14px 38px rgba(181,223,106,.34); }
+  .btn.soft { background: rgba(238,243,230,.06); color: var(--ink); border: 1px solid var(--rule); }
+  .btn.soft:hover { background: rgba(238,243,230,.12); }
+  .play { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--lime); color: var(--on-lime); font-size: .7rem; padding-left: 2px; }
+
+  /* things arrive as you scroll to them: up, and into focus, one after another (--d is each one's delay) */
+  .reveal { opacity: 0; transform: translateY(42px) scale(.97); filter: blur(4px);
+    transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .9s cubic-bezier(.2,.7,.2,1), filter .8s; transition-delay: var(--d, 0s); }
+  .reveal.from-left { transform: translateX(-60px); } .reveal.from-right { transform: translateX(60px); }
+  .reveal.in { opacity: 1; transform: none; filter: none; }
+  .no-js .reveal { opacity: 1; transform: none; filter: none; }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  @keyframes glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, .reveal { animation: none !important; transition: none !important; }
+    .reveal { opacity: 1; transform: none; filter: none; }
+  }
+
+  /* the bar along the top: see-through, blurring what scrolls under it */
+  .bar { position: sticky; top: 0; z-index: 10; backdrop-filter: saturate(1.4) blur(18px); -webkit-backdrop-filter: saturate(1.4) blur(18px);
+    background: rgba(15,36,25,.72); border-bottom: 1px solid var(--line); }
+  .bar .wrap { display: flex; align-items: center; gap: 28px; height: 68px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font: 600 1.25rem var(--serif); }
+  .brand img { width: 34px; height: 34px; }
+  .bar nav { display: flex; gap: 24px; margin-left: auto; }
+  .bar nav a { text-decoration: none; color: var(--muted); font-weight: 500; font-size: .95rem; }
+  .bar nav a:hover { color: var(--lime); }
+  .bar .btn { padding: 9px 18px; font-size: .92rem; }
+  @media (max-width: 860px) { .bar nav { display: none; } .bar .btn { margin-left: auto; } }
+
+  /* hero: lime light in the dark, a big serif line, the app in a large rounded panel with cards floating over it */
+  .hero { position: relative; overflow: hidden; padding: 70px 0 110px; }
+  .hero::before { content: ''; position: absolute; inset: -20% -10% auto; height: 120%; pointer-events: none;
+    background: radial-gradient(700px 460px at 14% 18%, rgba(181,223,106,.16), transparent 65%), radial-gradient(760px 560px at 90% 30%, rgba(242,169,59,.10), transparent 62%);
+    animation: glow 9s ease-in-out infinite; }
+  .hero .wrap { position: relative; display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: center; }
+  .hero h1 { font-size: clamp(2.6rem, 5.4vw, 4.4rem); margin: 14px 0 18px; }
+  .hero h1 .hand { display: block; font-size: 1.08em; line-height: 1; margin-top: 6px; }
+  .hero p.lead { font-size: 1.15rem; color: var(--muted); max-width: 520px; margin: 0 0 30px; }
+  .hero .ctas { display: flex; gap: 14px; flex-wrap: wrap; }
+  .hero .tiny { margin-top: 18px; font-size: .88rem; color: var(--faint); }
+  .panel { position: relative; }
+  .panel .shot { border-radius: var(--r); overflow: hidden; box-shadow: 0 40px 90px rgba(0,0,0,.45), 0 0 0 1px var(--line); background: var(--paper); }
+  .float { position: absolute; background: rgba(23,57,42,.82); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--rule); border-radius: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.4); padding: 16px 20px; animation: bob 7s ease-in-out infinite; }
+  .float.quote { left: -36px; bottom: -40px; max-width: 300px; animation-delay: -3s; }
+  .float.quote q { display: block; font: italic 1.08rem/1.45 var(--serif); quotes: '“' '”'; }
+  .float.quote small { display: block; margin-top: 8px; color: var(--faint); font-size: .8rem; }
+  .float.score { right: -22px; top: 26px; display: flex; gap: 12px; align-items: center; }
+  .float.score b { font: 600 2rem var(--serif); color: var(--lime); line-height: 1; font-variant-numeric: tabular-nums; }
+  .float.score span { font-size: .8rem; color: var(--muted); line-height: 1.3; }
+  @media (max-width: 960px) { .hero .wrap { grid-template-columns: 1fr; } .float.quote { left: 12px; } .float.score { right: 12px; } }
+
+  /* a strip of what it does, gliding past */
+  .ticker { border-block: 1px solid var(--line); background: var(--bg-2); overflow: hidden; padding: 16px 0; }
+  .ticker .track { display: flex; gap: 44px; width: max-content; animation: slide 60s linear infinite; }
+  .ticker span { color: var(--muted); font-weight: 500; white-space: nowrap; }
+  .ticker span::before { content: '✦'; color: var(--lime); margin-right: 14px; font-size: .8em; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+
+  section { padding: 104px 0; position: relative; }
+  .head { text-align: center; max-width: 720px; margin: 0 auto 56px; }
+  .head h2 { font-size: clamp(2rem, 3.6vw, 2.9rem); margin: 10px 0 14px; }
+  .head p { color: var(--muted); margin: 0; font-size: 1.08rem; }
+
+  /* the videos */
+  .videos { display: grid; grid-template-columns: 2.6fr 1fr; gap: 26px; align-items: start; }
+  .videos figure { margin: 0; }
+  .videos video { width: 100%; border-radius: 22px; background: #08150e; box-shadow: 0 30px 70px rgba(0,0,0,.45), 0 0 0 1px var(--line); }
+  .videos figcaption { margin-top: 10px; color: var(--faint); font-size: .9rem; text-align: center; }
+  @media (max-width: 760px) { .videos { grid-template-columns: 1fr; } .videos .phone { max-width: 280px; margin: 0 auto; } }
+
+  /* what it does: a picture and a few words, side by side, turn about */
+  .features { background: linear-gradient(180deg, var(--bg), var(--paper) 25%, var(--paper) 75%, var(--bg)); }
+  .feat { display: grid; grid-template-columns: 1.35fr 1fr; gap: 64px; align-items: center; margin-bottom: 120px; }
+  .feat:last-child { margin-bottom: 0; }
+  .feat:nth-child(even) { grid-template-columns: 1fr 1.35fr; }
+  .feat:nth-child(even) .pic { order: 2; }
+  .feat .pic { border-radius: var(--r); overflow: hidden; background: var(--card); box-shadow: 0 30px 70px rgba(0,0,0,.42), 0 0 0 1px var(--line); transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+  .feat .pic:hover { transform: translateY(-6px) rotate(-.4deg); }
+  .feat h3 { font-size: clamp(1.7rem, 2.8vw, 2.3rem); margin: 10px 0 14px; }
+  .feat p { color: var(--muted); margin: 0 0 12px; }
+  .feat ul { margin: 14px 0 0; padding: 0; list-style: none; }
+  .feat li { padding-left: 26px; position: relative; margin: 8px 0; }
+  .feat li::before { content: ''; position: absolute; left: 0; top: .55em; width: 12px; height: 12px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 4px var(--wash); }
+  @media (max-width: 860px) { .feat, .feat:nth-child(even) { grid-template-columns: 1fr; gap: 26px; } .feat:nth-child(even) .pic { order: 0; } }
+
+  /* everything it does: groups of small cards */
+  .all .group { margin-bottom: 46px; }
+  .all .group > h3 { font: 700 .8rem var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ochre); margin: 0 0 16px; display: flex; align-items: center; gap: 12px; }
+  .all .group > h3::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  .demo { padding: 40px 0 10px; }
+  .demo-box { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; background: linear-gradient(135deg, var(--card) 0%, var(--paper) 100%);
+    border: 1px solid var(--lime); border-radius: 32px; padding: 44px; box-shadow: 0 0 0 6px var(--wash); }
+  .demo-box h2 { font: 600 clamp(1.8rem, 3vw, 2.6rem)/1.1 var(--serif); margin: 8px 0 12px; }
+  .demo-box p { color: var(--muted); margin: 0 0 22px; }
+  .demo-pic { position: relative; border-radius: 22px; overflow: hidden; aspect-ratio: 16/10; border: 1px solid var(--line); }
+  .demo-pic video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .demo-pic .pill { position: absolute; right: 10px; top: 10px; background: rgba(15,36,25,.6); color: var(--ink); font-size: .68rem; font-weight: 600; letter-spacing: .04em; border-radius: 999px; padding: 3px 9px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: none; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(181,223,106,.55); } 50% { box-shadow: 0 0 0 12px rgba(181,223,106,0); } }
+  .try-line { text-align: center; margin-top: 10px; color: var(--ink); }
+  @media (max-width: 860px) { .demo-box { grid-template-columns: 1fr; padding: 28px; } }
+  @media (prefers-reduced-motion: reduce) { .demo-pic .pill { animation: none; } }
+  .x { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
+  .x.flip { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .x.flip .xpanel { order: -1; }
+  .xcards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .xc { text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px;
+    display: flex; flex-direction: column; gap: 4px; transition: transform .3s cubic-bezier(.2,.7,.2,1), border-color .25s, background .25s; position: relative; overflow: hidden; }
+  .xc i { font-style: normal; font-size: 1.25rem; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: var(--wash); margin-bottom: 6px; transition: transform .3s; }
+  .xc b { font: 600 1.02rem/1.2 var(--serif); }
+  .xc span { color: var(--muted); font-size: .86rem; line-height: 1.35; }
+  .xc:hover { transform: translateY(-3px); border-color: var(--rule); }
+  .xc:hover i { transform: scale(1.1) rotate(-6deg); }
+  .xc.on { border-color: var(--lime); background: var(--card-2); }
+  .xc.on::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--lime); transform-origin: left; animation: fill var(--t, 7s) linear forwards; }
+  .x.held .xc.on::after { animation: none; transform: scaleX(1); }
+  @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  .xc:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  .xpanel { position: sticky; top: 90px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 14px 14px 22px; min-height: 100%; }
+  .xp { animation: xin .5s cubic-bezier(.2,.7,.2,1); }
+  @keyframes xin { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .xpic { border-radius: 16px; overflow: hidden; aspect-ratio: 16/10; border: 1px solid var(--line); }
+  .xpic img { width: 100%; height: 100%; object-fit: cover; object-position: top left; animation: kb 9s ease-out forwards; }
+  .xpic video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  @keyframes kb { from { transform: scale(1.06); } to { transform: scale(1); } }
+  .xp h4 { font: 600 1.45rem/1.2 var(--serif); margin: 18px 8px 10px; }
+  .xp ul { margin: 0 8px; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .xp li { color: var(--muted); padding-left: 22px; position: relative; line-height: 1.45; }
+  .xp li::before { content: ''; position: absolute; left: 4px; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
+  .xp .credit { color: var(--faint); font-size: .72rem; margin: 12px 8px 0; }
+  .soon { font-style: normal; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: var(--ochre); color: #2a1d08; border-radius: 999px; padding: 2px 8px; margin-right: 6px; }
+  @media (max-width: 900px) { .x { grid-template-columns: 1fr; } .xpanel { position: static; order: -1; }
+    .xcards { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; } .xc { flex: 0 0 62%; scroll-snap-align: start; } }
+  @media (prefers-reduced-motion: reduce) { .xp, .xpic img { animation: none; } .xc.on::after { animation: none; transform: scaleX(1); } }
+  .xphones .xp.on { display: grid; grid-template-columns: 250px 1fr; gap: 26px; align-items: center; }
+  .xphone { width: 250px; border-radius: 36px; padding: 9px; background: #0a1710; box-shadow: 0 30px 60px rgba(0,0,0,.45), 0 0 0 1px var(--rule); }
+  .xphone img { display: block; width: 100%; height: auto; border-radius: 28px; animation: xin .5s cubic-bezier(.2,.7,.2,1); }
+  .xphones .xp h4 { margin-top: 0; }
+  @media (max-width: 600px) { .xphones .xp.on { grid-template-columns: 1fr; justify-items: center; } }
+  .conn { padding: 90px 0; background: radial-gradient(700px 380px at 15% 0%, rgba(181,223,106,.10), transparent 60%), var(--bg-2); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 36px; }
+  .stat, .partner { color: inherit; text-decoration: none; }
+  .stat:hover { border-color: var(--lime); transform: translateY(-3px); }
+  .stat { transition: transform .25s, border-color .25s; display: block; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 24px 22px; }
+  .stat b { display: block; font: 600 clamp(2.2rem, 4vw, 3.2rem)/1 var(--serif); color: var(--lime); }
+  .stat b small { font-size: .45em; color: var(--ink); margin-left: 6px; }
+  .stat > span { display: block; color: var(--ink); font-weight: 600; margin-top: 10px; }
+  .stat em { display: block; font-style: normal; color: var(--muted); font-size: .86rem; margin-top: 4px; }
+  .partners { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .partner { display: inline-flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 10px 18px 10px 12px; transition: transform .25s, border-color .25s; }
+  .partner:hover { transform: translateY(-3px); border-color: var(--lime); }
+  .partner i { font-style: normal; font-size: 1.15rem; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--wash); }
+  .partner b { font-weight: 600; } .partner small { color: var(--muted); font-size: .8rem; display: block; }
+  .conn .note { text-align: center; color: var(--faint); font-size: .84rem; margin-top: 22px; }
+  @media (max-width: 900px) { .stats { grid-template-columns: 1fr 1fr; } }
+  .bento { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 168px; grid-auto-flow: dense; gap: 14px; }
+  .tile { position: relative; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 20px;
+    display: flex; flex-direction: column; justify-content: flex-end; transition: transform .35s cubic-bezier(.2,.7,.2,1), border-color .25s, box-shadow .35s; }
+  .tile:hover { transform: translateY(-5px); border-color: var(--lime); box-shadow: 0 24px 50px rgba(0,0,0,.28); }
+  .tile b { font: 600 1.15rem/1.2 var(--serif); color: var(--ink); }
+  .tile span { color: var(--muted); font-size: .92rem; line-height: 1.4; margin-top: 4px; }
+  .tile.sm { justify-content: space-between; }
+  .tile.sm i { font-style: normal; font-size: 1.5rem; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: var(--wash); transition: transform .35s; }
+  .tile.sm:hover i { transform: scale(1.12) rotate(-6deg); }
+  .tile.sm.b i { background: rgba(242,169,59,.16); } .tile.sm.c i { background: rgba(120,170,230,.16); } .tile.sm.d i { background: rgba(240,138,99,.16); }
+  .tile.big { grid-column: span 2; grid-row: span 2; }
+  .tile.wide { grid-column: span 2; grid-row: span 2; }
+  .tile.tall { grid-row: span 2; }
+  .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; transition: transform .8s cubic-bezier(.2,.7,.2,1); }
+  .tile.big img, .tile.wide img { object-position: center top; }
+  .tile.tall img { object-position: center top; }
+  .tile:hover img { transform: scale(1.04); }
+  .tile .txt { position: relative; margin: -20px; padding: 60px 22px 20px; background: linear-gradient(to top, var(--card) 38%, transparent); display: flex; flex-direction: column; }
+  .tile.big .txt b, .tile.wide .txt b { font-size: 1.5rem; }
+  @media (max-width: 900px) { .bento { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .bento { grid-auto-rows: 150px; } .tile.big, .tile.wide { grid-row: span 2; } }
+  .card b { display: block; font: 600 1.08rem var(--serif); margin-bottom: 4px; }
+  .card b i { font-style: normal; color: var(--lime); margin-right: 8px; }
+  .card span { color: var(--muted); font-size: .92rem; line-height: 1.5; }
+  @media (max-width: 1000px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } }
+
+  /* the promise */
+  .promise { background: radial-gradient(800px 400px at 85% 0%, rgba(181,223,106,.12) 0%, transparent 60%), var(--bg-2); }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .three > div { background: rgba(238,243,230,.04); border: 1px solid var(--line); border-radius: 22px; padding: 30px 28px; transition: transform .25s, border-color .25s; }
+  .three > div:hover { transform: translateY(-4px); border-color: rgba(181,223,106,.35); }
+  .three .ico { font-size: 1.9rem; }
+  .three h3 { font-size: 1.4rem; margin: 12px 0 8px; }
+  .three p { margin: 0; color: var(--muted); font-size: .97rem; }
+  .phones { display: flex; gap: 22px; justify-content: center; margin-top: 64px; flex-wrap: wrap; }
+  .phones img { width: 210px; border-radius: 30px; box-shadow: 0 30px 60px rgba(0,0,0,.5), 0 0 0 1px var(--line); }
+  .phones .reveal:nth-child(2) img { transform: translateY(-26px); }
+  @media (max-width: 860px) { .three { grid-template-columns: 1fr; } .phones img { width: 150px; } }
+
+  /* downloads */
+  .dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .os { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 26px 22px; display: flex; flex-direction: column; gap: 6px; transition: box-shadow .25s, border-color .25s, transform .25s; }
+  .os:hover { transform: translateY(-4px); }
+  .os.mine { border-color: var(--lime); box-shadow: 0 0 0 3px rgba(181,223,106,.18), 0 24px 50px rgba(0,0,0,.35); }
+  .os .tag { align-self: flex-start; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--on-lime); background: var(--lime); padding: 2px 10px; border-radius: 999px; visibility: hidden; }
+  .os.mine .tag { visibility: visible; }
+  .os h3 { font-size: 1.45rem; margin-top: 6px; }
+  .os small { color: var(--muted); min-height: 2.8em; }
+  .os .btn { justify-content: center; margin-top: 10px; padding: 12px 18px; }
+  .os:not(.mine) .btn.main { background: rgba(238,243,230,.08); color: var(--ink); box-shadow: none; border: 1px solid var(--rule); }
+  .os .alt { font-size: .85rem; text-align: center; margin-top: 4px; }
+  .iphone { margin: 22px auto 0; max-width: 820px; text-align: center; color: var(--muted); font-size: .95rem; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 20px; }
+  .iphone.mine { border-color: var(--lime); color: var(--ink); }
+  @media (max-width: 960px) { .dl { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .dl { grid-template-columns: 1fr; } }
+
+  /* three steps */
+  .install { background: linear-gradient(180deg, var(--bg), var(--paper)); }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; counter-reset: s; }
+  .step { background: var(--card); border-radius: 22px; padding: 30px 26px; border: 1px solid var(--line); position: relative; }
+  .step::before { counter-increment: s; content: counter(s); font: 700 2.6rem var(--hand); color: var(--ochre); display: block; line-height: 1; }
+  .step h3 { font-size: 1.35rem; margin: 10px 0 10px; }
+  .step p { color: var(--muted); margin: 0 0 8px; font-size: .97rem; }
+  .step p b { color: var(--ink); font-weight: 600; }
+  .guides { text-align: center; margin-top: 30px; }
+  @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } }
+
+  footer { background: var(--bg-2); color: var(--faint); padding: 46px 0; font-size: .92rem; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  footer a { color: var(--muted); }
+  footer .links { display: flex; gap: 20px; flex-wrap: wrap; }
+  .beta { display: inline-block; font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; background: var(--ochre); color: #2a1d08; border-radius: 999px; padding: 2px 9px; vertical-align: middle; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="favicon.svg" alt="">Farm Stories</a>
+    <nav aria-label="On this page">
+      <a href="#video">Video</a><a href="#features">What it does</a><a href="#everything">Everything</a><a href="#connected">Connected</a><a href="#download">Download</a><a href="#install">Install</a>
+    </nav>
+    <a class="btn main" href="#download">Download free</a>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <div class="reveal from-left">
+        <span class="eyebrow">Free · open source · <span class="beta">beta</span></span>
+        <h1>Every plant on your farm has a story.<span class="hand">Farm Stories helps you hear it.</span></h1>
+        <p class="lead">A farm notebook for small, natural farms. Map every plant, write the day in your own words, and see
+          what the birds and insects do for you. It works without internet, and your farm stays on your own computer.</p>
+        <div class="ctas">
+          <a class="btn main" href="#download">Download free</a>
+          <a class="btn soft" href="#video"><span class="play">▶</span>Watch the video</a>
+        </div>
+        <p class="tiny">For Mac, Windows, Linux and Android. No account, no sign-up. <a href="#try">Try it with a demo farm</a>.</p>
+      </div>
+      <div class="panel reveal from-right" style="--d:.15s">
+        <div class="shot"><img src="images/home-dark.jpg" width="1400" height="875" alt="The Farm Stories home page: the farm's nature score, its biodiversity, the web of life and progress towards nature positive"></div>
+        <div class="float score"><b data-count="76">76</b><span>Nature score<br>good, and rising</span></div>
+        <div class="float quote"><q>Nature sent no bill: the insect-eaters kept the pests down, so 2 of 4 sprays could be skipped.</q>
+          <small>From the home page of Sunbird Hollow, the demo farm that comes with the app</small></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ticker" aria-hidden="true"><div class="track"><span>Every plant&rsquo;s story</span><span>The farm map in 3D</span><span>Watch it grow</span><span>The journal</span><span>Nature&rsquo;s invoice</span><span>Tree rings</span><span>The planner</span><span>Harvests</span><span>Work and wages</span><span>Weather from your station</span><span>Watering and pipes</span><span>Satellite pictures</span><span>Drone maps</span><span>Organic certification</span><span>Money and bills</span><span>Reports to print</span><span>Works offline</span><span>Your own file</span><span>Every plant&rsquo;s story</span><span>The farm map in 3D</span><span>Watch it grow</span><span>The journal</span><span>Nature&rsquo;s invoice</span><span>Tree rings</span><span>The planner</span><span>Harvests</span><span>Work and wages</span><span>Weather from your station</span><span>Watering and pipes</span><span>Satellite pictures</span><span>Drone maps</span><span>Organic certification</span><span>Money and bills</span><span>Reports to print</span><span>Works offline</span><span>Your own file</span></div></div>
+
+
+  <section class="demo" id="try">
+    <div class="wrap">
+      <div class="demo-box reveal">
+        <div><span class="eyebrow">Try it first</span>
+          <h2>See the farm in action</h2>
+          <p>Download the app and press <b>Try a demo farm</b>. Sunbird Hollow opens with 1,020 plants, years of records,
+            birds, harvests and a weather station, all made up. Nothing to set up, nothing to type in.</p>
+          <a class="btn main" href="#download">Download and try the demo</a></div>
+        <div class="demo-pic"><video src="media/desktop-tour.mp4" poster="images/desktop-tour-poster.jpg" muted loop playsinline preload="none" width="1440" height="900" aria-label="Farm Stories in use on the demo farm: the farm map, plant stories, the journal and more"></video><span class="pill">Demo farm</span></div>
+      </div>
+    </div>
+  </section>
+  <section id="video">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">See it at work</span>
+        <h2>Forty seconds on a farm</h2>
+        <p>The farm in 3D, growing from its first planting, and the stories it keeps. Every picture is from Sunbird Hollow, a made-up farm.</p>
+      </div>
+      <div class="videos">
+        <figure class="reveal"><video src="media/farm-stories.mp4" poster="images/video-poster.jpg" controls muted playsinline preload="none" width="1920" height="1200"></video>
+          <figcaption>On the computer</figcaption></figure>
+        <figure class="phone reveal" style="--d:.15s"><video src="media/phone-tour.mp4" poster="images/phone-today.jpg" controls muted playsinline preload="none" width="540" height="1174"></video>
+          <figcaption>On the phone: no signal needed</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="features">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">What it does</span>
+        <h2>The whole farm, kept like a story</h2>
+        <p>Not a spreadsheet. A place to remember, to plan, and to see the life on your land.</p>
+      </div>
+
+      <div class="feat">
+        <div class="pic reveal"><img src="images/tree-rings-dark.jpg" width="1400" height="678" loading="lazy" alt="The farm's tree rings: one ring for each year since the first planting"></div>
+        <div class="reveal" style="--d:.12s">
+          <span class="eyebrow">The farm's tree rings</span>
+          <h3>Every year leaves a ring</h3>
+          <p>One ring for each year since your first planting. The more you planted, the wider and richer the ring; the
+            bark thickens as the farm holds more living plants.</p>
+          <ul><li>Click a year to see what went in</li><li>How many plants and kinds are growing now</li></ul>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="pic reveal"><img src="images/journal-dark.jpg" width="1400" height="1058" loading="lazy" alt="The farm journal, with the day's entry and photos"></div>
+        <div class="reveal" style="--d:.12s">
+          <span class="eyebrow">The journal</span>
+          <h3>Write the day in your own words</h3>
+          <p>What you did, what you saw, what worried you. Farm Stories finds the plants and jobs you mention and files
+            them in the right places, so nothing gets lost.</p>
+          <ul><li>Photos and voice notes from the phone</li><li>A calendar of every day you wrote</li></ul>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="pic reveal"><img src="images/plant-story-dark.jpg" width="1400" height="1058" loading="lazy" alt="A mango tree's story beside the farm map: planted, pruned, flowered, harvested"></div>
+        <div class="reveal" style="--d:.12s">
+          <span class="eyebrow">Plant stories on the map</span>
+          <h3>Tap a tree, read its life</h3>
+          <p>Every plant, bed and path on your own map. Tap one to see when it was planted, where it came from, how it
+            has grown, what it gave, and every photo.</p>
+          <ul><li>Give your trees names</li><li>Works on the phone, out in the field</li></ul>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="pic reveal"><img src="images/natures-invoice-dark.jpg" width="1400" height="988" loading="lazy" alt="Nature's invoice: what the wild pest patrol, pollinators and other helpers did, priced, with nature charging nothing"></div>
+        <div class="reveal" style="--d:.12s">
+          <span class="eyebrow">Nature's invoice</span>
+          <h3>What nature did for you, priced</h3>
+          <p>Birds that eat pests, bees that pollinate, birds that plant trees. Farm Stories prices each job with your own
+            numbers, so you can see what is worth protecting. Nature charges nothing.</p>
+          <ul><li>From birds heard, insects seen, and your own records</li><li>Each job priced on its own, never added up twice</li></ul>
+        </div>
+      </div>
+
+      <div class="feat">
+        <div class="pic reveal"><img src="images/planner-dark.jpg" width="1400" height="1058" loading="lazy" alt="The season planner, with the week's jobs"></div>
+        <div class="reveal" style="--d:.12s">
+          <span class="eyebrow">The planner</span>
+          <h3>Know what to do this week</h3>
+          <p>The season's work in one place: sowing, pruning, compost, harvests. Tick jobs off on the phone, and see
+            the week at a glance on the computer.</p>
+          <ul><li>Harvests, work days and money, kept apart from nature's value</li><li>Weather from your own station or a free forecast</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="everything" class="all">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Everything it does</span>
+        <h2>A lot, for one free app</h2>
+        <p>Use what you need and leave the rest. Pick a card to see more. Every part works without internet.</p>
+      </div>
+      <div class="group">
+        <h3 class="reveal">On the farm</h3>
+        <div class="x reveal"><div class="xcards"><button class="xc on" data-k="map" type="button" aria-pressed="true"><i>🗺️</i><b>Farm map in 3D</b><span>Every plant on its spot.</span></button><button class="xc" data-k="grow" type="button" aria-pressed="false"><i>🌱</i><b>Watch it grow</b><span>Play the years back.</span></button><button class="xc" data-k="land" type="button" aria-pressed="false"><i>🛰️</i><b>Land over time</b><span>Ten years from space.</span></button><button class="xc" data-k="plant" type="button" aria-pressed="false"><i>🌳</i><b>Plant stories</b><span>Every tree keeps its story.</span></button><button class="xc" data-k="journal" type="button" aria-pressed="false"><i>📓</i><b>The journal</b><span>Write it as you’d say it.</span></button><button class="xc" data-k="home" type="button" aria-pressed="false"><i>🏡</i><b>Home</b><span>The farm at a glance.</span></button></div><div class="xpanel" aria-live="polite"><div class="xp on" data-k="map"><div class="xpic"><img src="images/f/map-dark.jpg" loading="lazy" alt="Your whole farm, in 3D"></div><h4>Your whole farm, in 3D</h4><ul><li>Draw areas, lines and points, and put every plant where it grows.</li><li>Tilt the map and the trees and buildings stand up.</li><li>Sizes in acres and cents, hectares or guntas.</li><li>Free satellite pictures year by year, or your own drone map with 1 m contours.</li></ul></div><div class="xp" data-k="grow" hidden><div class="xpic"><video src="media/grow.mp4" poster="images/f/grow-dark.jpg" muted loop playsinline preload="none" width="1920" height="1200" aria-label="The demo farm filling with plants, from the first planting to today"></video></div><h4>From the first planting to today</h4><ul><li>Press play and the farm fills in, plant by plant, on the day each went in.</li><li>See what came up, what was lost and how the layers filled.</li></ul></div><div class="xp" data-k="land" hidden><div class="xpic"><video src="media/land.mp4" poster="images/f/land-dark.jpg" muted loop playsinline preload="none" width="1920" height="1200" aria-label="Satellite pictures of the demo farm and the land around it, one each dry season from 2017 to 2026"></video></div><h4>See how the land has changed since 2016</h4><ul><li>Free Copernicus Sentinel-2 pictures of your farm and its neighbours, the clearest one each season, kept on your computer.</li><li>How green the farm is next to the land around it, year by year.</li></ul><p class="credit">Contains modified Copernicus Sentinel data 2017–2026.</p></div><div class="xp" data-k="plant" hidden><div class="xpic"><img src="images/f/plant-dark.jpg" loading="lazy" alt="Every plant has a story"></div><h4>Every plant has a story</h4><ul><li>Planting, care, flowering, harvests, photos and heights over the years.</li><li>Give a tree a name. Replant in the same spot and the history stays.</li><li>Where it came from, its layer, what it does for the farm.</li></ul></div><div class="xp" data-k="journal" hidden><div class="xpic"><img src="images/f/journal-dark.jpg" loading="lazy" alt="The farm’s diary"></div><h4>The farm’s diary</h4><ul><li>Write in plain words; the day also gathers the weather, birds heard and work done.</li><li>A calendar, tags, and “on this day” in years past.</li><li>Optional AI turns a note into records: a harvest, a planting, a day’s work.</li></ul></div><div class="xp" data-k="home" hidden><div class="xpic"><img src="images/f/home-dark.jpg" loading="lazy" alt="How alive is your farm?"></div><h4>How alive is your farm?</h4><ul><li>A nature score from the farm’s own records: biodiversity, the web of life, and progress towards nature positive.</li><li>The week’s work, and tree rings: one ring for every year of planting.</li></ul></div></div></div>
+      </div>
+      <div class="group">
+        <h3 class="reveal">Water</h3>
+        <div class="x flip reveal"><div class="xcards"><button class="xc on" data-k="water" type="button" aria-pressed="true"><i>💧</i><b>Water works</b><span>Ponds, tanks, swales, wells.</span></button><button class="xc" data-k="rain" type="button" aria-pressed="false"><i>🌧️</i><b>Rain the land keeps</b><span>Run-off and rooftop harvest.</span></button><button class="xc" data-k="irrigation" type="button" aria-pressed="false"><i>🚿</i><b>Watering and pipes</b><span>Zones, drip lines, pumps.</span></button><button class="xc" data-k="balance" type="button" aria-pressed="false"><i>🌡️</i><b>Water balance</b><span>Is the soil drying out?</span></button></div><div class="xpanel" aria-live="polite"><div class="xp on" data-k="water"><div class="xpic"><img src="images/f/water-dark.jpg" loading="lazy" alt="Every drop on the map"></div><h4>Every drop on the map</h4><ul><li>Ponds, wells, tanks, borewells, swales, trenches and check dams, each on the map.</li><li>Storage worked out from the size and shape, and each step shows its sum.</li><li>Mark each one as an idea, planned, being dug or built.</li></ul></div><div class="xp" data-k="rain" hidden><div class="xpic"><img src="images/f/water2-dark.jpg" loading="lazy" alt="How much rain your land keeps"></div><h4>How much rain your land keeps</h4><ul><li>What the land keeps of each day’s rain, by the USDA curve-number method.</li><li>What your roofs can catch: roof area × rain × 0.8.</li><li>How long the dry season’s watering will last on what you store.</li></ul></div><div class="xp" data-k="irrigation" hidden><div class="xpic"><img src="images/f/irrigation-dark.jpg" loading="lazy" alt="When each zone was watered, and how much"></div><h4>When each zone was watered, and how much</h4><ul><li>Drip lines, pipes, valves and taps drawn on the map.</li><li>Water given worked out from drippers × litres an hour, or the pump’s flow.</li><li>The pump’s energy for every hour it ran.</li></ul></div><div class="xp" data-k="balance" hidden><div class="xpic"><img src="images/f/balance-dark.jpg" loading="lazy" alt="Know when the soil is drying out"></div><h4>Know when the soil is drying out</h4><ul><li>Water lost to the sun and wind each day (FAO-56), against the rain.</li><li>Spraying right now: wait or go, by wind and rain.</li><li>Warnings for wet spells that bring disease, and warmth that hatches pests.</li></ul></div></div></div>
+      </div>
+      <div class="group">
+        <h3 class="reveal">Planning and advice</h3>
+        <div class="x reveal"><div class="xcards"><button class="xc on" data-k="planner" type="button" aria-pressed="true"><i>✅</i><b>Planner</b><span>What to do this week.</span></button><button class="xc" data-k="plan" type="button" aria-pressed="false"><i>🧭</i><b>Plan my farm</b><span>A planting plan for your land.</span></button><button class="xc" data-k="soil" type="button" aria-pressed="false"><i>🧪</i><b>Soil and climate</b><span>Advice from what your land is.</span></button><button class="xc" data-k="harvestwhy" type="button" aria-pressed="false"><i>📈</i><b>Why the harvest was what it was</b><span>Rain, heat, bees, care.</span></button><button class="xc" data-k="certs" type="button" aria-pressed="false"><i>🏅</i><b>Certifications</b><span>Organic and Bird Friendly.</span></button></div><div class="xpanel" aria-live="polite"><div class="xp on" data-k="planner"><div class="xpic"><img src="images/f/planner-dark.jpg" loading="lazy" alt="Know what to do this week"></div><h4>Know what to do this week</h4><ul><li>Jobs by week and season, with ideas from the farm’s own records.</li><li>Type “plant pepper 20 May #Planting” and it becomes a task.</li></ul></div><div class="xp" data-k="plan" hidden><div class="xpic"><img src="images/f/plan-dark.jpg" loading="lazy" alt="A planting plan drawn for your farm"></div><h4>A planting plan drawn for your farm</h4><ul><li>Drafted for your layout, your rain and warmth, and your goals.</li><li>Accept it line by line; new plants show dashed on the map.</li><li>Speaks permaculture if you hold a PDC: zones, sectors, guilds.</li></ul></div><div class="xp" data-k="soil" hidden><div class="xpic"><img src="images/f/soil-dark.jpg" loading="lazy" alt="What the soil has, and what it lacks"></div><h4>What the soil has, and what it lacks</h4><ul><li>Each lab report kept: low, in range or high, and the change since the last test.</li><li>What a low value usually means, and what to add.</li><li>Crop advice from your soil, water, climate and place, saying where each number came from. With no soil test, an estimate from open soil maps, clearly marked as one.</li></ul></div><div class="xp" data-k="harvestwhy" hidden><div class="xpic"><img src="images/f/harvests-dark.jpg" loading="lazy" alt="Learn from every season"></div><h4>Learn from every season</h4><ul><li>Each season’s harvest beside the rain, dry spells and heat at flowering.</li><li>The pollinators and insect-eaters recorded then, the plants’ age and care.</li><li>When the rains really start on your farm, year by year.</li></ul></div><div class="xp" data-k="certs" hidden><div class="xpic"><img src="images/f/certs-dark.jpg" loading="lazy" alt="Certification, checked against your records"></div><h4>Certification, checked against your records</h4><ul><li>PGS-India organic and Bird Friendly: each rule, what your records show, and the gaps.</li><li>A plan to fix each gap that turns into tasks, and the yearly inspection sheet.</li></ul></div></div></div>
+      </div>
+      <div class="group">
+        <h3 class="reveal">Nature</h3>
+        <div class="x flip reveal"><div class="xcards"><button class="xc on" data-k="invoice" type="button" aria-pressed="true"><i>🧾</i><b>Nature’s invoice</b><span>The work nature does, priced.</span></button><button class="xc" data-k="nature" type="button" aria-pressed="false"><i>🐝</i><b>Who does what</b><span>Hunters, pollinators, clean-up crew.</span></button><button class="xc" data-k="inat" type="button" aria-pressed="false"><i>🔎</i><b>iNaturalist</b><span>Your sightings, with their photos.</span></button><button class="xc" data-k="birds" type="button" aria-pressed="false"><i>🐦</i><b>Birds heard</b><span>BirdNET-Go, BirdNET-Pi, Hear The Wild.</span></button><button class="xc" data-k="weather" type="button" aria-pressed="false"><i>⛅</i><b>Weather</b><span>Your own station.</span></button></div><div class="xpanel" aria-live="polite"><div class="xp on" data-k="invoice"><div class="xpic"><img src="images/f/invoice-dark.jpg" loading="lazy" alt="Nature charges nothing"></div><h4>Nature charges nothing</h4><ul><li>What the pest patrol, pollinators and other helpers did this season, priced with your own numbers.</li><li>Kept apart from the money you spent and earned.</li></ul></div><div class="xp" data-k="nature" hidden><div class="xpic"><img src="images/f/nature-dark.jpg" loading="lazy" alt="Every helper on your farm, counted"></div><h4>Every helper on your farm, counted</h4><ul><li>Insect hunters, pollinators, seed eaters and the clean-up crew, from what was seen and heard.</li><li>The web of life: which links are strong and which are thin.</li></ul></div><div class="xp" data-k="inat" hidden><div class="xpic"><img src="images/f/inat-dark.jpg" loading="lazy" alt="Birds seen on iNaturalist, with their photos, on the Nature page"></div><h4>Integrated with iNaturalist</h4><ul><li>Your own iNaturalist sightings on and around the farm, with their photos.</li><li>Sightings with a hidden place are left out.</li></ul><p class="credit">Bird photos from iNaturalist, CC BY: Sunny Joseph, Shantanu Kuveskar, carbenoid, Parth Kansara, Sandeep, Vijay Vanaparthy, Sarah Stierch.</p></div><div class="xp" data-k="birds" hidden><div class="xpic"><img src="images/f/birds-dark.jpg" loading="lazy" alt="The birds on the farm, with the connections to Hear The Wild, BirdNET-Go, BirdNET-Pi and iNaturalist"></div><h4>Integrated with the bird microphones</h4><ul><li>Works with BirdNET-Go, BirdNET-Pi and Hear The Wild: the birds heard on the farm, hour by hour.</li><li>Each bird’s role on the farm, from pollinators to insect hunters.</li></ul><p class="credit">Bird photos from iNaturalist, CC BY: Sunny Joseph, Shantanu Kuveskar, carbenoid, Parth Kansara, Sandeep, Vijay Vanaparthy, Sarah Stierch.</p></div><div class="xp" data-k="weather" hidden><div class="xpic"><img src="images/f/weather-dark.jpg" loading="lazy" alt="Weather from your own station"></div><h4>Weather from your own station</h4><ul><li>Your WeeWX station’s readings, free forecasts, and rain back to 1981.</li><li>What the week ahead means for the farm’s work.</li></ul></div></div></div>
+      </div>
+      <div class="group">
+        <h3 class="reveal">Work and money</h3>
+        <div class="x reveal"><div class="xcards"><button class="xc on" data-k="harvests" type="button" aria-pressed="true"><i>🧺</i><b>Harvests</b><span>Every picking, counted.</span></button><button class="xc" data-k="labour" type="button" aria-pressed="false"><i>👷</i><b>Work and wages</b><span>Who worked, where.</span></button><button class="xc" data-k="nursery" type="button" aria-pressed="false"><i>🌿</i><b>Stock and nursery</b><span>Seeds, saplings, supplies.</span></button><button class="xc" data-k="money" type="button" aria-pressed="false"><i>💰</i><b>Money and bills</b><span>Every input and sale.</span></button><button class="xc" data-k="budget" type="button" aria-pressed="false"><i>📊</i><b>Budget and profit</b><span>Plan, cost, earn.</span></button><button class="xc" data-k="reports" type="button" aria-pressed="false"><i>🖨️</i><b>Reports</b><span>Print, keep, pass on.</span></button></div><div class="xpanel" aria-live="polite"><div class="xp on" data-k="harvests"><div class="xpic"><img src="images/f/harvests-dark.jpg" loading="lazy" alt="Every picking as a lot"></div><h4>Every picking as a lot</h4><ul><li>What, from which plants, how much, and where it went.</li><li>Drying, the biggest pickings, and what each crop gave.</li></ul></div><div class="xp" data-k="labour" hidden><div class="xpic"><img src="images/f/labour-dark.jpg" loading="lazy" alt="Who worked, on what, and what it cost"></div><h4>Who worked, on what, and what it cost</h4><ul><li>Days and hours by person, task and block.</li><li>Wages kept fairly as rates change over time.</li></ul></div><div class="xp" data-k="nursery" hidden><div class="xpic"><img src="images/f/nursery-dark.jpg" loading="lazy" alt="From the nursery to the field"></div><h4>From the nursery to the field</h4><ul><li>Seedlings, cuttings and grafts until they go out to the field.</li><li>Feed, sprays and manure: what is bought, made and used.</li></ul></div><div class="xp" data-k="money" hidden><div class="xpic"><img src="images/f/money-dark.jpg" loading="lazy" alt="The farm’s money, with proof"></div><h4>The farm’s money, with proof</h4><ul><li>Every bill kept with its photo, the way certifiers ask for it.</li><li>Month by month, and where the money went.</li></ul></div><div class="xp" data-k="budget" hidden><div class="xpic"><img src="images/f/budget-dark.jpg" loading="lazy" alt="What each block earns"></div><h4>What each block earns</h4><ul><li>The season’s plan against what it cost and what it earned.</li><li>Cost and profit per block and crop.</li></ul></div><div class="xp" data-k="reports" hidden><div class="xpic"><img src="images/f/reports-dark.jpg" loading="lazy" alt="Pages to print, keep and pass on"></div><h4>Pages to print, keep and pass on</h4><ul><li>Survival, nature’s invoice, wages, sustainability and more.</li><li>The farm’s years told as a story, and a yearly diary for the inspector.</li></ul></div></div></div>
+      </div>
+      <div class="group">
+        <h3 class="reveal">In the field, on your phone</h3>
+        <div class="x flip xphones reveal"><div class="xcards"><button class="xc on" data-k="today" type="button" aria-pressed="true"><i>☀️</i><b>Today</b><span>What’s due, the weather, what’s waiting.</span></button><button class="xc" data-k="map" type="button" aria-pressed="false"><i>📍</i><b>The map, with you on it</b><span>Plant where you stand.</span></button><button class="xc" data-k="plant" type="button" aria-pressed="false"><i>🌳</i><b>Any plant’s story</b><span>Out in the field.</span></button><button class="xc" data-k="log" type="button" aria-pressed="false"><i>📷</i><b>Log a moment</b><span>Photos placed by GPS.</span></button><button class="xc" data-k="journal" type="button" aria-pressed="false"><i>📓</i><b>The journal</b><span>Write the day in the field.</span></button><button class="xc" data-k="farm" type="button" aria-pressed="false"><i>🌿</i><b>The farm</b><span>The whole farm, offline.</span></button></div><div class="xpanel" aria-live="polite"><div class="xp on" data-k="today"><div class="xphone"><img src="images/phone-today.jpg" loading="lazy" width="414" height="900" alt="The day, at a glance on the phone app"></div><div class="xtext"><h4>The day, at a glance</h4><ul><li>Today’s jobs, the weather and anything waiting to sync.</li></ul></div></div><div class="xp" data-k="map" hidden><div class="xphone"><img src="images/phone-map.jpg" loading="lazy" width="414" height="900" alt="Find your way round the farm on the phone app"></div><div class="xtext"><h4>Find your way round the farm</h4><ul><li>Your blue dot on the farm map, even with no signal.</li><li>Add a tree where you stand, or walk a boundary to draw it.</li></ul></div></div><div class="xp" data-k="plant" hidden><div class="xphone"><img src="images/phone-plant.jpg" loading="lazy" width="414" height="900" alt="Every plant’s story, in your pocket on the phone app"></div><div class="xtext"><h4>Every plant’s story, in your pocket</h4><ul><li>Tap a tree to read its whole story: planted, cared for, harvested.</li></ul></div></div><div class="xp" data-k="log" hidden><div class="xphone"><img src="images/phone-log.jpg" loading="lazy" width="414" height="900" alt="Log it where it happens on the phone app"></div><div class="xtext"><h4>Log it where it happens</h4><ul><li>Photos and videos, placed on the map by GPS.</li><li>Harvests, work and notes, kept on the phone until you are back on Wi-Fi.</li></ul></div></div><div class="xp" data-k="journal" hidden><div class="xphone"><img src="images/phone-journal.jpg" loading="lazy" width="414" height="900" alt="Write the day as it happens on the phone app"></div><div class="xtext"><h4>Write the day as it happens</h4><ul><li>The same journal as the computer, ready when you sit down.</li></ul></div></div><div class="xp" data-k="farm" hidden><div class="xphone"><img src="images/phone-farm.jpg" loading="lazy" width="414" height="900" alt="The whole farm, offline on the phone app"></div><div class="xtext"><h4>The whole farm, offline</h4><ul><li>Areas, plants and their numbers, from the last sync.</li><li>Syncs with your computer or your own server when you are home.</li></ul></div></div></div></div>
+      </div>
+      <div class="group">
+        <h3 class="reveal">Your farm, your way</h3>
+        <div class="bento">
+          <div class="tile sm a reveal" style="--d:0.00s"><i>📁</i><b>One file, yours</b><span>Opens in QGIS and QField too.</span></div>
+          <div class="tile sm b reveal" style="--d:0.07s"><i>🖥️</i><b>Your own server</b><span>Every phone and computer can reach it.</span></div>
+          <div class="tile sm c reveal" style="--d:0.14s"><i>✨</i><b>Optional AI</b><span>Turn plain notes into records.</span></div>
+          <div class="tile sm d reveal" style="--d:0.21s"><i>💚</i><b>Free and open</b><span>No account. No ads. No tracking.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="conn" id="connected">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Connected</span>
+        <h2>Your farm, joined to the open world</h2>
+        <p>Farm Stories reads free, open data about your place and works with the tools farmers already use. These services are told where the farm is, nothing more: your records stay on your computer.</p>
+      </div>
+      <div class="stats">
+        <a class="stat reveal" href="https://power.larc.nasa.gov/" target="_blank" rel="noopener" style="--d:0.00s"><b><span class="n" data-to="45">45</span><small>years</small></b><span>of rain</span><em>NASA POWER, every day since 1981</em></a>
+        <a class="stat reveal" href="https://www.copernicus.eu/" target="_blank" rel="noopener" style="--d:0.08s"><b><span class="n" data-to="10">10</span><small>years</small></b><span>of satellite pictures</span><em>Copernicus Sentinel-2, since 2016</em></a>
+        <a class="stat reveal" href="https://www.met.no/en" target="_blank" rel="noopener" style="--d:0.16s"><b><span class="n" data-to="9">9</span><small>days</small></b><span>of forecast</span><em>MET Norway or Open-Meteo</em></a>
+        <a class="stat reveal" href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener" style="--d:0.24s"><b><span class="n" data-to="30">30</span><small>m</small></b><span>elevation grid</span><em>SRTM, for contours and where water runs</em></a>
+      </div>
+      <div class="partners">
+        <a class="partner reveal" style="--d:0.00s" href="https://github.com/tphakala/birdnet-go" target="_blank" rel="noopener"><i>🐦</i><span><b>BirdNET-Go</b><small>birds heard, hour by hour</small></span></a>
+        <a class="partner reveal" style="--d:0.06s" href="https://github.com/Nachtzuster/BirdNET-Pi" target="_blank" rel="noopener"><i>🎙️</i><span><b>BirdNET-Pi</b><small>from your own recorder</small></span></a>
+        <a class="partner reveal" style="--d:0.12s" href="https://hearthewild.org/" target="_blank" rel="noopener"><i>🌍</i><span><b>Hear The Wild</b><small>farms already sending birds there</small></span></a>
+        <a class="partner reveal" style="--d:0.18s" href="https://www.inaturalist.org/" target="_blank" rel="noopener"><i>🔎</i><span><b>iNaturalist</b><small>your own sightings</small></span></a>
+        <a class="partner reveal" style="--d:0.24s" href="https://solar-assistant.io/" target="_blank" rel="noopener"><i>☀️</i><span><b>Solar Assistant</b><small>years of inverter readings</small></span></a>
+        <a class="partner reveal" style="--d:0.00s" href="https://weewx.com/" target="_blank" rel="noopener"><i>🌦️</i><span><b>WeeWX</b><small>your own weather station</small></span></a>
+        <a class="partner reveal" style="--d:0.06s" href="https://qgis.org/" target="_blank" rel="noopener"><i>🗺️</i><span><b>QGIS and QField</b><small>open the same farm file</small></span></a>
+        <a class="partner reveal" style="--d:0.12s" href="https://farmos.org/" target="_blank" rel="noopener"><i>🚜</i><span><b>farmOS</b><small>bring your history across</small></span></a>
+        <a class="partner reveal" style="--d:0.18s" href="https://www.openstreetmap.org/" target="_blank" rel="noopener"><i>🧭</i><span><b>OpenStreetMap</b><small>the map underneath</small></span></a>
+        <a class="partner reveal" style="--d:0.24s" href="https://soilgrids.org/" target="_blank" rel="noopener"><i>🧪</i><span><b>ISRIC SoilGrids</b><small>soil estimates where there is no test</small></span></a>
+      </div>
+      <p class="note">Each opens its own site. Names belong to their owners; Farm Stories is not made by them.</p>
+    </div>
+  </section>
+  <section class="promise">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Made for farmers</span>
+        <h2>Your farm. Your file. Your rules.</h2>
+        <p>Farm Stories is made by a farmer and volunteers, and it will always be free.</p>
+      </div>
+      <div class="three">
+        <div class="reveal"><span class="ico">📶</span><h3>Works offline</h3><p>No internet in the field? It doesn't need it. The phone keeps everything until you are home, then syncs with your computer over Wi-Fi.</p></div>
+        <div class="reveal" style="--d:.1s"><span class="ico">🔒</span><h3>Your data stays yours</h3><p>One file, kept on your own computer, or on your own small server as a private cloud that every phone can reach. No account, no company cloud, no tracking. Back it up, copy it, take it anywhere.</p></div>
+        <div class="reveal" style="--d:.2s"><span class="ico">🌱</span><h3>Free and open source</h3><p>Under the AGPL licence: free to use, to change and to share, for ever. Anyone can read the code.</p></div>
+      </div>
+      <div class="phones" aria-label="The phone app">
+        <span class="reveal" style="--d:0.00s"><img src="images/phone-today.jpg" width="414" height="900" loading="lazy" alt="The phone app's Today page"></span>
+        <span class="reveal" style="--d:0.12s"><img src="images/phone-plant.jpg" width="414" height="900" loading="lazy" alt="A plant's story on the phone"></span>
+        <span class="reveal" style="--d:0.24s"><img src="images/phone-log.jpg" width="414" height="900" loading="lazy" alt="Logging something in the field on the phone"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Download</span>
+        <h2>Free for every farm</h2>
+        <p>Pick your computer or phone. Farm Stories is in beta: back up your farm file and tell us what you find.</p>
+        <p class="try-line">New to it? Open the app and press <b>Try a demo farm</b> to look around first.</p>
+      </div>
+      <div class="dl">
+        <div class="os reveal" data-os="mac" style="--d:0.00s"><span class="tag">For this computer</span><h3>Mac</h3><small>macOS 15 or newer. Apple silicon (M1 and newer)</small>
+          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-mac.dmg">Download for Mac</a>
+          <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-mac-intel.dmg">or for an Intel Mac</a></div>
+        <div class="os reveal" data-os="windows" style="--d:0.08s"><span class="tag">For this computer</span><h3>Windows</h3><small>Windows 10 or 11</small>
+          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows-setup.exe">Download for Windows</a>
+          <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows.msi">or the .msi installer</a></div>
+        <div class="os reveal" data-os="linux" style="--d:0.16s"><span class="tag">For this computer</span><h3>Linux</h3><small>Ubuntu 22.04, Debian 12, Fedora 36 or newer</small>
+          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-linux.AppImage">Download AppImage</a>
+          <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-linux.deb">or the .deb for Debian and Ubuntu</a></div>
+        <div class="os reveal" data-os="android" style="--d:0.24s"><span class="tag">For this phone</span><h3>Android</h3><small>The phone app, for the field. Pairs with your computer.</small>
+          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-android.apk">Download for Android</a></div>
+      </div>
+      <p class="iphone" data-os="ios"><b>On an iPhone or iPad?</b> There is no iPhone app to download: Apple only allows apps from its App Store, and Farm Stories is free with no App Store account. Two free ways instead: open your farm in Safari from your own small server and add it to the Home Screen (it needs a connection to the server, so it does not work in the field without signal), or build the app yourself on a Mac with Xcode and a free Apple ID (it has to be renewed every 7 days). <a href="https://github.com/hearthewild/farm-stories/blob/main/docs/INSTALL.md#iphone">Step by step</a></p>
+    </div>
+  </section>
+
+  <section id="install" class="install">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Install</span>
+        <h2>Three steps</h2>
+        <p>Farm Stories isn't sold through an app store, so your computer asks once whether you trust it. That's normal.</p>
+      </div>
+      <div class="steps">
+        <div class="step reveal"><h3>Download</h3><p>Press the button for your computer or phone above. The file is 15 to 80 MB.</p></div>
+        <div class="step reveal" style="--d:.1s"><h3>Open it</h3>
+          <p><b>Mac:</b> drag Farm Stories to Applications and open it. If the Mac says it can't check it, open
+            <b>System Settings › Privacy &amp; Security</b> and press <b>Open Anyway</b>.</p>
+          <p><b>Windows:</b> run the installer. If a blue box says "Windows protected your PC", press <b>More info</b>, then <b>Run anyway</b>.</p>
+          <p><b>Android:</b> open the file and allow your browser to install apps when asked.</p></div>
+        <div class="step reveal" style="--d:.2s"><h3>Start your farm</h3><p>Open the demo farm to look around, or press <b>Start a new farm</b> and give it a
+          name. Then draw your land on the map, or bring in a QGIS project.</p></div>
+      </div>
+      <p class="guides"><a class="btn soft" href="https://github.com/hearthewild/farm-stories/blob/main/docs/INSTALL.md">The full install guide</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Farm Stories <span class="beta">beta</span> · free software under the GNU AGPL-3.0 · This site sets no cookies and counts no one.</span>
+    <span class="links">
+      <a href="https://github.com/hearthewild/farm-stories">Source code</a>
+      <a href="https://github.com/hearthewild/farm-stories/blob/main/docs/PRINCIPLES.md">What guides it</a>
+      <a href="https://github.com/hearthewild/farm-stories/issues/new/choose">Report a problem</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+  // Cards and pictures slide in as they come into view; the nature score counts up. Nothing is stored or sent.
+  (function () {
+    document.documentElement.classList.remove('no-js')
+    var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    var els = document.querySelectorAll('.reveal')
+    if (calm || !('IntersectionObserver' in window)) { els.forEach(function (e) { e.classList.add('in') }); return }
+    var io = new IntersectionObserver(function (seen) {
+      seen.forEach(function (x) { if (x.isIntersecting) { x.target.classList.add('in'); io.unobserve(x.target) } })
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 })
+    els.forEach(function (e) { io.observe(e) })
+    var n = document.querySelector('[data-count]')
+    if (n) { var to = +n.dataset.count, t0 = null; n.textContent = '0'
+      setTimeout(function () { requestAnimationFrame(function step(t) { t0 = t0 || t; var k = Math.min(1, (t - t0) / 1400)
+        n.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step) }) }, 500) }
+  })();
+  // Highlight the download for the visitor's own computer or phone. Nothing is stored or sent.
+  (function () {
+    var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    var os = /iPhone|iPad|iPod/.test(ua) || (p === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ios'
+      : /Android/i.test(ua) ? 'android' : /Win/i.test(p) ? 'windows' : /Mac/i.test(p) ? 'mac' : /Linux|X11|CrOS/i.test(p + ua) ? 'linux' : '';
+    var el = os && document.querySelector('[data-os="' + os + '"]');
+    if (!el) return;
+    el.classList.add('mine');
+    var top = el.querySelector('.btn.main'), hero = document.querySelector('.hero .btn.main');
+    if (top && hero) { hero.href = top.href; hero.textContent = top.textContent.replace('Download', 'Download free'); }
+  })();
+
+  // the demo video plays only while it is on screen
+  const demo = document.querySelector('.demo-pic video')
+  if (demo && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { demo.preload = 'auto'; demo.play().catch(() => {}) } else demo.pause() }), { threshold: 0.35 }).observe(demo)
+  } else if (demo) demo.controls = true
+
+  // feature explorers: a card shows its details on the right; while on screen and untouched they move on by themselves
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  document.querySelectorAll('.x').forEach((x) => {
+    const cards = [...x.querySelectorAll('.xc')], panels = [...x.querySelectorAll('.xp')]
+    let i = 0, timer = 0, seen = false
+    const show = (n) => {
+      i = (n + cards.length) % cards.length
+      cards.forEach((c, j) => { c.classList.toggle('on', j === i); c.setAttribute('aria-pressed', j === i) })
+      panels.forEach((p, j) => { p.hidden = j !== i; p.classList.toggle('on', j === i) })
+      panels.forEach((p, j) => { const v = p.querySelector('video'); if (!v) return
+        if (j === i && !calm) { v.preload = 'auto'; v.currentTime = 0; v.play().catch(() => {}) } else { v.pause(); if (calm) v.controls = true } })
+    }
+    const tick = () => { clearTimeout(timer); if (seen && !calm && !x.classList.contains('held')) timer = setTimeout(() => { show(i + 1); tick() }, 7000) }
+    cards.forEach((c, j) => c.addEventListener('click', () => { x.classList.add('held'); clearTimeout(timer); show(j) }))
+    x.addEventListener('mouseenter', () => { x.classList.add('held'); clearTimeout(timer) })
+    if ('IntersectionObserver' in window) new IntersectionObserver((es) => es.forEach((e) => { seen = e.isIntersecting; if (seen) { show(i); tick() } else clearTimeout(timer) }), { threshold: 0.4 }).observe(x)
+  })
+
+  // count the numbers up when they come into view
+  if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const nio = new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting) return; nio.unobserve(e.target)
+      const el = e.target, to = +el.dataset.to, t0 = performance.now()
+      const step = (t) => { const k = Math.min(1, (t - t0) / 1400); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step) }
+      requestAnimationFrame(step) }), { threshold: 0.6 })
+    document.querySelectorAll('.stat .n').forEach((n) => { n.textContent = '0'; nio.observe(n) })
+  }
+</script>
+</body>
+</html>

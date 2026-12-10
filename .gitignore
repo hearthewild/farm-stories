@@ -1,0 +1,39 @@
+# Real farm data never goes in the repo
+*.gpkg
+*.gpkg-wal
+*.gpkg-shm
+*.media/
+*.vault/
+*.gpkg.on-server
+*.gpkg.previous
+*.gpkg.incoming
+*.gpkg.before-v*
+*.fsb
+*.fsv
+# Keys and settings with secrets
+*.key
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+server.env
+!engine/tests/fixtures/*.gpkg
+/data/
+/out/
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Node / app
+node_modules/
+app/dist/
+app/public/farm/
+# The engine the Windows installer carries, made by scripts/build_windows_engine.py
+app/src-tauri/engine-windows/
+# OS
+.DS_Store
+# The engine the Linux AppImage and .deb carry, made by scripts/build_linux_engine.py
+app/src-tauri/engine-linux/
+# The engine the Mac app carries, made by scripts/build_mac_engine.py
+app/src-tauri/engine-mac/

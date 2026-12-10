@@ -1,0 +1,196 @@
+// The farm on your server (docs/SELF-HOSTING.md): connecting to it, the band that says whether this computer is
+// online or working on its own copy, what waits to be sent, and the two moves of the farm's home: "Make this computer
+// the farm's home" (the server lets go, or this copy takes over when the server is gone) and "Send this farm to my
+// server". The app always talks to the engine on this computer; in server mode that engine passes everything to the
+// server and keeps the copy (engine/farmstories/homecopy.py).
+import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { copyRefresh, copyState, farmStatus, homeSend, homeTake, outboxDrop, type CopyState, type FarmDevice, type Settings } from './farm'
+import { hostSent, hostServerUse, pickFolder, type FarmHost } from './lib/farmhost'
+
+const DAY = 864e5
+function ago(at: string | null | undefined): string {
+  if (!at) return 'never'
+  const ms = Date.now() - new Date(at).getTime()
+  if (ms < 90e3) return 'just now'
+  if (ms < 36e5) return `${Math.round(ms / 6e4)} min ago`
+  if (ms < DAY) return `${Math.round(ms / 36e5)} h ago`
+  return `${Math.round(ms / DAY)} days ago`
+}
+const when = (at: string | null | undefined) => (at ? new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
+const mb = (n?: number) => `${Math.round((n ?? 0) / 1048576)} MB`
+
+/** "Use the farm on my server": the address and the farm's computer code, typed here once. */
+export function ServerConnect({ host, onDone, onClose }: { host: FarmHost | null; onDone: (h: FarmHost) => void; onClose: () => void }) {
+  const [url, setUrl] = useState(host?.server ?? '')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const go = async () => {
+    setBusy(true); setErr('')
+    try {
+      const h = await hostServerUse(url, code)
+      if (h.error) setErr(h.error); else onDone(h)
+    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="scrim" onClick={onClose}>
+      <article className="sheet" onClick={(e) => e.stopPropagation()} aria-label="Use the farm on my server">
+        <button className="kind-x" aria-label="Close" onClick={onClose}>×</button>
+        <h2>Use the farm on my server</h2>
+        <p className="hint">This computer works on the farm on your server, and keeps a full copy of it here (photos, papers and the locked vault too), so it can be read, and field notes written, when the server can't be reached.</p>
+        <label>Server address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://farm-server.your-tailnet.ts.net:8787" autoFocus /></label>
+        <label>The farm's computer code<input value={code} onChange={(e) => setCode(e.target.value)} placeholder="0000-0000-0000" autoComplete="off" /></label>
+        <p className="hint">Not the phones' pairing code: the computer code lets this computer copy the whole farm, so phones never get it. Find it in <b>Settings › Your farm</b> on the computer that sent the farm to the server, or on the server with <code>farmstories computer-code FARM</code>. A computer that sent the farm there finds it on its own. The code is kept only on this computer. The first copy is big (the whole farm); it is made in the background while you work.</p>
+        {err && <p className="err">{err}</p>}
+        <div className="set-actions">
+          <button className="solid" disabled={busy || !url.trim() || !code.trim()} onClick={go}>{busy ? 'Connecting…' : 'Use it'}</button>
+          <button className="ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </article>
+    </div>
+  )
+}
+
+/** The band at the top while the farm is on the server: offline, copying, or changes waiting to be sent. */
+export function CopyBand({ settings, onOpen }: { settings: Settings; onOpen: (path: string) => void }) {
+  const [st, setSt] = useState<CopyState | null>(null)
+  const [open, setOpen] = useState(false)
+  const get = useCallback(() => copyState(settings).then(setSt).catch(() => setSt(null)), [settings])
+  useEffect(() => {
+    get()
+    const t = window.setInterval(get, 8e3)
+    return () => window.clearInterval(t)
+  }, [get])
+  if (!st) return null
+  const p = st.progress
+  const copying = st.busy && p?.total ? ` ${Math.min(100, Math.round(100 * (p.done ?? 0) / p.total))}% of ${p.stage === 'farm' ? 'the farm file' : p.stage === 'vault' ? "the vault's locked files" : 'photos and papers'}` : ''
+  const failed = st.outbox.filter((x) => x.state === 'failed').length
+  const tone = st.moved ? 'moved' : !st.online ? 'off' : failed ? 'bad' : st.busy || st.waiting ? 'busy' : 'ok'
+  const text = st.moved ? `This computer is now the farm's home (${st.moved.how === 'moved' ? 'moved from the server' : 'taken over from the copy'}).`
+    : !st.online ? (st.has_copy ? `Offline: your copy from ${when(st.copied_at)}. Field notes, journal entries, records, photos and papers you add now go to the farm when it is back.` : "The server can't be reached, and this computer has no copy of the farm yet.")
+    : st.busy ? `Copying the farm to this computer…${copying}`
+    : failed ? `${failed} change${failed > 1 ? 's' : ''} from this computer could not be sent. Have a look.`
+    : st.waiting ? `Sending ${st.waiting} change${st.waiting > 1 ? 's' : ''} made offline…`
+    : null
+  return (
+    <>
+      {text
+        ? <button type="button" className={`copy-band ${tone}`} onClick={() => setOpen(true)}>{text}{st.moved ? ' Open it.' : ''}</button>
+        : <button type="button" className="copy-band quiet" onClick={() => setOpen(true)} title="This computer's copy of the farm">Copy {ago(st.copied_at)}</button>}
+      {open && createPortal(<CopySheet settings={settings} st={st} onChanged={get} onClose={() => setOpen(false)} onOpen={onOpen} />, document.body)}
+    </>
+  )
+}
+
+function CopySheet({ settings, st, onChanged, onClose, onOpen }: { settings: Settings; st: CopyState; onChanged: () => void; onClose: () => void; onOpen: (path: string) => void }) {
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState('')
+  const [others, setOthers] = useState<FarmDevice[] | null>(null)
+  const [taking, setTaking] = useState(false)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [onClose])
+  useEffect(() => {
+    if (!taking || !st.online) return
+    farmStatus(settings).then((x) => setOthers(x.devices.filter((d) => d.kind === 'computer'))).catch(() => setOthers(null))
+  }, [taking, st.online, settings])
+  const take = async () => {
+    const folder = await pickFolder('Choose the folder for the farm on this computer (an empty one)')
+    if (!folder) return
+    setBusy('Moving the farm here…'); setErr('')
+    try {
+      const r = await homeTake(settings, folder)
+      onChanged()
+      onOpen(r.farm)
+      onClose()
+    } catch (e) { setErr((e as Error).message) } finally { setBusy('') }
+  }
+  const p = st.progress
+  return (
+    <div className="scrim" onClick={onClose}>
+      <article className="sheet copy-sheet" onClick={(e) => e.stopPropagation()} aria-label="The farm on your server">
+        <button className="kind-x" aria-label="Close" onClick={onClose}>×</button>
+        <h2>The farm on your server</h2>
+        {err && <p className="err">{err}</p>}
+        {st.moved ? <section>
+          <p>This computer is now the farm's home: <code>{st.moved.farm}</code></p>
+          <button className="solid" onClick={() => { onOpen(st.moved!.farm); onClose() }}>Open it</button>
+        </section> : <>
+          <section>
+            <h3>{st.online ? 'Online' : 'Offline'}</h3>
+            <p className="hint">
+              Server <code>{st.server}</code> · last answered {ago(st.server_seen_at)}<br />
+              This computer's copy: {st.has_copy ? `${when(st.copied_at)} (${ago(st.copied_at)})` : 'not made yet'}
+              {st.busy && p?.total ? ` · copying ${mb(p.done)} of ${mb(p.total)}` : ''}
+            </p>
+            {st.error && <p className="err">{st.error}</p>}
+            <button className="ghost" disabled={!st.online || !!st.busy} onClick={() => copyRefresh(settings).then(onChanged)}>Refresh the copy now</button>
+          </section>
+          <section>
+            <h3>Made offline, waiting to be sent</h3>
+            {!st.outbox.length && <p className="hint">Nothing waiting.</p>}
+            <ol className="copy-outbox">
+              {st.outbox.map((x) => (
+                <li key={x.id} className={x.state}>
+                  <b>{x.label ?? x.path}</b> <small>{when(x.at)}{x.state === 'failed' ? ` · not taken: ${x.error}` : ' · waiting'}</small>
+                  {x.state === 'failed' && <button type="button" className="ghost" onClick={() => {
+                    if (window.confirm('Let this change go? It is in this computer\'s copy only, and will not reach the farm.')) outboxDrop(settings, x.id).then(onChanged)
+                  }}>Let it go</button>}
+                </li>))}
+            </ol>
+            <p className="hint">Offline, this computer takes journal entries, work days, harvests and other new records, new plants on the map, photos, papers and vault papers. Changing or deleting what is already there waits for the server.</p>
+          </section>
+          <section>
+            <h3>Make this computer the farm's home</h3>
+            {!taking ? <>
+              <p className="hint">For when you move the farm off the server, or the server is gone for good.</p>
+              <button className="ghost" onClick={() => setTaking(true)}>Make this computer the farm's home…</button>
+            </> : <>
+              {st.online
+                ? <p>The server answers, so it lets go: it takes a last snapshot, stops taking changes, and this computer fetches the last of the farm. Phones then keep their notes until they are pointed at this computer.</p>
+                : <p><b>The server can't be reached</b> (it last answered {ago(st.server_seen_at)}). This computer's copy, from <b>{when(st.copied_at)}</b> ({ago(st.copied_at)}), becomes the farm{st.waiting ? `, with the ${st.waiting} change${st.waiting > 1 ? 's' : ''} made here since` : ''}. Anything the server took after that comes across if it ever answers again, and it then stops taking changes.</p>}
+              {others && others.length > 0 && <>
+                <p className="hint">Computers that use the farm on the server (the freshest copy is the one that talked to the server last):</p>
+                <ul className="copy-others">{others.map((d) => <li key={d.uid}>{d.name ?? 'A computer'} · {ago(d.last_seen)}</li>)}</ul>
+              </>}
+              {!st.online && <p className="hint">If another computer has a newer copy, make that one the home instead.</p>}
+              <div className="set-actions">
+                <button className="solid" disabled={!!busy || !st.has_copy} onClick={take}>{busy || 'Choose a folder and make it the home…'}</button>
+                <button className="ghost" onClick={() => setTaking(false)}>Not now</button>
+              </div>
+            </>}
+          </section>
+        </>}
+      </article>
+    </div>
+  )
+}
+
+/** On the computer that is the farm's home, when a server is set: send the farm back to it. */
+export function SendHome({ settings, path, onDone, onClose }: { settings: Settings; path: string; onDone: (h: FarmHost) => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const go = async () => {
+    setBusy(true); setErr('')
+    try {
+      await homeSend(settings)
+      onDone(await hostSent(path))
+    } catch (e) { setErr((e as Error).message); setBusy(false) }
+  }
+  return (
+    <div className="scrim" onClick={busy ? undefined : onClose}>
+      <article className="sheet" onClick={(e) => e.stopPropagation()} aria-label="Send this farm to my server">
+        <h2>Send this farm to my server</h2>
+        <p>The farm, its new photos and papers, and the vault's locked files go to your server, which becomes the farm's home again. Only the parts it doesn't have travel. This file is then put aside (renamed <code>.on-server</code>) and the app uses the farm on the server, with a copy here.</p>
+        {err && <p className="err">{err}</p>}
+        <div className="set-actions">
+          <button className="solid" disabled={busy} onClick={go}>{busy ? 'Sending…' : 'Send it'}</button>
+          <button className="ghost" disabled={busy} onClick={onClose}>Cancel</button>
+        </div>
+      </article>
+    </div>
+  )
+}

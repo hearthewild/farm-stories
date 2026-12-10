@@ -1,0 +1,1754 @@
+{
+ "about": "What common farm crops need: soil pH, rain, warmth, texture, drainage and salt. Written for Farm Stories from general farming knowledge (no outside list copied). Ranges are wide on purpose: [too little, best from, best to, too much]. Rain is a year's rain for perennials and the rain of the four-month growing season for seasonal crops. A farm's own experience always wins over this table.",
+ "crops": [
+  {
+   "name": "Rice",
+   "sci": "Oryza sativa",
+   "group": "grain",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    700,
+    1000,
+    1800,
+    3000
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "wet",
+   "salt_ec": 3.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Needs standing water or very wet ground; clay holds it."
+  },
+  {
+   "name": "Finger millet (ragi)",
+   "sci": "Eleusine coracana",
+   "group": "grain",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.0,
+    7.5,
+    8.2
+   ],
+   "rain_mm": [
+    300,
+    450,
+    800,
+    1200
+   ],
+   "temp_c": [
+    16,
+    20,
+    28,
+    32
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 4.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "Hardy; does well on poor red soils with little rain."
+  },
+  {
+   "name": "Sorghum (jowar)",
+   "sci": "Sorghum bicolor",
+   "group": "grain",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    8.0,
+    8.5
+   ],
+   "rain_mm": [
+    300,
+    400,
+    700,
+    1000
+   ],
+   "temp_c": [
+    18,
+    24,
+    32,
+    38
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 6.8,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Stands drought and some salt."
+  },
+  {
+   "name": "Pearl millet (bajra)",
+   "sci": "Pennisetum glaucum",
+   "group": "grain",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.3
+   ],
+   "rain_mm": [
+    200,
+    300,
+    600,
+    900
+   ],
+   "temp_c": [
+    20,
+    25,
+    33,
+    40
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 8.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "The driest, hottest places; dislikes heavy wet clay."
+  },
+  {
+   "name": "Maize",
+   "sci": "Zea mays",
+   "group": "grain",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.8,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    400,
+    500,
+    900,
+    1200
+   ],
+   "temp_c": [
+    16,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.7,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Hungry for nitrogen; follow a legume or add manure."
+  },
+  {
+   "name": "Wheat",
+   "sci": "Triticum aestivum",
+   "group": "grain",
+   "season": "cool",
+   "ph": [
+    5.5,
+    6.0,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    150,
+    250,
+    450,
+    800
+   ],
+   "temp_c": [
+    8,
+    12,
+    22,
+    26
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 6.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "A cool-season crop; usually watered."
+  },
+  {
+   "name": "Foxtail millet",
+   "sci": "Setaria italica",
+   "group": "grain",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.2
+   ],
+   "rain_mm": [
+    250,
+    350,
+    600,
+    900
+   ],
+   "temp_c": [
+    16,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 4.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "Quick and drought-hardy."
+  },
+  {
+   "name": "Pigeon pea (tur)",
+   "sci": "Cajanus cajan",
+   "group": "pulse",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    500,
+    600,
+    1000,
+    1500
+   ],
+   "temp_c": [
+    18,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 2.0,
+   "shade": "some",
+   "legume": true,
+   "feeder": "light",
+   "note": "Deep roots; feeds the soil with nitrogen; hates waterlogging."
+  },
+  {
+   "name": "Green gram (moong)",
+   "sci": "Vigna radiata",
+   "group": "pulse",
+   "season": "warm",
+   "ph": [
+    5.5,
+    6.2,
+    7.2,
+    8.0
+   ],
+   "rain_mm": [
+    250,
+    300,
+    600,
+    900
+   ],
+   "temp_c": [
+    20,
+    25,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.8,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Short crop that adds nitrogen."
+  },
+  {
+   "name": "Black gram (urad)",
+   "sci": "Vigna mungo",
+   "group": "pulse",
+   "season": "warm",
+   "ph": [
+    5.0,
+    6.0,
+    7.5,
+    8.0
+   ],
+   "rain_mm": [
+    300,
+    400,
+    700,
+    900
+   ],
+   "temp_c": [
+    20,
+    25,
+    32,
+    36
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.8,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Adds nitrogen; holds on in clay."
+  },
+  {
+   "name": "Horse gram (huruli)",
+   "sci": "Macrotyloma uniflorum",
+   "group": "pulse",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    200,
+    300,
+    600,
+    900
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 3.0,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Grows where little else will: poor, dry, stony soil."
+  },
+  {
+   "name": "Cowpea",
+   "sci": "Vigna unguiculata",
+   "group": "pulse",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    250,
+    400,
+    700,
+    1200
+   ],
+   "temp_c": [
+    18,
+    22,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 4.9,
+   "shade": "some",
+   "legume": true,
+   "feeder": "light",
+   "note": "Food, fodder and green manure; adds nitrogen."
+  },
+  {
+   "name": "Chickpea",
+   "sci": "Cicer arietinum",
+   "group": "pulse",
+   "season": "cool",
+   "ph": [
+    5.5,
+    6.0,
+    8.0,
+    9.0
+   ],
+   "rain_mm": [
+    150,
+    250,
+    450,
+    700
+   ],
+   "temp_c": [
+    10,
+    15,
+    25,
+    30
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 2.0,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Grows on stored soil water after the rains."
+  },
+  {
+   "name": "Groundnut",
+   "sci": "Arachis hypogaea",
+   "group": "oilseed",
+   "season": "warm",
+   "ph": [
+    5.0,
+    6.0,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    350,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    20,
+    24,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 3.2,
+   "shade": "none",
+   "legume": true,
+   "feeder": "medium",
+   "note": "Pods need loose, light soil; wants calcium (gypsum)."
+  },
+  {
+   "name": "Sesame",
+   "sci": "Sesamum indicum",
+   "group": "oilseed",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.2
+   ],
+   "rain_mm": [
+    250,
+    300,
+    600,
+    900
+   ],
+   "temp_c": [
+    20,
+    25,
+    32,
+    37
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 2.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "Dislikes wet feet."
+  },
+  {
+   "name": "Sunflower",
+   "sci": "Helianthus annuus",
+   "group": "oilseed",
+   "season": "warm",
+   "ph": [
+    5.5,
+    6.0,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    300,
+    400,
+    700,
+    1000
+   ],
+   "temp_c": [
+    16,
+    20,
+    28,
+    34
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 4.8,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Flowers feed bees."
+  },
+  {
+   "name": "Tomato",
+   "sci": "Solanum lycopersicum",
+   "group": "vegetable",
+   "season": "cool",
+   "ph": [
+    5.0,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    300,
+    400,
+    700,
+    1000
+   ],
+   "temp_c": [
+    13,
+    18,
+    27,
+    32
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 2.5,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Rots in long wet spells; best after the monsoon, watered."
+  },
+  {
+   "name": "Brinjal",
+   "sci": "Solanum melongena",
+   "group": "vegetable",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    400,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Feeds hard; give compost."
+  },
+  {
+   "name": "Chilli",
+   "sci": "Capsicum annuum",
+   "group": "spice",
+   "season": "warm",
+   "ph": [
+    5.0,
+    6.0,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    400,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    16,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "some",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Wilts in waterlogged ground."
+  },
+  {
+   "name": "Okra (bhindi)",
+   "sci": "Abelmoschus esculentus",
+   "group": "vegetable",
+   "season": "warm",
+   "ph": [
+    5.5,
+    6.0,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    400,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    20,
+    24,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.9,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Likes heat."
+  },
+  {
+   "name": "Onion",
+   "sci": "Allium cepa",
+   "group": "vegetable",
+   "season": "cool",
+   "ph": [
+    5.5,
+    6.0,
+    7.5,
+    8.0
+   ],
+   "rain_mm": [
+    200,
+    300,
+    500,
+    800
+   ],
+   "temp_c": [
+    12,
+    15,
+    25,
+    30
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.2,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Watered; salt-shy."
+  },
+  {
+   "name": "Cabbage",
+   "sci": "Brassica oleracea",
+   "group": "vegetable",
+   "season": "cool",
+   "ph": [
+    5.5,
+    6.0,
+    7.5,
+    8.0
+   ],
+   "rain_mm": [
+    250,
+    350,
+    600,
+    900
+   ],
+   "temp_c": [
+    8,
+    13,
+    22,
+    27
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.8,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "A cool-season crop; in the tropics best in the hills or the cool months."
+  },
+  {
+   "name": "Carrot",
+   "sci": "Daucus carota",
+   "group": "vegetable",
+   "season": "cool",
+   "ph": [
+    5.5,
+    6.0,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    250,
+    350,
+    600,
+    900
+   ],
+   "temp_c": [
+    8,
+    14,
+    22,
+    27
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Needs deep, loose, stone-free soil."
+  },
+  {
+   "name": "Leafy greens (amaranth)",
+   "sci": "Amaranthus spp.",
+   "group": "vegetable",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    250,
+    350,
+    700,
+    1200
+   ],
+   "temp_c": [
+    18,
+    22,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 3.0,
+   "shade": "some",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Quick; easy almost anywhere."
+  },
+  {
+   "name": "Gourds (bottle, ridge, bitter)",
+   "sci": "Lagenaria, Luffa, Momordica",
+   "group": "vegetable",
+   "season": "warm",
+   "ph": [
+    5.5,
+    6.0,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    350,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    20,
+    24,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 2.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Climb on a trellis; plenty of compost."
+  },
+  {
+   "name": "Pumpkin",
+   "sci": "Cucurbita moschata",
+   "group": "vegetable",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    350,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "some",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Sprawls; good on a compost heap's edge."
+  },
+  {
+   "name": "Sweet potato",
+   "sci": "Ipomoea batatas",
+   "group": "tuber",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.5,
+    6.5,
+    7.5
+   ],
+   "rain_mm": [
+    400,
+    500,
+    900,
+    1300
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "Loose soil for the roots; covers the ground."
+  },
+  {
+   "name": "Cassava (tapioca)",
+   "sci": "Manihot esculenta",
+   "group": "tuber",
+   "season": "perennial",
+   "ph": [
+    4.0,
+    5.0,
+    6.5,
+    8.0
+   ],
+   "rain_mm": [
+    600,
+    1000,
+    1800,
+    3000
+   ],
+   "temp_c": [
+    18,
+    24,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.1,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Hardy on acid, poor soil; takes a lot out of it."
+  },
+  {
+   "name": "Elephant foot yam",
+   "sci": "Amorphophallus paeoniifolius",
+   "group": "tuber",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.0,
+    7.5
+   ],
+   "rain_mm": [
+    600,
+    800,
+    1500,
+    2500
+   ],
+   "temp_c": [
+    20,
+    24,
+    30,
+    35
+   ],
+   "textures": [
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Grows well under light shade between trees."
+  },
+  {
+   "name": "Turmeric",
+   "sci": "Curcuma longa",
+   "group": "spice",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.0,
+    7.5,
+    8.0
+   ],
+   "rain_mm": [
+    700,
+    900,
+    1800,
+    3000
+   ],
+   "temp_c": [
+    18,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Likes partial shade, mulch and plenty of compost."
+  },
+  {
+   "name": "Ginger",
+   "sci": "Zingiber officinale",
+   "group": "spice",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.5,
+    6.5,
+    7.5
+   ],
+   "rain_mm": [
+    800,
+    1000,
+    2000,
+    3000
+   ],
+   "temp_c": [
+    19,
+    22,
+    28,
+    32
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Rots in standing water; raised beds and mulch."
+  },
+  {
+   "name": "Banana",
+   "sci": "Musa spp.",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    1000,
+    1500,
+    2500,
+    4000
+   ],
+   "temp_c": [
+    16,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "some",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Thirsty and hungry; a good mulch plant beside young trees."
+  },
+  {
+   "name": "Papaya",
+   "sci": "Carica papaya",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    5.0,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    800,
+    1000,
+    2000,
+    3000
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Dies in waterlogged soil; quick fruit."
+  },
+  {
+   "name": "Mango",
+   "sci": "Mangifera indica",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.5,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    500,
+    750,
+    2000,
+    3000
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Needs a dry spell to flower; long rains at flowering cut the crop."
+  },
+  {
+   "name": "Jackfruit",
+   "sci": "Artocarpus heterophyllus",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    7.0,
+    7.5
+   ],
+   "rain_mm": [
+    1000,
+    1500,
+    3000,
+    5000
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "some",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Hates waterlogging; a long-lived canopy tree."
+  },
+  {
+   "name": "Guava",
+   "sci": "Psidium guajava",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    600,
+    1000,
+    2000,
+    3000
+   ],
+   "temp_c": [
+    16,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "any",
+   "salt_ec": 2.0,
+   "shade": "some",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Hardy almost anywhere."
+  },
+  {
+   "name": "Sapota (chikoo)",
+   "sci": "Manilkara zapota",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    5.0,
+    6.0,
+    8.0,
+    8.5
+   ],
+   "rain_mm": [
+    800,
+    1200,
+    2500,
+    3500
+   ],
+   "temp_c": [
+    16,
+    20,
+    30,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 3.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Stands some salt."
+  },
+  {
+   "name": "Lemon and lime",
+   "sci": "Citrus spp.",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    5.0,
+    5.5,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    700,
+    900,
+    1800,
+    2500
+   ],
+   "temp_c": [
+    16,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.4,
+   "shade": "some",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Root rot in wet soil; salt-shy."
+  },
+  {
+   "name": "Pomegranate",
+   "sci": "Punica granatum",
+   "group": "fruit",
+   "season": "perennial",
+   "ph": [
+    5.5,
+    6.5,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    400,
+    500,
+    800,
+    1200
+   ],
+   "temp_c": [
+    15,
+    20,
+    30,
+    38
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 4.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Dry places; fruit splits and spots with too much rain."
+  },
+  {
+   "name": "Coconut",
+   "sci": "Cocos nucifera",
+   "group": "plantation",
+   "season": "perennial",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.0
+   ],
+   "rain_mm": [
+    1000,
+    1500,
+    2500,
+    4000
+   ],
+   "temp_c": [
+    20,
+    25,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 4.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Warm and moist; tolerates salty, sandy coasts."
+  },
+  {
+   "name": "Arecanut",
+   "sci": "Areca catechu",
+   "group": "plantation",
+   "season": "perennial",
+   "ph": [
+    5.0,
+    5.5,
+    6.5,
+    7.5
+   ],
+   "rain_mm": [
+    1500,
+    2000,
+    4000,
+    5000
+   ],
+   "temp_c": [
+    18,
+    20,
+    30,
+    35
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "some",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Needs water all year and good drainage."
+  },
+  {
+   "name": "Coffee (robusta)",
+   "sci": "Coffea canephora",
+   "group": "plantation",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    6.5,
+    7.5
+   ],
+   "rain_mm": [
+    1200,
+    1500,
+    2500,
+    3500
+   ],
+   "temp_c": [
+    20,
+    22,
+    28,
+    32
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Under mixed native shade; acid soil suits it."
+  },
+  {
+   "name": "Coffee (arabica)",
+   "sci": "Coffea arabica",
+   "group": "plantation",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    6.5,
+    7.5
+   ],
+   "rain_mm": [
+    1200,
+    1500,
+    2200,
+    3000
+   ],
+   "temp_c": [
+    15,
+    18,
+    24,
+    27
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Cooler hills; under shade."
+  },
+  {
+   "name": "Black pepper",
+   "sci": "Piper nigrum",
+   "group": "spice",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    6.5,
+    7.5
+   ],
+   "rain_mm": [
+    1500,
+    2000,
+    3500,
+    5000
+   ],
+   "temp_c": [
+    18,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Climbs a living support tree; foot rot in waterlogged ground."
+  },
+  {
+   "name": "Cardamom",
+   "sci": "Elettaria cardamomum",
+   "group": "spice",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    6.5,
+    7.0
+   ],
+   "rain_mm": [
+    1500,
+    2000,
+    4000,
+    5000
+   ],
+   "temp_c": [
+    10,
+    18,
+    25,
+    32
+   ],
+   "textures": [
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.0,
+   "shade": "shade",
+   "legume": false,
+   "feeder": "medium",
+   "note": "Cool, wet, shaded hills."
+  },
+  {
+   "name": "Cashew",
+   "sci": "Anacardium occidentale",
+   "group": "plantation",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    6.5,
+    8.0
+   ],
+   "rain_mm": [
+    600,
+    1000,
+    2000,
+    3500
+   ],
+   "temp_c": [
+    20,
+    24,
+    30,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 1.5,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "Poor, sandy or lateritic soil is fine."
+  },
+  {
+   "name": "Moringa (drumstick)",
+   "sci": "Moringa oleifera",
+   "group": "vegetable",
+   "season": "perennial",
+   "ph": [
+    5.0,
+    6.0,
+    7.5,
+    8.5
+   ],
+   "rain_mm": [
+    250,
+    500,
+    1500,
+    2500
+   ],
+   "temp_c": [
+    18,
+    24,
+    32,
+    38
+   ],
+   "textures": [
+    "sandy",
+    "loamy"
+   ],
+   "drainage": "good",
+   "salt_ec": 3.0,
+   "shade": "none",
+   "legume": false,
+   "feeder": "light",
+   "note": "Fast; dislikes wet feet."
+  },
+  {
+   "name": "Napier grass (fodder)",
+   "sci": "Cenchrus purpureus",
+   "group": "fodder",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.5,
+    7.5,
+    8.0
+   ],
+   "rain_mm": [
+    750,
+    1000,
+    2500,
+    4000
+   ],
+   "temp_c": [
+    18,
+    24,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "any",
+   "salt_ec": 3.0,
+   "shade": "some",
+   "legume": false,
+   "feeder": "heavy",
+   "note": "Cut-and-carry fodder; feed it manure."
+  },
+  {
+   "name": "Sunn hemp (green manure)",
+   "sci": "Crotalaria juncea",
+   "group": "green manure",
+   "season": "warm",
+   "ph": [
+    5.0,
+    5.5,
+    7.5,
+    8.4
+   ],
+   "rain_mm": [
+    200,
+    300,
+    800,
+    1500
+   ],
+   "temp_c": [
+    18,
+    22,
+    32,
+    36
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 3.0,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Cut and turned in at flowering: nitrogen and organic matter."
+  },
+  {
+   "name": "Dhaincha (green manure)",
+   "sci": "Sesbania bispinosa",
+   "group": "green manure",
+   "season": "warm",
+   "ph": [
+    4.5,
+    5.0,
+    8.5,
+    9.5
+   ],
+   "rain_mm": [
+    300,
+    400,
+    1500,
+    3000
+   ],
+   "temp_c": [
+    18,
+    22,
+    32,
+    36
+   ],
+   "textures": [
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "wet",
+   "salt_ec": 8.0,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Grows in wet and salty ground; turned in for nitrogen."
+  },
+  {
+   "name": "Glyricidia (support and green leaf)",
+   "sci": "Gliricidia sepium",
+   "group": "green manure",
+   "season": "perennial",
+   "ph": [
+    4.5,
+    5.0,
+    7.0,
+    8.0
+   ],
+   "rain_mm": [
+    600,
+    900,
+    2500,
+    4000
+   ],
+   "temp_c": [
+    20,
+    22,
+    30,
+    35
+   ],
+   "textures": [
+    "sandy",
+    "loamy",
+    "clayey"
+   ],
+   "drainage": "good",
+   "salt_ec": 2.0,
+   "shade": "none",
+   "legume": true,
+   "feeder": "light",
+   "note": "Living support for pepper; loppings feed the soil."
+  }
+ ]
+}

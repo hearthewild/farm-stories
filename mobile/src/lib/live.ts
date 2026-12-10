@@ -1,0 +1,107 @@
+// Is the farm's computer within reach (same Wi-Fi, sync running)? A quick knock, kept for everyone to read; a quiet
+// sync when it is and something is waiting; and the photos of plant stories, fetched from it and kept for the field.
+import { useEffect, useState } from 'react'
+import { Directory, File, Paths } from 'expo-file-system'
+import { AppState } from 'react-native'
+import { diaryPending, getSetting, mapPending, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
+import { clean, syncNow, type SyncResult } from '../sync'
+
+export type Pairing = { base: string; code: string }
+
+export function pairing(): Pairing | null {
+  const a = getSetting('laptop_address'), code = getSetting('pairing_code')     // stored under its old name
+  return a && code ? { base: clean(a), code } : null
+}
+
+let live = false
+let checkedAt = 0
+const listeners = new Set<(v: boolean) => void>()
+const tell = (v: boolean) => { if (v !== live) { live = v; listeners.forEach((f) => f(v)) } }
+
+/** Knock on the computer's door (1.5 s at most). Asks again only after 20 s unless forced. */
+export async function checkLive(force = false): Promise<boolean> {
+  const p = pairing()
+  if (!p) { tell(false); return false }
+  if (!force && Date.now() - checkedAt < 20000) return live
+  checkedAt = Date.now()
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), 1500)
+  try {
+    const r = await fetch(p.base + '/sync/hello', { signal: ctrl.signal })
+    // "live" only for this farm's own engine: anything else answering at that address (another device on a new
+    // Wi-Fi, another farm) is never sent the pairing code by a quiet sync or a live read
+    const b = r.ok ? ((await r.json().catch(() => null)) as { app?: string; farm?: string } | null) : null
+    const known = getSetting('synced_farm')
+    tell(!!b && b.app === 'Farm Stories' && (!known || b.farm === known))
+  } catch {
+    tell(false)
+  } finally {
+    clearTimeout(t)
+  }
+  return live
+}
+
+export const isLive = () => live
+
+// ---- one sync at a time: the Sync sheet and the quiet one at home share this
+let syncing = false
+export const isSyncing = () => syncing
+export async function runSync(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
+  if (syncing) throw new Error('A sync is already running. Give it a moment.')
+  syncing = true
+  try { return await syncNow(address, code, onStep) } finally { syncing = false }
+}
+
+export const waiting = () => { const p = pendingCount(); return p.events + p.media + mapPending() + diaryPending() + recordsPending() + unsentTicks().length }
+
+let lastAuto = 0
+/** At home with something waiting: send it without being asked, at most once every ten minutes. */
+async function quietSync() {
+  const p = pairing()
+  if (!p || syncing || Date.now() - lastAuto < 10 * 60000 || waiting() === 0) return
+  lastAuto = Date.now()
+  try {
+    const r = await runSync(getSetting('laptop_address')!, p.code, () => {})
+    setSetting('last_sync', `Synced with ${r.farm} at ${new Date().toLocaleTimeString()} (on its own, at home): ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
+  } catch { /* tried again later */ }
+}
+
+/** Knock now and then while the app is open (every minute, and on coming back to it); sync quietly when home. */
+export function startLiveWatch(): () => void {
+  const knock = () => { checkLive(true).then((v) => { if (v) quietSync() }) }
+  knock()
+  const t = setInterval(() => { if (AppState.currentState === 'active') knock() }, 60000)
+  const sub = AppState.addEventListener('change', (st) => { if (st === 'active') knock() })
+  return () => { clearInterval(t); sub.remove() }
+}
+
+/** True while the computer answers; checks when the screen using it opens. */
+export function useLive(): boolean {
+  const [v, setV] = useState(live)
+  useEffect(() => {
+    listeners.add(setV)
+    checkLive().then(setV)
+    return () => { listeners.delete(setV) }
+  }, [])
+  return v
+}
+
+const photoDir = new Directory(Paths.cache, 'farm-photos')
+const base = (path: string) => path.split('/').pop() ?? path
+
+/** A photo of a plant's story: the copy kept on the phone, else fetched (smaller) from the computer when in reach. */
+export async function photoUri(path: string): Promise<string | null> {
+  const name = base(path)
+  if (!/^[A-Za-z0-9_-]{1,80}\.[A-Za-z0-9]{2,5}$/.test(name)) return null
+  const kept = new File(photoDir, name)
+  if (kept.exists) return kept.uri
+  const p = pairing()
+  if (!p || !(await checkLive())) return null
+  try {
+    if (!photoDir.exists) photoDir.create({ intermediates: true })
+    const f = await File.downloadFileAsync(`${p.base}/farm/media/${encodeURIComponent(name)}?w=480`, kept, { headers: { 'X-Farm-Code': p.code } })
+    return f.uri
+  } catch {
+    return null
+  }
+}

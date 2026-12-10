@@ -1,0 +1,65 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+
+from farmstories import schema, shapes
+
+
+def ring(lon, lat, d):
+    return [[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d]]
+
+
+class ShapesTest(unittest.TestCase):
+    def setUp(self):
+        self.con = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "farm.gpkg"))
+        schema.create_farm_file(self.con, "Test", "d", "2026-12-09T00:00:00Z")
+
+    def test_walked_area_is_closed_measured_and_editable(self):
+        a = shapes.save_shape(self.con, {"uid": "plotA-0001", "layer": "plot", "name": "Top plot", "how": "walked", "accuracy_m": 4,
+                                         "geometry": {"type": "Polygon", "coordinates": [ring(76.0, 10.0, 0.001)]}}, "phone")
+        self.assertEqual(a["table"], "areas")
+        self.assertEqual(a["geometry"]["coordinates"][0][0], a["geometry"]["coordinates"][0][-1])  # ring closed
+        self.assertAlmostEqual(a["attrs"]["area_m2"], 12000, delta=400)  # ~110 m x 109 m near 10 N
+        self.assertEqual(a["attrs"]["how"], "walked")
+        b = shapes.save_shape(self.con, {"uid": "plotA-0001", "name": "Upper plot", "table": "areas"})
+        self.assertEqual(b["name"], "Upper plot")
+        self.assertEqual(b["layer"], "plot")  # kept
+        with self.assertRaises(ValueError):
+            shapes.save_shape(self.con, {"layer": "plot", "geometry": {"type": "Polygon", "coordinates": [[[76, 10], [76.001, 10]]]}})
+        with self.assertRaises(ValueError):
+            shapes.save_shape(self.con, {"layer": "fence", "table": "areas", "geometry": {"type": "LineString", "coordinates": [[76, 10], [76.1, 10]]}})
+
+    def test_plant_here_makes_a_spot_inside_the_right_area_and_repeats_safely(self):
+        shapes.save_shape(self.con, {"uid": "land-0000001", "layer": "land", "geometry": {"type": "Polygon", "coordinates": [ring(75.99, 9.99, 0.05)]}})
+        shapes.save_shape(self.con, {"uid": "grove-000001", "layer": "grove", "geometry": {"type": "Polygon", "coordinates": [ring(76.0, 10.0, 0.001)]}})
+        body = {"planting_uid": "p-000000001", "species": "black pepper", "lat": 10.0005, "lon": 76.0005, "accuracy_m": 3, "planted_on": "2026-06-20"}
+        r = shapes.plant_here(self.con, body, "phone")
+        self.assertEqual(r["area_uid"], "grove-000001")  # the grove, not the whole farm
+        self.assertEqual((r["label"], r["number"]), ("Black Pepper", 1))  # named as the plant list has it; the farm file numbers it
+        self.assertTrue(shapes.plant_here(self.con, body, "phone")["repeat"])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM plantings").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT kind, at FROM events WHERE subject_uid='p-000000001'").fetchone(), ("planted", "2026-06-20"))
+        # a spot with a living plant can't be removed; an empty one can, and a late phone copy doesn't bring it back
+        with self.assertRaises(ValueError):
+            shapes.remove_shape(self.con, "spots", r["spot_uid"])
+        t = shapes.save_shape(self.con, {"uid": "tank-0000001", "layer": "tank", "geometry": {"type": "Point", "coordinates": [76.0002, 10.0002]}})
+        self.assertEqual(t["area_uid"], "grove-000001")
+        shapes.remove_shape(self.con, "spots", "tank-0000001")
+        again = shapes.save_shape(self.con, {"uid": "tank-0000001", "layer": "tank", "geometry": {"type": "Point", "coordinates": [76.0002, 10.0002]}})
+        self.assertIsNotNone(again["deleted_at"])
+
+    def test_phone_batch_keeps_good_items_and_says_why_others_were_refused(self):
+        r = shapes.take_batch(self.con, {"shapes": [
+            {"uid": "fence-000001", "layer": "fence", "geometry": {"type": "LineString", "coordinates": [[76, 10], [76.001, 10]]}},
+            {"uid": "bad-00000001", "layer": "path", "geometry": {"type": "LineString", "coordinates": [[76, 10]]}},
+        ], "plants": [{"planting_uid": "p-000000002", "species": "", "lat": 10, "lon": 76}]}, "phone")
+        self.assertEqual(r["accepted"], ["fence-000001"])
+        self.assertIn("bad-00000001", r["refused"])
+        self.assertIn("p-000000002", r["refused"])
+        f = shapes.save_shape(self.con, {"uid": "fence-000001", "table": "lines"})
+        self.assertAlmostEqual(f["attrs"]["length_m"], 109.6, delta=1)
+
+
+if __name__ == "__main__":
+    unittest.main()

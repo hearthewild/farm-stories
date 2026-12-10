@@ -1,0 +1,294 @@
+// The working registers' shared pieces: a form for any record kind, a hook that loads a register, the choices the
+// forms offer (blocks, crops, people, pumps), a year picker and a paper viewer. The pages (machines, harvests, work,
+// stock, nursery, watering, budget) are built from these.
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ask } from './lib/ask'
+import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
+import { localDay } from './lib/day'
+
+export type FieldType = 'text' | 'date' | 'time' | 'number' | 'select' | 'bool' | 'area' | 'areas' | 'crop' | 'plants' | 'worker' | 'pump' | 'zone' | 'line' | 'stock' | 'species' | 'mother' | 'notes' | 'group' | 'water'
+export type Field = { key: string; label: string; type?: FieldType; choices?: [string, string][]; wide?: boolean; hint?: string; placeholder?: string; step?: string; required?: boolean; attr?: boolean }
+
+export const today = () => localDay()
+export const niceDay = (d?: unknown) => d ? new Date(String(d) + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+export const num = (n: unknown, d = 1) => n == null || n === '' ? '' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d })
+export const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
+
+let placesCache: Promise<Places> | null = null
+export function usePlaces(settings: Settings, bump = 0): Places | null {
+  const [p, setP] = useState<Places | null>(null)
+  useEffect(() => {
+    if (bump || !placesCache) placesCache = getWork<Places>(settings, 'places')
+    placesCache.then(setP).catch(() => { placesCache = null })
+  }, [settings, bump])
+  return p
+}
+
+/** A register's rows, reloaded on demand. */
+export function useBook(settings: Settings, kind: BookKind, from?: string, to?: string) {
+  const [list, setList] = useState<BookList | null>(null)
+  const [err, setErr] = useState('')
+  const load = useCallback(() => getBook(settings, kind, from, to).then((l) => { setList(l); setErr('') }).catch((e: Error) => setErr(e.message)), [settings, kind, from, to])
+  useEffect(() => { load() }, [load])
+  return { list, err, load }
+}
+
+/** A summary from /work/<what>, reloaded on demand. */
+export function useWork<T>(settings: Settings, what: string, q: Record<string, string | number | undefined | null> = {}) {
+  const [data, setData] = useState<T | null>(null)
+  const [err, setErr] = useState('')
+  const key = JSON.stringify(q)
+  const load = useCallback(() => getWork<T>(settings, what, JSON.parse(key)).then((d) => { setData(d); setErr('') }).catch((e: Error) => setErr(e.message)),
+    [settings, what, key])
+  useEffect(() => { load() }, [load])
+  return { data, err, load }
+}
+
+function Choice({ f, v, set, places, all, setAll }: { f: Field; v: unknown; set: (v: unknown) => void; places: Places | null; all?: Record<string, unknown>; setAll?: (p: Record<string, unknown>) => void }) {
+  const s = v == null ? '' : String(v)
+  const opts = (xs: { uid: string; name: string }[] | undefined, none = 'Not said') => (
+    <select value={s} onChange={(e) => set(e.target.value || null)}><option value="">{none}</option>{(xs ?? []).map((x) => <option key={x.uid} value={x.uid}>{x.name}</option>)}</select>)
+  switch (f.type) {
+    case 'plants': return <PlantsPick v={Array.isArray(v) ? (v as string[]) : []} set={set} places={places} all={all ?? {}} setAll={setAll} />
+    case 'areas': return <AreasPick v={Array.isArray(v) ? (v as string[]) : []} set={set} places={places} />
+    case 'date': return <input type="date" required={f.required} value={s} onChange={(e) => set(e.target.value || null)} />
+    case 'time': return <input type="time" value={s} onChange={(e) => set(e.target.value || null)} />
+    case 'number': return <input type="number" step={f.step ?? 'any'} required={f.required} value={s} placeholder={f.placeholder} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
+    case 'bool': return <input type="checkbox" checked={v === 1 || v === true} onChange={(e) => set(e.target.checked)} />
+    case 'select': return <select value={s} required={f.required} onChange={(e) => set(e.target.value || null)}>{!f.required && <option value="">Not said</option>}{(f.choices ?? []).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+    case 'area': return opts(places?.areas.map((a) => ({ uid: a.uid, name: `${a.name}${a.ha ? ` (${num(a.ha, 2)} ha)` : ''}` })))
+    case 'worker': return opts(places?.workers, 'Someone not on the list')
+    case 'pump': return opts(places?.pumps)
+    case 'zone': return opts(places?.zones.map((z) => ({ uid: z.uid, name: `${z.name}${z.flow_lph ? ` · ${num(z.flow_lph, 0)} L/h` : ''}` })))
+    case 'line': return opts(places?.lines)
+    case 'stock': return opts(places?.stock, 'Pick an item')
+    case 'species': return opts(places?.species)
+    case 'mother': return opts(places?.mothers)
+    case 'group': return opts(places?.groups)
+    case 'water': return opts(places?.waters.map((w) => ({ uid: w.uid, name: `${w.name} (${w.layer})` })))
+    case 'crop': return <><input list="reg-crops" required={f.required} value={s} placeholder={f.placeholder ?? 'Pepper'} onChange={(e) => set(e.target.value || null)} />
+      <datalist id="reg-crops">{(places?.crops ?? []).map((c) => <option key={c} value={c} />)}</datalist></>
+    default: return <input required={f.required} value={s} placeholder={f.placeholder} onChange={(e) => set(e.target.value || null)} />
+  }
+}
+
+/** Add or change one record. Fields marked `attr` live in the record's attrs. */
+/** Which plants: search the farm's living plants (those of the crop first) and pick one or several. Picking the first
+ * fills in the crop and the block if they are empty. */
+/** One or several blocks: chips for those picked, and the farm's blocks to pick from as you type (all of them on focus). */
+function AreasPick({ v, set, places }: { v: string[]; set: (v: unknown) => void; places: Places | null }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const areas = places?.areas ?? []
+  const byUid = new Map(areas.map((a) => [a.uid, a]))
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = areas.filter((a) => !v.includes(a.uid) && words.every((w) => a.name.toLowerCase().includes(w)))
+  const pick = (uid: string) => { set([...v, uid]); setQ('') }
+  return (
+    <div className="pp">
+      <div className="pp-box" onClick={() => setOpen(true)}>
+        {v.map((u) => <span key={u} className="pp-chip">▦ {byUid.get(u)?.name ?? 'a block no longer on the map'}
+          <button type="button" aria-label="Remove" onClick={(e) => { e.stopPropagation(); set(v.filter((x) => x !== u)) }}>×</button></span>)}
+        <input value={q} placeholder={v.length ? 'Add another block' : 'Type or pick a block'}
+          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (shown[0]) pick(shown[0].uid) } if (e.key === 'Backspace' && !q && v.length) set(v.slice(0, -1)) }} />
+      </div>
+      {open && shown.length > 0 && (
+        <ul className="pp-list" role="listbox">
+          {shown.map((a) => <li key={a.uid}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(a.uid) }}>{a.name}{a.ha ? <small> {num(a.ha, 2)} ha</small> : null}</button></li>)}
+        </ul>
+      )}
+      {!areas.length && <small>The farm's blocks are still loading.</small>}
+    </div>
+  )
+}
+
+function PlantsPick({ v, set, places, all, setAll }: { v: string[]; set: (v: unknown) => void; places: Places | null; all: Record<string, unknown>; setAll?: (p: Record<string, unknown>) => void }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const plants = places?.plants ?? []
+  const byUid = new Map(plants.map((p) => [p.uid, p]))
+  const crop = String(all.crop ?? '').trim().toLowerCase()
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const match = plants.filter((p) => !v.includes(p.uid) && words.every((w) => `${p.name} ${p.kind}`.toLowerCase().replace('#', ' ').includes(w.replace('#', ''))))
+  const ofCrop = crop ? match.filter((p) => p.kind.toLowerCase() === crop) : []
+  const shown = (ofCrop.length && !words.length ? ofCrop : words.length ? [...ofCrop, ...match.filter((p) => p.kind.toLowerCase() !== crop)] : match).slice(0, 40)
+  const pick = (uid: string) => {
+    const p = byUid.get(uid)
+    set([...v, uid]); setQ('')
+    if (p && !v.length && setAll) setAll({ ...(all.crop ? {} : { crop: p.kind }), ...(all.area_uid ? {} : { area_uid: p.area_uid }) })
+  }
+  return (
+    <div className="pp">
+      <div className="pp-box" onClick={() => setOpen(true)}>
+        {v.map((u) => <span key={u} className="pp-chip">🌱 {byUid.get(u)?.name ?? 'a plant no longer on the farm'}
+          <button type="button" aria-label="Remove" onClick={(e) => { e.stopPropagation(); set(v.filter((x) => x !== u)) }}>×</button></span>)}
+        <input value={q} placeholder={v.length ? 'Add another' : crop ? `Which ${crop}? Type a number or a name` : 'Type a plant, a number or a name'}
+          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (shown[0]) pick(shown[0].uid) } if (e.key === 'Backspace' && !q && v.length) set(v.slice(0, -1)) }} />
+      </div>
+      {open && shown.length > 0 && (
+        <ul className="pp-list" role="listbox">
+          {shown.map((p) => <li key={p.uid}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(p.uid) }}>{p.name}{p.name !== p.kind && !p.name.startsWith(p.kind) && <small> {p.kind}</small>}</button></li>)}
+        </ul>
+      )}
+      {!plants.length && <small>The farm's plants are still loading.</small>}
+    </div>
+  )
+}
+
+export function RecordForm({ settings, kind, fields, places: given, start, title, onDone, onCancel, extra }: {
+  settings: Settings; kind: BookKind; fields: Field[]; places: Places | null; start: BookRow | Record<string, unknown>; title?: string
+  onDone: (r: BookRow) => void; onCancel: () => void; extra?: (d: Record<string, unknown>, set: (p: Record<string, unknown>) => void) => ReactNode
+}) {
+  // the farm's plants, people and places as they are now: a plant named or a person added a moment ago is in the form
+  const [opened] = useState(() => Date.now())
+  const places = usePlaces(settings, opened) ?? given
+  const attrs0 = (start.attrs ?? {}) as Record<string, unknown>
+  const [d, setD] = useState<Record<string, unknown>>(() => ({ ...start, ...Object.fromEntries(fields.filter((f) => f.attr).map((f) => [f.key, attrs0[f.key] ?? null])) }))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const set = (p: Record<string, unknown>) => setD((x) => ({ ...x, ...p }))
+  return (
+    <form className="fcard money-form reg-form" onSubmit={(e) => {
+      e.preventDefault(); setBusy(true); setErr('')
+      const body: Record<string, unknown> = {}
+      const at: Record<string, unknown> = {}
+      for (const f of fields) {
+        let v = d[f.key]
+        if (f.type === 'bool') v = !!v
+        if (f.attr) at[f.key] = v
+        else body[f.key] = v
+      }
+      if (Object.keys(at).length) body.attrs = at
+      for (const k of Object.keys(d)) if (!(k in body) && !fields.some((f) => f.key === k) && ['spend', 'earn'].includes(k)) body[k] = d[k]
+      const uid = start.uid as string | undefined
+      ;(uid ? changeBook(settings, kind, uid, body) : addBook(settings, kind, body)).then(onDone).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
+    }}>
+      {title && <h3 className="serif">{title}</h3>}
+      <div className="mf-grid">
+        {fields.map((f) => (
+          <label key={f.key} className={`${f.wide || f.type === 'notes' ? 'wide' : ''} ${f.type === 'bool' ? 'check' : ''}`}>{f.label}
+            {f.type === 'notes' ? <textarea rows={2} value={String(d[f.key] ?? '')} onChange={(e) => set({ [f.key]: e.target.value || null })} />
+              : <Choice f={f} v={d[f.key]} set={(v) => set({ [f.key]: v })} places={places} all={d} setAll={set} />}
+            {f.hint && <small>{f.hint}</small>}
+          </label>
+        ))}
+      </div>
+      {extra?.(d, set)}
+      {err && <p className="err">{err}</p>}
+      <div className="mf-actions">
+        <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : start.uid ? 'Save changes' : 'Add it'}</button>
+        <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+export async function removeRecord(settings: Settings, kind: BookKind, uid: string, what: string, then: () => void) {
+  if (await ask(`Delete ${what}? It stays in the farm file, marked deleted.`)) dropBook(settings, kind, uid).then(then)
+}
+
+/** A year to look at; with `all`, also "All years" (year 0). */
+export function YearPick({ year, setYear, from = 2019, all }: { year: number; setYear: (y: number) => void; from?: number; all?: boolean }) {
+  const now = new Date().getFullYear()
+  const ys = Array.from({ length: now - from + 1 }, (_, i) => now - i)
+  return <select className="year-pick" aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+    {all && <option value={0}>All years</option>}{ys.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+}
+
+export function Tile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'ok' | 'warn' | 'out' | 'in' }) {
+  return <div className={`fcard mt-tile ${tone ?? ''}`}><span className="eyebrow">{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div>
+}
+
+export function Bars({ rows, value, label, fmt }: { rows: Record<string, unknown>[]; value: string; label: string; fmt: (n: number) => string }) {
+  const max = Math.max(1, ...rows.map((r) => Number(r[value]) || 0))
+  return <ul className="mb-cats">{rows.map((r, i) => <li key={i}><span>{String(r[label])}</span><span className="bar"><span style={{ width: `${(Number(r[value]) || 0) / max * 100}%` }} /></span><b>{fmt(Number(r[value]) || 0)}</b></li>)}</ul>
+}
+
+/** A paper from Farm papers, shown over the page. */
+export function DocChips({ settings, docs: all_ }: { settings: Settings; docs: { uid: string; title: string; locked?: boolean }[] }) {
+  const locked = all_.filter((d) => d.locked).length
+  const docs = all_.filter((d) => !d.locked)
+  const [view, setView] = useState<{ url: string; type: string; title: string } | null>(null)
+  const [err, setErr] = useState('')
+  const [all, setAll] = useState(false)
+  const open = async (uid: string, title: string) => {
+    try {
+      const b = await docBlob(settings, uid)
+      const url = URL.createObjectURL(b)
+      if (b.type === 'application/pdf' || b.type.startsWith('image/')) setView({ url, type: b.type, title })
+      else { const a = document.createElement('a'); a.href = url; a.download = title; a.click() }
+    } catch (e) { setErr((e as Error).message) }
+  }
+  if (!docs.length && !locked) return null
+  return (
+    <div className="doc-chips">
+      {locked > 0 && <span className="chip locked" title="Open the vault in Farm papers to see them">🔒 {locked} {locked === 1 ? 'paper' : 'papers'} in the vault</span>}
+      {(all ? docs : docs.slice(0, 6)).map((d) => <button key={d.uid} type="button" className="chip" onClick={() => open(d.uid, d.title)} title="Open">📄 {d.title}</button>)}
+      {docs.length > 6 && <button type="button" className="ghost small" onClick={() => setAll(!all)}>{all ? 'Fewer' : `All ${docs.length} papers`}</button>}
+      {err && <span className="err">{err}</span>}
+      {view && (
+        <div className="scrim" onClick={() => { URL.revokeObjectURL(view.url); setView(null) }}>
+          <div className="sheet doc-view" onClick={(e) => e.stopPropagation()}>
+            <div className="cardhead"><h2 className="serif">{view.title}</h2><button className="ghost" onClick={() => { URL.revokeObjectURL(view.url); setView(null) }}>Close</button></div>
+            {view.type.startsWith('image/') ? <img src={view.url} alt={view.title} /> : <iframe title={view.title} src={view.url} />}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One photo or video of a record, loaded through the farm (it needs the pairing code). */
+function Thumb({ settings, m, onOpen }: { settings: Settings; m: RecordMedia; onOpen: (url: string) => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [bad, setBad] = useState(false)
+  useEffect(() => { let on = true; mediaUrl(settings, m.name, true).then((u) => on && setUrl(u)).catch(() => {}); return () => { on = false } }, [settings, m.name])
+  return (
+    <button type="button" className={`thumb ${m.kind}`} title={m.caption ?? ''} onClick={() => url && onOpen(url)}>
+      {!url ? <span className="photo-wait" /> : m.kind === 'video' ? (bad ? <span>🎬</span> : <video src={url + '#t=0.5'} muted preload="metadata" onError={() => setBad(true)} />) : m.kind === 'photo' ? <img src={url} alt={m.caption ?? ''} loading="lazy" /> : <span>📄</span>}
+      {m.kind === 'video' && <span className="play" aria-hidden>▶</span>}
+    </button>
+  )
+}
+
+/** The photos and videos of a record, with a button to add more. */
+export function MediaStrip({ settings, kind, uid, media, onChange, add = true }: {
+  settings: Settings; kind: BookKind; uid: string; media: RecordMedia[]; onChange: () => void; add?: boolean
+}) {
+  const [view, setView] = useState<{ m: RecordMedia; url: string } | null>(null)
+  const [noPlay, setNoPlay] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!media.length && !add) return null
+  return (
+    <div className="media-strip">
+      {media.map((m) => <Thumb key={m.uid} settings={settings} m={m} onOpen={(url) => setView({ m, url })} />)}
+      {add && (
+        <label className="thumb add no-print" title="Add a photo or video">
+          {busy ? '…' : '＋'}
+          <input type="file" accept="image/*,video/*" hidden onChange={(e) => {
+            const f = e.target.files?.[0]; if (!f) return
+            setBusy(true); setErr('')
+            addBookMedia(settings, kind, uid, f).then(onChange).catch((x: Error) => setErr(x.message)).finally(() => { setBusy(false); e.target.value = '' })
+          }} />
+        </label>
+      )}
+      {err && <span className="err">{err}</span>}
+      {view && (
+        <div className="scrim" onClick={() => setView(null)}>
+          <div className="sheet doc-view" onClick={(e) => e.stopPropagation()}>
+            <div className="cardhead"><h2 className="serif">{view.m.caption || (view.m.kind === 'video' ? 'Video' : 'Photo')}</h2>
+              <div className="row">
+                <button className="ghost small" onClick={async () => { if (await ask('Remove this from the record? The file stays in the farm folder.')) dropBookMedia(settings, view.m.uid).then(() => { setView(null); onChange() }) }}>Remove</button>
+                <button className="ghost" onClick={() => { setView(null); setNoPlay(false) }}>Close</button></div></div>
+            {view.m.kind === 'video' ? (noPlay
+              ? <p className="hint">This video can't play inside the app: the phone saved it in a format (VP9) the app's viewer can't read. The file is kept with the record; open it in a video player such as VLC, or add a frame from it as a photo.</p>
+              : <video src={view.url} controls autoPlay onError={() => setNoPlay(true)} />) : view.m.kind === 'photo' ? <img src={view.url} alt={view.m.caption ?? ''} /> : <iframe title="Paper" src={view.url} />}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,36 @@
+name: Something isn't working
+description: A problem in the desktop app, the phone app or the engine
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please **don't include private details**: your farm's name or place, people's names, pairing codes,
+        or photos of papers. A screenshot is welcome if it shows none of these.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      multiple: true
+      options: [Desktop app on a Mac, Desktop app on Windows, Desktop app on Linux, Phone app on Android, Phone app on iPhone, In a browser from my server, My own server]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In the desktop app, Settings (bottom left). On the phone, Settings (at the bottom).
+      placeholder: 0.9.0
+  - type: textarea
+    id: log
+    attributes:
+      label: What the farm's log says (optional)
+      description: Settings › Your farm shows where the log is. Paste the last lines; it never holds your codes.
+      render: text

@@ -1,0 +1,346 @@
+// Plan my farm: choose goals, Claude (or the computer model) drafts a plan in metres, accept lines one by one.
+// Accepted lines become planned plants on the map (dashed rings). The plan map here is drawn in metres from one
+// corner; the spots are turned back into map places on this computer, so no map coordinates or farm name ever
+// leave it. Here they are drawn on the real farm map.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as maplibregl from 'maplibre-gl'
+import { baseStyle, useSatellite, type Basemap } from './basemaps'
+import { BasemapPicker } from './map/Basemaps'
+import { withFarm } from './farmLayers'
+import { copyPlan, decidePlan, draftPlan, dropPlan, getPlans, planToPlanner, renamePlan, setDesigner, type Settings } from './farm'
+import { printPage } from './Certs'
+import { ask as confirm } from './lib/ask'
+import type { FarmData, Plan, PlanItem, Plans } from './types'
+
+const HUES = ['#2f7d4f', '#c2702a', '#3f6fb5', '#a04a8a', '#8a8a22', '#2a8f8f', '#b5484a', '#6b5bb5', '#5f7f2a', '#9a6a3a', '#3a7f6a', '#7a4a2a']
+const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+const dueWord = (d: string | null) => d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.slice(0, 4) !== String(new Date().getFullYear()) ? 'numeric' : undefined }) : 'someday'
+const byWho = (b: string) => (b.startsWith('local:') ? `the computer model (${b.slice(6)})` : b.includes('haiku') ? 'Claude Haiku' : b === 'test' ? 'a test' : 'Claude Opus')
+
+/** The plan on the real farm map: the chosen background (plain, map or satellite), the farm's drawn areas, lines and
+ *  plants, and each plan line's spots in its own colour and number. Hover a line to light its spots; click a spot to
+ *  find its line. */
+function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmData | null; settings: Settings; plan?: Plan; focus: string | null; setFocus: (u: string | null) => void; onMap?: (m: maplibregl.Map | null) => void }) {
+  const el = useRef<HTMLDivElement>(null)
+  const [map, setMap] = useState<maplibregl.Map | null>(null)
+  const [bm, setBm] = useState<Basemap>(() => (localStorage.getItem('farmstories.basemap') as Basemap) || 'plain')
+  const { picture } = useSatellite(settings)
+  const fc = useMemo(() => ({
+    type: 'FeatureCollection' as const,
+    features: (plan?.items ?? []).flatMap((it, n) => it.status === 'declined' ? [] : (it.map ?? []).map((ll) => ({
+      type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: ll },
+      properties: { uid: it.uid, n: n + 1, colour: HUES[n % HUES.length], on: it.status === 'accepted' ? 1 : 0 },
+    }))),
+  }), [plan])
+  const fcRef = useRef(fc)
+  fcRef.current = fc
+  useEffect(() => {
+    if (!el.current || !data) return
+    const m = new maplibregl.Map({ container: el.current, style: { version: 8, sources: {}, layers: [] }, attributionControl: { compact: true } })
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    m.on('click', 'plan-pts', (e: maplibregl.MapLayerMouseEvent) => {
+      const u = e.features?.[0]?.properties?.uid
+      if (u) { setFocus(String(u)); document.getElementById(`pl-${u}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+    })
+    m.on('mouseenter', 'plan-pts', () => (m.getCanvas().style.cursor = 'pointer'))
+    m.on('mouseleave', 'plan-pts', () => (m.getCanvas().style.cursor = ''))
+    setMap(m)
+    onMap?.(m)
+    return () => { onMap?.(null); m.remove(); setMap(null) }
+  }, [data, setFocus, onMap])
+  useEffect(() => {
+    if (!map || !data) return
+    localStorage.setItem('farmstories.basemap', bm)
+    map.setStyle(baseStyle(bm, picture), {
+      transformStyle: (_p, next) => {
+        const st = withFarm(next as maplibregl.StyleSpecification, data, bm)
+        return {
+          ...st,
+          sources: { ...st.sources, plan: { type: 'geojson', data: fcRef.current } },
+          layers: [...st.layers,
+            { id: 'plan-halo', type: 'circle', source: 'plan', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 5, 19, 13], 'circle-color': '#ffffff', 'circle-opacity': 0.85 } },
+            { id: 'plan-pts', type: 'circle', source: 'plan', paint: {
+              'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 3.5, 19, 10],
+              'circle-color': ['case', ['==', ['get', 'on'], 1], ['get', 'colour'], 'rgba(255,255,255,0.15)'],
+              'circle-stroke-color': ['get', 'colour'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 15, 1.5, 19, 3] } },
+            { id: 'plan-num', type: 'symbol', source: 'plan', minzoom: 17.5, layout: { 'text-field': ['to-string', ['get', 'n']], 'text-size': 12, 'text-font': ['Noto Sans Bold'], 'text-allow-overlap': false },
+              paint: { 'text-color': '#ffffff', 'text-halo-color': ['get', 'colour'], 'text-halo-width': 1.2 } },
+          ],
+        } as maplibregl.StyleSpecification
+      },
+    })
+  }, [map, bm, picture, data])
+  // New plan or a decision: swap the spots and fit the farm and the plan.
+  useEffect(() => {
+    if (!map) return
+    const go = () => {
+      (map.getSource('plan') as maplibregl.GeoJSONSource | undefined)?.setData(fc)
+      const b = new maplibregl.LngLatBounds()
+      for (const f of fc.features) b.extend(f.geometry.coordinates as [number, number])
+      for (const f of (data?.['spots.geojson']?.features ?? []) as { geometry?: { coordinates?: [number, number] } }[]) if (f.geometry?.coordinates) b.extend(f.geometry.coordinates)
+      if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 19, duration: 0 })
+    }
+    if (map.isStyleLoaded() && map.getSource('plan')) go()
+    else map.once('idle', go)
+  }, [map, fc, data])
+  // Light the focused line's spots, dim the rest.
+  useEffect(() => {
+    if (!map || !map.getLayer('plan-pts')) return
+    const op = focus ? ['case', ['==', ['get', 'uid'], focus], 1, 0.25] : 1
+    map.setPaintProperty('plan-pts', 'circle-opacity', op as maplibregl.ExpressionSpecification)
+    map.setPaintProperty('plan-pts', 'circle-stroke-opacity', op as maplibregl.ExpressionSpecification)
+  }, [map, focus])
+  return (
+    <div className="plan-mapbox">
+      <div ref={el} className="planmap-gl" />
+      <BasemapPicker value={bm} onChange={setBm} picture={picture} />
+      {!data && <p className="hint plan-nomap">The farm map is still loading.</p>}
+    </div>
+  )
+}
+
+function Line({ it, n, busy, decide, focus, setFocus, toPlanner }: { it: PlanItem; n: number; busy: boolean; decide: (s: PlanItem['status']) => void; focus: string | null; setFocus: (u: string | null) => void; toPlanner: () => void }) {
+  return (
+    <article id={`pl-${it.uid}`} className={`fcard planline s-${it.status} ${focus === it.uid ? 'focus' : ''}`} onMouseEnter={() => setFocus(it.uid)} onMouseLeave={() => setFocus(null)}>
+      <header>
+        <i className="num" style={{ background: HUES[n % HUES.length] }}>{n + 1}</i>
+        <div>
+          <h3>{it.count} × {it.what}</h3>
+          <p className="meta">{[it.layer, it.area, it.season, it.spacing_m ? `${it.spacing_m} m apart` : ''].filter(Boolean).join(' · ')}</p>
+        </div>
+      </header>
+      {it.why && <p>{it.why}</p>}
+      {it.guild && it.guild !== '-' && <p className="guild"><b>Guild</b> {it.guild}</p>}
+      <footer>
+        {it.status === 'draft' && <>
+          <button className="solid" disabled={busy} onClick={() => decide('accepted')} title={`Adds ${it.count} planned plants to the farm's planting records, shown dashed on the map. They become living plants when you log the planting.`}>Add {it.count} planned plants</button>
+          <button className="ghost" disabled={busy} onClick={() => decide('declined')}>Leave out</button>
+        </>}
+        {it.status === 'accepted' && <><span className="ok">✓ {it.plantings.length || it.count} planned plants on the farm</span><button className="ghost" disabled={busy} onClick={() => decide('draft')}>Undo</button></>}
+        {it.status === 'declined' && <><span className="faint">Left out</span><button className="ghost" disabled={busy} onClick={() => decide('draft')}>Bring back</button></>}
+        {it.status !== 'declined' && (it.task
+          ? <span className={`pl-task ${it.task.status === 'done' ? 'done' : ''}`} title="A task in the Planner, with steps: get the plants, mark the spots, plant, log it">
+              📋 {it.task.status === 'done' ? 'Done in the Planner' : `In the Planner · ${dueWord(it.task.due)}`}</span>
+          : <button className="ghost pl-add" disabled={busy} onClick={toPlanner} title="A task in the Planner, due when its season starts">＋ Planner</button>)}
+      </footer>
+    </article>
+  )
+}
+
+/** The plan on paper: the map as it is on screen, then every line with a box to tick in the field. */
+function PlanSheet({ plan, goals, snap }: { plan: Plan; goals: Record<string, string>; snap: string | null }) {
+  const word = { draft: 'To decide', accepted: 'Added', declined: 'Left out' } as const
+  return (
+    <section className="print-only plan-sheet">
+      <p className="ps-eyebrow">Plan my farm · printed {when(new Date().toISOString())}</p>
+      <h1>{plan.name}</h1>
+      <p className="ps-meta">Drafted {when(plan.at)} by {byWho(plan.by)} · {plan.goals.map((g) => goals[g] ?? g).join(' · ')}</p>
+      {plan.summary && <p className="ps-sum">{plan.summary}</p>}
+      {snap && <img className="ps-map" src={snap} alt="The plan on the farm map" />}
+      <table>
+        <thead><tr><th aria-label="Done" /><th>#</th><th>What</th><th>Where</th><th>When</th><th>Why</th><th>Now</th></tr></thead>
+        <tbody>
+          {plan.items.map((it, n) => (
+            <tr key={it.uid} className={it.status}>
+              <td className="ps-box">☐</td>
+              <td><i className="num" style={{ background: HUES[n % HUES.length] }}>{n + 1}</i></td>
+              <td><b>{it.count} × {it.what}</b>{(it.layer || it.spacing_m) && <><br /><span>{[it.layer, it.spacing_m ? `${it.spacing_m} m apart` : ''].filter(Boolean).join(' · ')}</span></>}</td>
+              <td>{it.area || '·'}</td>
+              <td>{it.season || '·'}{it.task && <><br /><span>Planner: {dueWord(it.task.due)}</span></>}</td>
+              <td>{it.why}{it.guild && it.guild !== '-' && <><br /><span>Guild: {it.guild}</span></>}</td>
+              <td>{word[it.status]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="ps-notes"><b>Notes from the field</b></div>
+    </section>
+  )
+}
+
+export function PlanPage({ settings, live, data, onChanged, go }: { settings: Settings; live: boolean; data: FarmData | null; onChanged: () => void; go?: (v: 'planner') => void }) {
+  const [p, setP] = useState<Plans | null>(null)
+  const [goals, setGoals] = useState<string[]>(['birds', 'soil'])
+  const [note, setNote] = useState('')
+  const [use, setUse] = useState<'auto' | 'claude' | 'local'>('auto')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [which, setWhich] = useState<string | null>(null)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [show, setShow] = useState<'all' | 'draft' | 'accepted' | 'declined'>('all')
+  const [naming, setNaming] = useState<string | null>(null)
+  const [said, setSaid] = useState('')
+  const [snap, setSnap] = useState<string | null>(null)
+  const mapRef = useRef<maplibregl.Map | null>(null)
+  const onMap = useCallback((m: maplibregl.Map | null) => { mapRef.current = m }, [])
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(''), 6000); return () => clearTimeout(t) }, [said])
+  useEffect(() => {
+    if (live) getPlans(settings).then(setP).catch((e: Error) => setErr(e.message))
+  }, [settings, live])
+  const plan = useMemo(() => p?.plans.find((x) => x.uid === which) ?? p?.plans[0], [p, which])
+  if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to plan it.</p></div>
+  if (!p) return <div className="page">{err ? <p className="err">{err}</p> : <p className="hint">Opening the plans…</p>}</div>
+
+  const ask = async () => {
+    setBusy(true); setErr('')
+    try { const out = await draftPlan(settings, goals, note, use); setP(out); setWhich(out.plans[0]?.uid ?? null); setAsking(false); setShow('all') } catch (e) { setErr((e as Error).message) }
+    setBusy(false)
+  }
+  const decide = async (uid: string, s: PlanItem['status']) => {
+    setBusy(true)
+    try { const out = await decidePlan(settings, uid, s); setP({ ...p, plans: p.plans.map((x) => out.plans.find((y) => y.uid === x.uid) ?? x) }); onChanged() } catch (e) { setErr((e as Error).message) }
+    setBusy(false)
+  }
+  const pdc = async (on: boolean) => {
+    const d = await setDesigner(settings, { ...p.designer, pdc: on }); setP({ ...p, designer: d })
+  }
+  const accepted = plan?.items.filter((i) => i.status === 'accepted').length ?? 0
+  const open = plan?.items.filter((i) => i.status === 'draft') ?? []
+  const planned = plan?.items.filter((i) => i.status === 'accepted').reduce((n, i) => n + (i.plantings.length || i.count), 0) ?? 0
+  const addAll = async () => { for (const it of open) await decide(it.uid, 'accepted') }
+  const showAsk = asking || !plan
+  const toPlan = plan?.items.filter((i) => i.status !== 'declined' && !i.task) ?? []
+  const inPlanner = plan?.items.filter((i) => i.task).length ?? 0
+  const run = async (f: () => Promise<Plans>, msg?: (o: Plans) => string) => {
+    setBusy(true); setErr('')
+    try { const out = await f(); setP(out); if (msg) setSaid(msg(out)); return out } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  const rename = async () => {
+    if (!plan || naming === null) return
+    if (naming.trim() && naming.trim() !== plan.name) await run(() => renamePlan(settings, plan.uid, naming))
+    setNaming(null)
+  }
+  const copy = async () => {
+    if (!plan) return
+    const out = await run(() => copyPlan(settings, plan.uid), () => 'A copy to try another version: its lines are to decide again.')
+    if (out && 'made' in out) setWhich(String(out.made))
+  }
+  const drop = async () => {
+    if (!plan) return
+    const left = plan.items.filter((i) => i.status === 'accepted').reduce((n, i) => n + (i.plantings.length || i.count), 0)
+    if (!await confirm(`Delete the plan \u201c${plan.name}\u201d?\n\n${left ? `The ${left} planned plants it added stay on the farm map (undo its lines first to take them off). ` : ''}${inPlanner ? 'Its tasks stay in the Planner. ' : ''}The farm file keeps it, marked deleted.`, 'Delete the plan')) return
+    await run(() => dropPlan(settings, plan.uid), () => 'Plan deleted.')
+    setWhich(null)
+  }
+  const toPlanner = (items?: string[]) => plan && run(() => planToPlanner(settings, plan.uid, items),
+    (o) => { const n = (o as Plans & { added: number }).added; return n ? `${n} ${n === 1 ? 'task' : 'tasks'} added to the Planner, in the list \u201c🌱 ${plan.name}\u201d, each due when its season starts.` : 'Those lines are in the Planner already.' })
+  // The map is drawn by the graphics card, so it is pictured first, then the page prints with the picture.
+  const print = () => {
+    const m = mapRef.current
+    if (!m) { printPage(); return }
+    m.once('render', () => {
+      try { setSnap(m.getCanvas().toDataURL('image/png')) } catch { setSnap(null) }
+      setTimeout(printPage, 250)
+    })
+    m.triggerRepaint()
+  }
+
+  return (
+    <div className="page plan">
+      {plan && <PlanSheet plan={plan} goals={p.goals} snap={snap} />}
+      <div className="fp-head plan-top no-print">
+        <div>
+          <p className="eyebrow">Plan my farm</p>
+          <h1 className="serif">{plan ? 'Your plan' : 'Plan what to plant next'}</h1>
+          <ol className="plan-steps">
+            <li className={showAsk ? 'on' : 'done'}>Choose what the farm needs</li>
+            <li className={!showAsk && open.length ? 'on' : !showAsk ? 'done' : ''}>Look at each line on the map</li>
+            <li className={!showAsk && !open.length ? 'on' : ''}>Add the ones you like: they become planned plants</li>
+          </ol>
+        </div>
+        {plan && !asking && <button className="ghost" onClick={() => setAsking(true)}>Draft a new plan</button>}
+      </div>
+      {p.plans.length > 0 && (
+        <nav className="plan-shelf no-print" aria-label="Your plans">
+          {p.plans.map((x) => {
+            const added = x.items.filter((i) => i.status === 'accepted').length
+            const tasks = x.items.filter((i) => i.task).length
+            return (
+              <button key={x.uid} className={`ps-card ${plan?.uid === x.uid && !asking ? 'on' : ''}`} aria-pressed={plan?.uid === x.uid}
+                onClick={() => { setWhich(x.uid); setAsking(false); setShow('all'); setNaming(null) }}>
+                <b>{x.name}</b>
+                <span>{when(x.at)} · {x.items.length} lines</span>
+                <span className="ps-bar"><i style={{ width: `${x.items.length ? (added / x.items.length) * 100 : 0}%` }} /></span>
+                <span>{added} added{tasks ? ` · 📋 ${tasks} in the Planner` : ''}</span>
+              </button>
+            )
+          })}
+          <button className={`ps-card ps-new ${asking ? 'on' : ''}`} onClick={() => setAsking(true)}><b>＋ A new plan</b><span>Choose goals, get a draft</span></button>
+        </nav>
+      )}
+      {showAsk && <section className="plan-ask fcard no-print">
+        <h2 className="serif">What should the farm do next?</h2>
+        <div className="chips" role="group" aria-label="Goals">
+          {Object.entries(p.goals).map(([k, v]) => (
+            <button key={k} className={`chip ${goals.includes(k) ? 'on' : ''}`} aria-pressed={goals.includes(k)}
+              onClick={() => setGoals(goals.includes(k) ? goals.filter((g) => g !== k) : [...goals, k])}>{v}</button>
+          ))}
+        </div>
+        <textarea rows={3} placeholder="Anything else? e.g. the east edge floods in August; we'd like more shade by the house." value={note} onChange={(e) => setNote(e.target.value)} />
+        <div className="plan-go">
+          <label className="pdc"><input type="checkbox" checked={p.designer.pdc} onChange={(e) => pdc(e.target.checked)} /> I hold a Permaculture Design Certificate <span className="faint">(zones, sectors and guilds in the plan)</span></label>
+          <div className="seg" role="radiogroup" aria-label="Who drafts">
+            {(['auto', 'claude', 'local'] as const).map((u) => (
+              <button key={u} role="radio" aria-checked={use === u} className={use === u ? 'on' : ''} onClick={() => setUse(u)}>
+                {u === 'auto' ? 'Claude, else computer' : u === 'claude' ? 'Claude only' : 'Computer only (offline)'}
+              </button>
+            ))}
+          </div>
+          <button className="solid big" disabled={busy || !goals.length} onClick={ask}>{busy ? 'Drafting… (a minute or two)' : 'Draft a plan'}</button>
+        </div>
+        {err && <p className="err">{err}</p>}
+        <p className="hint">The planner sees the farm in metres from one corner, what grows where and the usual weather. It never sees the farm's name, its place on the map, land records or rare plants.</p>
+        {plan && <button className="ghost" onClick={() => setAsking(false)}>Back to the plan</button>}
+      </section>}
+
+      {plan ? (
+        <section className="plan-body no-print">
+          <div className="plan-map fcard">
+            <PlanMap data={data} settings={settings} plan={plan} focus={focus} setFocus={setFocus} onMap={onMap} />
+            <p className="legend"><span className="lg-ring" /> a spot to decide <span className="lg-dot" /> added as planned · numbers match the lines · click a spot to find its line</p>
+          </div>
+          <div className="plan-lines">
+            <header className="plan-head">
+              <div>
+                {naming === null
+                  ? <h2 className="serif plan-name">{plan.name} <button className="ghost icon" onClick={() => setNaming(plan.name)} aria-label="Rename the plan" title="Rename">✎</button></h2>
+                  : <form className="plan-rename" onSubmit={(e) => { e.preventDefault(); rename() }}>
+                      <input autoFocus value={naming} maxLength={80} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)} aria-label="The plan's name" />
+                      <button className="solid" disabled={busy || !naming.trim()}>Save</button>
+                      <button type="button" className="ghost" onClick={() => setNaming(null)}>Cancel</button>
+                    </form>}
+                <p className="eyebrow">Drafted {when(plan.at)} by {byWho(plan.by)} · kept in the farm file</p>
+                <div className="plan-actions">
+                  {toPlan.length > 0
+                    ? <button className="solid" disabled={busy} onClick={() => toPlanner()} title="Each line not left out becomes a task with steps, due when its season starts">📋 Add to the Planner ({toPlan.length})</button>
+                    : inPlanner > 0 && <button className="ghost" onClick={() => go?.('planner')}>📋 All in the Planner: open it</button>}
+                  <button className="ghost" onClick={print}>🖨 Print</button>
+                  <button className="ghost" disabled={busy} onClick={copy} title="Try another version without changing this one">⧉ Make a copy</button>
+                  <button className="ghost danger" disabled={busy} onClick={drop}>Delete</button>
+                </div>
+                {said && <p className="ok plan-said" role="status">{said}{said.includes('Planner') && go && <> <button className="link" onClick={() => go('planner')}>Open the Planner</button></>}</p>}
+                {err && !showAsk && <p className="err">{err}</p>}
+                {plan.summary && <p className="serif lede">{plan.summary}</p>}
+                <div className="plan-progress"><span style={{ width: `${plan.items.length ? (accepted / plan.items.length) * 100 : 0}%` }} /></div>
+                <p className="hint">{accepted} of {plan.items.length} lines added{planned ? `: ${planned} planned plants on the farm` : ''}. Added plants go into the farm's planting records as planned (dashed on the map) and become living plants when you log the planting.</p>
+              </div>
+            </header>
+            <div className="plan-tools">
+              <div className="seg" role="radiogroup" aria-label="Show">
+                {([['all', 'All'], ['draft', `To decide (${open.length})`], ['accepted', `Added (${accepted})`], ['declined', 'Left out']] as const).map(([k, l]) =>
+                  <button key={k} role="radio" aria-checked={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}
+              </div>
+              {open.length > 1 && <button className="ghost" disabled={busy} onClick={addAll}>Add all {open.length}</button>}
+            </div>
+            <div className="planlines">
+              {plan.items.map((it, n) => (show === 'all' || it.status === show) && <Line key={it.uid} it={it} n={n} busy={busy} decide={(s) => decide(it.uid, s)} focus={focus} setFocus={setFocus} toPlanner={() => toPlanner([it.uid])} />)}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <p className="hint no-print">No plans yet. Choose goals and press Draft a plan.</p>
+      )}
+    </div>
+  )
+}

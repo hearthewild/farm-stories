@@ -1,0 +1,124 @@
+// Undo for the whole app. Every save is recorded by the engine (see engine/farmstories/changes.py):
+// - after a save, a small note offers "Undo" for a few seconds;
+// - Cmd-Z and Shift-Cmd-Z undo and redo anywhere outside a text box (the map keeps its own, for drawing);
+// - Recent changes lists them all, each with Undo or Redo.
+import { KEY } from './lib/paths'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { listChanges, undoChange, type Change, type ChangeNote, type Settings } from './farm'
+
+type Toast = { text: string; act?: { label: string; run: () => void }; err?: boolean }
+
+const typing = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+}
+
+export function UndoHost({ settings, live, skipKeys, onChanged }: { settings: Settings; live: boolean; skipKeys: boolean; onChanged: () => void }) {
+  const [toast, setToast] = useState<Toast | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const busy = useRef(false)
+  const show = useCallback((t: Toast | null, ms = 8000) => {
+    window.clearTimeout(timer.current)
+    setToast(t)
+    if (t) timer.current = window.setTimeout(() => setToast(null), ms)
+  }, [])
+
+  const run = useCallback(async (id: number | null, want: 'undo' | 'redo') => {
+    if (busy.current) return
+    busy.current = true
+    try {
+      const r = await undoChange(settings, id, want)
+      onChanged()
+      show(r.kind === 'undo'
+        ? { text: r.label, act: { label: 'Redo', run: () => run(null, 'redo') } }
+        : { text: r.label, act: { label: 'Undo', run: () => run(null, 'undo') } })
+    } catch (e) {
+      show({ text: (e as Error).message, err: true }, 10000)
+    } finally { busy.current = false }
+  }, [settings, onChanged, show])
+
+  // after a save: "Saved … Undo"
+  useEffect(() => {
+    const on = (e: Event) => {
+      const n = (e as CustomEvent<ChangeNote>).detail
+      if (n.path.startsWith('/map/')) return  // the map has its own undo, with its own note
+      show({ text: n.label, act: { label: 'Undo', run: () => run(n.id, 'undo') } })
+    }
+    window.addEventListener('farmstories-change', on)
+    return () => window.removeEventListener('farmstories-change', on)
+  }, [run, show])
+
+  // Cmd-Z / Shift-Cmd-Z
+  useEffect(() => {
+    if (!live) return
+    const on = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'z' || skipKeys || typing(e.target)) return
+      e.preventDefault()
+      run(null, e.shiftKey ? 'redo' : 'undo')
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [live, skipKeys, run])
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  if (!toast) return null
+  return (
+    <div className={`undo-toast${toast.err ? ' err' : ''}`} role="status" aria-live="polite">
+      <span>{toast.text}</span>
+      {toast.act && <button onClick={() => { const a = toast.act!; show(null); a.run() }}>{toast.act.label}</button>}
+      <button className="x" aria-label="Close" onClick={() => show(null)}>×</button>
+    </div>
+  )
+}
+
+const when = (at: string) => {
+  const d = new Date(at)
+  const today = new Date().toDateString() === d.toDateString()
+  const t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return today ? t : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${t}`
+}
+
+/** Every recent change, newest first, each with Undo (or Redo once undone). */
+export function RecentChanges({ settings, onChanged, onClose }: { settings: Settings; onChanged: () => void; onClose: () => void }) {
+  const [list, setList] = useState<Change[] | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState<number | null>(null)
+  const [why, setWhy] = useState<Record<number, string>>({})
+  const load = useCallback(() => {
+    listChanges(settings).then((r) => { setList(r.changes); setErr('') }).catch((e: Error) => setErr(e.message))
+  }, [settings])
+  useEffect(load, [load])
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [onClose])
+  const act = async (c: Change) => {
+    setBusy(c.id); setWhy({ ...why, [c.id]: '' })
+    try { await undoChange(settings, c.id, c.can); onChanged(); load() }
+    catch (e) { setWhy({ ...why, [c.id]: (e as Error).message }) }
+    finally { setBusy(null) }
+  }
+  return (
+    <div className="scrim" onClick={onClose}>
+      <article className="sheet changes-sheet" onClick={(e) => e.stopPropagation()} aria-label="Recent changes">
+        <button className="kind-x" aria-label="Close" onClick={onClose}>×</button>
+        <h2>Recent changes</h2>
+        <p className="hint">Everything saved on this farm, newest first. Undo puts it back as it was; {KEY.mod}Z does the latest.
+          A change made since to the same thing has to be undone first.</p>
+        {err && <p className="err">{err}</p>}
+        {list && !list.length && <p className="hint">Nothing changed yet. Saves from now on show up here.</p>}
+        <ol className="changes-list">
+          {list?.map((c) => (
+            <li key={c.id} className={c.state === 'undone' ? 'undone' : ''}>
+              <div className="cl-when">{when(c.at)}{c.device && !c.device.startsWith('desktop') ? ' · from another device' : ''}</div>
+              <div className="cl-what">{c.label}{c.state !== 'done' && c.since && <span className="cl-state"> · {c.state} {when(c.since)}</span>}</div>
+              <button className="ghost" disabled={busy != null} onClick={() => act(c)}>{busy === c.id ? '…' : c.can === 'undo' ? 'Undo' : 'Redo'}</button>
+              {why[c.id] && <p className="pt-err cl-why" role="alert">{why[c.id]}</p>}
+            </li>
+          ))}
+        </ol>
+      </article>
+    </div>
+  )
+}

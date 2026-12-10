@@ -1,0 +1,28 @@
+# Optional "one address" door (docs/SELF-HOSTING.md): while the farmer's laptop holds the farm, requests that reach
+# this server are passed on to the laptop over the private network, so phones and browsers keep one address.
+# FARM_DOOR_TO in server.env: the laptop's private-network address and port, e.g. 100.101.102.103:8787 (an IP
+# address: the server may not resolve private-network names). Never runs together with farmstories.service.
+[Unit]
+Description=Farm Stories door to the farmer's laptop (while the laptop holds the farm)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+ConditionPathExists=!/srv/farmstories/farm/HELD
+Conflicts=farmstories.service
+
+[Service]
+Type=simple
+User=farm
+Group=farm
+EnvironmentFile=/srv/farmstories/server.env
+ExecStart=/usr/bin/socat TCP-LISTEN:${FARM_PORT},bind=127.0.0.1,reuseaddr,fork TCP:${FARM_DOOR_TO},connect-timeout=5
+Restart=on-failure
+RestartSec=15
+MemoryMax=64M
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

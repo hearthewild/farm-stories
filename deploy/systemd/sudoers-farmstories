@@ -1,0 +1,2 @@
+# /etc/sudoers.d/farmstories (mode 440): the farm user may start and stop the farm's own services, and nothing else.
+farm ALL=(root) NOPASSWD: /usr/bin/systemctl start farmstories.service, /usr/bin/systemctl stop farmstories.service, /usr/bin/systemctl start farm-door.service, /usr/bin/systemctl stop farm-door.service, /usr/bin/systemctl start farmstories-snapshot.service

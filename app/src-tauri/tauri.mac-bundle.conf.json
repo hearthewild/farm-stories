@@ -1,0 +1,19 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "resources": {
+      "engine-mac/": "engine/"
+    },
+    "category": "Utility",
+    "shortDescription": "Your farm's map, records and stories, kept on your own computer",
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "15.0",
+      "dmg": {
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
+    }
+  }
+}
