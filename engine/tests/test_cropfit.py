@@ -356,6 +356,11 @@ class CropFitTest(unittest.TestCase):
         self.assertIn("soil_and_crop_fit", planner.SYSTEM)
 
     def test_every_crop_is_well_formed(self):
+        # the table says which version it is and where its numbers come from
+        self.assertEqual(cropfit.table()["version"], 1)
+        self.assertTrue(cropfit.table()["sources"])
+        self.assertIn("Maas", cropfit.table()["about"])
+        self.assertNotIn("no outside list copied", cropfit.table()["about"])
         for c in cropfit.crops():
             for k in ("ph", "rain_mm", "temp_c"):
                 self.assertEqual(c[k], sorted(c[k]), c["name"] + " " + k)

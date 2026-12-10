@@ -1,5 +1,37 @@
 {
- "about": "What common farm crops need: soil pH, rain, warmth, texture, drainage and salt. Written for Farm Stories from general farming knowledge (no outside list copied). Ranges are wide on purpose: [too little, best from, best to, too much]. Rain is a year's rain for perennials and the rain of the four-month growing season for seasonal crops. Each crop has an emoji to show it by. A farm's own experience always wins over this table. Life (annual, biennial, perennial) and form (tree, palm, shrub, climber, herb, grass, ground cover) follow the plants' botanical descriptions, as in Plants of the World Online (Royal Botanic Gardens, Kew); the form words are the planner's layer words. \"stays\" says how long the crop stays in the ground on a farm: one season, or years.",
+ "about": "What common farm crops need: soil pH, rain, warmth, texture, drainage and salt, for a first sorting of what suits a farm. Ranges are wide on purpose: [too little, best from, best to, too much]. Rain is a year's rain for perennials and the rain of the four-month growing season for seasonal crops. The pH, rain, warmth, texture and drainage ranges are approximate general ranges for planning, written for Farm Stories from general farming knowledge: check them against local advice. Salt (salt_ec: the soil's EC in dS/m above which yield starts to fall) follows Maas & Hoffman's salt-tolerance thresholds, as tabulated in FAO Irrigation and Drainage Paper 29, for the crops listed there; for the others it is an approximate value for planning. Life (annual, biennial, perennial) and form (tree, palm, shrub, climber, herb, grass, ground cover) follow the plants' botanical descriptions, as in Plants of the World Online (Royal Botanic Gardens, Kew); the form words are the planner's layer words. \"stays\" says how long the crop stays in the ground on a farm: one season, or years. Each crop has an emoji to show it by. A farm's own experience always wins over this table.",
+ "version": 1,
+ "sources": [
+  {
+   "for": [
+    "salt_ec"
+   ],
+   "source": "Maas & Hoffman's crop salt-tolerance thresholds, as tabulated in FAO Irrigation and Drainage Paper 29 (Water quality for agriculture, Ayers & Westcot)",
+   "note": "for the crops listed there; the others are approximate values for planning"
+  },
+  {
+   "for": [
+    "life",
+    "form"
+   ],
+   "source": "Plants of the World Online, Royal Botanic Gardens, Kew",
+   "url": "https://powo.science.kew.org"
+  },
+  {
+   "for": [
+    "ph",
+    "rain_mm",
+    "temp_c",
+    "textures",
+    "drainage",
+    "shade",
+    "legume",
+    "feeder"
+   ],
+   "source": "General farming knowledge, written for Farm Stories",
+   "note": "approximate general ranges for planning, to be checked locally"
+  }
+ ],
  "crops": [
   {
    "name": "Rice",

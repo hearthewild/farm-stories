@@ -64,9 +64,14 @@ GROUND_RULE = ("A first sorting, not a promise: try a new crop on a small patch 
 
 
 @lru_cache(maxsize=None)
-def crops() -> List[Dict[str, Any]]:
+def table() -> Dict[str, Any]:
+    """The crop table: its "about", "version", "sources" (what each part was checked against) and "crops"."""
     with open(os.path.join(os.path.dirname(__file__), "crops.json"), encoding="utf-8") as f:
-        return json.load(f)["crops"]
+        return json.load(f)
+
+
+def crops() -> List[Dict[str, Any]]:
+    return table()["crops"]
 
 
 def _meta(con: sqlite3.Connection, k: str) -> Optional[str]:
