@@ -19,8 +19,9 @@ concurrency:
 
 env:
   # The Python bundled into the app. scripts/build_windows_engine.py takes python.org's embeddable build of exactly
-  # the version setup-python installs here, and the engine's packages built for it.
-  PYTHON_VERSION: '3.13'
+  # the version setup-python installs here, checked against its sha256 there (EMBED_SHA256: change both together),
+  # and the engine's packages from engine/requirements.lock.
+  PYTHON_VERSION: '3.13.17'
 
 jobs:
   windows:

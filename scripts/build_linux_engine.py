@@ -5,8 +5,8 @@
                                                       (PSF licence for Python; its own libraries' licences are listed in
                                                       the download): relocatable, needs only glibc 2.17 or newer, never
                                                       the computer's own Python
-  lib/python3.XX/site-packages/                       engine/requirements.txt, as manylinux wheels (rasterio carries GDAL),
-                                                      and tzdata: time zone names even where the system has none
+  lib/python3.XX/site-packages/                       engine/requirements.lock, as manylinux wheels (rasterio carries GDAL),
+                                                      tzdata among them: time zone names even where the system has none
   lib/python3.XX/site-packages/farmstories/           the engine itself, compiled ahead (no __pycache__ written later)
 
 The app starts it as  engine/bin/python3 -X utf8 -u -m farmstories serve FARM.gpkg  (app/src-tauri/src/farm.rs,
@@ -32,10 +32,26 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "engine")
 DEFAULT_OUT = os.path.join(ROOT, "app", "src-tauri", "engine-linux")
-# One standalone Python, pinned: the release (a date) and the Python version in it. Change both together, from
+# One standalone Python, pinned: the release (a date), the Python version in it, and the sha256 of each download the
+# builds take (from the release's SHA256SUMS; the v0.9.1 builds saw the same for both Macs and Linux x86_64). Change all
+# three together, from
 # https://github.com/astral-sh/python-build-standalone/releases (the same Python 3.13 line as the Windows build).
 RELEASE = "20261208"
 VERSION = "3.13.18"
+PYTHON_SHA256 = {
+    "cpython-3.13.18+20261208-aarch64-apple-darwin-install_only_stripped.tar.gz":
+        "84822e190b61355cb221ae0f376a29e386f0017e908876914c6bc0a15886b45a",
+    "cpython-3.13.18+20261208-x86_64-apple-darwin-install_only_stripped.tar.gz":
+        "6680a3d717b40d522eb4b5bc3ee564b12d78e1b9dfb4a04630d8f158640aa1d0",
+    "cpython-3.13.18+20261208-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz":
+        "a430cb35e503b93af0722a968e98e04eeb708b088de08b5c9961efe345cd7083",
+    "cpython-3.13.18+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz":
+        "7bbc44ee15a9fc40f164506682064d1014695a9cbec99e3c1cba7ae7e37a2f4b",
+}
+# The engine's packages and all they need, each pinned with its hashes (engine/requirements.lock, made from
+# requirements.txt: docs/DEVELOPING.md). A build installs exactly these, never whatever PyPI has that day.
+LOCK = os.path.join(ENGINE, "requirements.lock")
+PIP_LOCKED = ["--only-binary=:all:", "--require-hashes", "-r", LOCK]
 CHECK = ("import farmstories.sync, farmstories.backup, cryptography, rasterio, numpy, pypdf, openpyxl, anthropic, "
          "sqlite3, ssl, zoneinfo; zoneinfo.ZoneInfo('Asia/Kolkata'); "
          "print('engine ok: Python', __import__('platform').python_version(), 'SQLite', sqlite3.sqlite_version)")
@@ -53,6 +69,29 @@ def _sha256(path: str) -> str:
         for b in iter(lambda: f.read(1 << 20), b""):
             h.update(b)
     return h.hexdigest()
+
+
+def python_tarball(name: str, release: str, tmp: str, tarball: str = "") -> str:
+    """The standalone Python's .tar.gz (downloaded into tmp, or the one given), checked against PYTHON_SHA256. One that
+    isn't pinned there is checked against its release's own SHA256SUMS only, and never on GitHub Actions."""
+    base = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/" % release
+    if not tarball:
+        tarball = os.path.join(tmp, name)
+        _download(base + name, tarball)
+    want = PYTHON_SHA256.get(name)
+    if not want:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise SystemExit("%s is not pinned in PYTHON_SHA256 (scripts/build_linux_engine.py): a build on GitHub "
+                             "takes only a pinned Python" % name)
+        sums = os.path.join(tmp, "SHA256SUMS")
+        _download(base + "SHA256SUMS", sums)
+        with open(sums, encoding="ascii") as f:
+            want = {b[1].lstrip("*"): b[0] for b in (line.split() for line in f) if len(b) == 2}.get(name)
+        print("%s is not pinned in PYTHON_SHA256: checked against its release's own SHA256SUMS only" % name)
+    got = _sha256(tarball)
+    if got != want:
+        raise SystemExit("%s: sha256 %s, not the expected %s" % (name, got, want))
+    return tarball
 
 
 def _no_links(top: str) -> int:
@@ -80,25 +119,11 @@ def build(out: str, release: str, version: str, arch: str, tarball: str = "", pa
     short = "python%s.%s" % (parts[0], parts[1])
     native = sys.platform.startswith("linux") and platform.machine() == arch
     name = "cpython-%s+%s-%s-unknown-linux-gnu-install_only_stripped.tar.gz" % (version, release, arch)
-    base = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/" % release
     out = os.path.abspath(out)
     if os.path.exists(out):
         shutil.rmtree(out)
     with tempfile.TemporaryDirectory() as tmp:
-        if not tarball:
-            tarball = os.path.join(tmp, name)
-            _download(base + name, tarball)
-            sums = os.path.join(tmp, "SHA256SUMS")
-            _download(base + "SHA256SUMS", sums)
-            want = {}
-            with open(sums, encoding="ascii") as f:
-                for line in f:
-                    bits = line.split()
-                    if len(bits) == 2:
-                        want[bits[1].lstrip("*")] = bits[0]
-            got = _sha256(tarball)
-            if want.get(name) != got:
-                raise SystemExit("%s: sha256 %s is not the release's own %s" % (name, got, want.get(name)))
+        tarball = python_tarball(name, release, tmp, tarball)
         print("Standalone Python %s (%s, release %s), sha256 %s" % (version, arch, release, _sha256(tarball)), flush=True)
         with tarfile.open(tarball) as t:
             t.extractall(tmp, filter="tar") if hasattr(tarfile, "data_filter") else t.extractall(tmp)
@@ -124,8 +149,7 @@ def build(out: str, release: str, version: str, arch: str, tarball: str = "", pa
         print("Not on Linux %s: the packages, the compiling and the check need that machine. "
               "This folder is for looking at only." % arch)
     elif packages:
-        cmd = [py, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--no-compile",
-               "--only-binary=:all:", "-r", os.path.join(ENGINE, "requirements.txt"), "tzdata"]
+        cmd = [py, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--no-compile"] + PIP_LOCKED
         print(" ".join(cmd), flush=True)
         subprocess.run(cmd, check=True)
     # pip's command launchers (bin/pip, bin/normalizer...) name this build folder in their first line: of no use later
@@ -160,7 +184,7 @@ def main(argv=None) -> int:
     ap.add_argument("--python-version", default=VERSION, help="default %s" % VERSION)
     ap.add_argument("--arch", choices=("x86_64", "aarch64"), help="default: this computer's")
     ap.add_argument("--tarball", default="", help="the install_only_stripped .tar.gz already downloaded")
-    ap.add_argument("--no-packages", action="store_true", help="leave out engine/requirements.txt (a quick look only)")
+    ap.add_argument("--no-packages", action="store_true", help="leave out the engine's packages (a quick look only)")
     a = ap.parse_args(argv)
     m = platform.machine().lower()
     arch = a.arch or ("aarch64" if m in ("arm64", "aarch64") else "x86_64")

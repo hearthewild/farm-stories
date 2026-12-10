@@ -26,6 +26,12 @@ python3 -m venv .venv
 Other commands: `farmstories new FILE --name NAME` (an empty farm), `import SOURCE.gpkg FARM.gpkg` (a QGIS project),
 `export`, `computer-code FARM`, `serve --remote` (on a server, see [SELF-HOSTING.md](SELF-HOSTING.md)).
 
+The app builds install `engine/requirements.lock`: every package pinned, with its hashes, for every platform. After
+changing `requirements.txt`, or to take newer versions (add `--upgrade`), run from the repository root
+`uv pip compile engine/requirements.txt --universal --generate-hashes --python-version 3.13 -o engine/requirements.lock`
+and commit both files. The bundled Pythons are pinned by sha256 too: `PYTHON_SHA256` in `scripts/build_linux_engine.py`
+(Mac and Linux), and `EMBED_SHA256` in `scripts/build_windows_engine.py` with `PYTHON_VERSION` in `windows.yml`.
+
 Tests (about 420, four minutes):
 
 ```bash

@@ -4,7 +4,7 @@
   python.exe, python3XX.dll, python3XX.zip   Python's own embeddable build for Windows, from python.org (PSF licence):
                                              no installer, nothing written to the registry, the standard library zipped
   python3XX._pth                             which folders Python looks in: only these, never the computer's own
-  Lib/site-packages/                         engine/requirements.txt (and tzdata, the time zones Windows lacks)
+  Lib/site-packages/                         engine/requirements.lock (tzdata among them: the time zones Windows lacks)
   Lib/site-packages/farmstories/             the engine itself, compiled ahead (no __pycache__ written on a farmer's PC)
 
 The app starts it as  engine\\python.exe -X utf8 -u -m farmstories serve FARM.gpkg  (app/src-tauri/src/farm.rs).
@@ -12,7 +12,7 @@ The app starts it as  engine\\python.exe -X utf8 -u -m farmstories serve FARM.gp
 On Windows, with the Python of the version to bundle (the GitHub Actions build, .github/workflows/windows.yml):
     python scripts/build_windows_engine.py
 From a Mac or Linux, to look inside only (packages fetched for Windows, nothing run or compiled):
-    python3 scripts/build_windows_engine.py --python-version 3.13.9
+    python3 scripts/build_windows_engine.py --python-version 3.13.17
 """
 from __future__ import annotations
 
@@ -31,6 +31,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "engine")
 DEFAULT_OUT = os.path.join(ROOT, "app", "src-tauri", "engine-windows")
 ON_WINDOWS = os.name == "nt"
+# Python's embeddable build, pinned by its sha256 (python.org's download, the same the v0.9.2 build saw). windows.yml's
+# PYTHON_VERSION names the same version: change both together.
+EMBED_SHA256 = {
+    "python-3.13.17-embed-amd64.zip": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+}
+# The engine's packages and all they need, each pinned with its hashes (docs/DEVELOPING.md)
+LOCK = os.path.join(ENGINE, "requirements.lock")
 CHECK = ("import farmstories.sync, farmstories.backup, cryptography, rasterio, numpy, pypdf, openpyxl, anthropic, "
          "sqlite3, ssl, zoneinfo; zoneinfo.ZoneInfo('Asia/Kolkata'); "
          "print('engine ok: Python', __import__('platform').python_version(), 'SQLite', sqlite3.sqlite_version)")
@@ -67,10 +74,19 @@ def build(out: str, version: str, arch: str, embed_zip: str = "", packages: bool
         shutil.rmtree(out)
     os.makedirs(out)
     with tempfile.TemporaryDirectory() as tmp:
+        name = "python-%s-embed-%s.zip" % (version, arch)
         if not embed_zip:
-            embed_zip = os.path.join(tmp, "python-%s-embed-%s.zip" % (version, arch))
-            _download("https://www.python.org/ftp/python/%s/python-%s-embed-%s.zip" % (version, version, arch), embed_zip)
-        print("Embeddable Python %s (%s), sha256 %s" % (version, arch, _sha256(embed_zip)), flush=True)
+            embed_zip = os.path.join(tmp, name)
+            _download("https://www.python.org/ftp/python/%s/%s" % (version, name), embed_zip)
+        got, want = _sha256(embed_zip), EMBED_SHA256.get(name)
+        print("Embeddable Python %s (%s), sha256 %s" % (version, arch, got), flush=True)
+        if want and got != want:
+            raise SystemExit("%s: sha256 %s, not the expected %s" % (name, got, want))
+        if not want:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                raise SystemExit("%s is not pinned in EMBED_SHA256 (scripts/build_windows_engine.py): a build on GitHub "
+                                 "takes only a pinned Python" % name)
+            print("%s is not pinned in EMBED_SHA256: not checked" % name)
         with zipfile.ZipFile(embed_zip) as z:
             names = z.namelist()
             if "%s._pth" % tag not in names or "python.exe" not in names:
@@ -83,7 +99,7 @@ def build(out: str, version: str, arch: str, embed_zip: str = "", packages: bool
 
     if packages:
         cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--no-compile",
-               "--only-binary=:all:", "--target", site, "-r", os.path.join(ENGINE, "requirements.txt"), "tzdata"]
+               "--only-binary=:all:", "--require-hashes", "--target", site, "-r", LOCK]
         if not native:  # wheels for Windows, fetched from another computer (markers are read as this computer's)
             cmd += ["--platform", "win_%s" % arch, "--implementation", "cp", "--python-version", "%s.%s" % tuple(parts[:2])]
         print(" ".join(cmd), flush=True)
@@ -115,10 +131,10 @@ def build(out: str, version: str, arch: str, embed_zip: str = "", packages: bool
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=DEFAULT_OUT, help="the folder to make (default app/src-tauri/engine-windows)")
-    ap.add_argument("--python-version", help="for example 3.13.9; on Windows the default is this Python's own")
+    ap.add_argument("--python-version", help="for example 3.13.17; on Windows the default is this Python's own")
     ap.add_argument("--arch", choices=("amd64", "arm64"), help="default: this computer's on Windows, else amd64")
     ap.add_argument("--embed-zip", default="", help="python-X.Y.Z-embed-ARCH.zip already downloaded (else from python.org)")
-    ap.add_argument("--no-packages", action="store_true", help="leave out engine/requirements.txt (a quick look only)")
+    ap.add_argument("--no-packages", action="store_true", help="leave out the engine's packages (a quick look only)")
     a = ap.parse_args(argv)
     version = a.python_version or (platform.python_version() if ON_WINDOWS else "")
     if not version:

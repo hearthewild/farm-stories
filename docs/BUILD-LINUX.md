@@ -29,8 +29,9 @@ chmod +x "Farm Stories_0.9.0_amd64.AppImage" && "./Farm Stories_0.9.0_amd64.AppI
   (Python itself under the PSF licence; the libraries it carries, such as OpenSSL and SQLite, are listed with each
   download). It is relocatable and needs only glibc 2.17, and it never uses the computer's own Python. The release and
   version are pinned at the top of the script (`RELEASE`, `VERSION`: Python 3.13, the same line as the Windows build);
-  the download is checked against the release's own `SHA256SUMS`.
-- `engine/requirements.txt` as manylinux wheels (rasterio's wheel carries GDAL and PROJ).
+  the download is checked against the sha256 written next to that pin in the script, so a changed file stops the build.
+- the packages in `engine/requirements.lock` as manylinux wheels, each checked against its hash (`pip install
+  --require-hashes`; rasterio's wheel carries GDAL and PROJ). `docs/DEVELOPING.md` says how to update the lock.
 - the engine (`farmstories`), compiled ahead with unchecked-hash `.pyc` files, so nothing is written into the
   read-only AppImage or `/usr/lib` later.
 

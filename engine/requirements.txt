@@ -1,8 +1,12 @@
 # The engine runs on the standard library; these add the AI reader, the encrypted vault and drone photo maps.
 anthropic        # MIT: Claude, when the farmer chooses it
-cryptography     # Apache-2.0 or BSD-3-Clause: AES-256-GCM and scrypt for the vault
+# cryptography, Apache-2.0 or BSD-3-Clause: AES-256-GCM and scrypt for the vault (48 is its last with Intel Mac wheels)
+cryptography; sys_platform != "darwin" or platform_machine != "x86_64"
+cryptography<49; sys_platform == "darwin" and platform_machine == "x86_64"
 pypdf            # BSD-3-Clause: the text in a PDF, for the laptop model
 openpyxl         # MIT: the cells in a spreadsheet, for the laptop model
 rasterio         # BSD-3-Clause (its wheels carry GDAL and PROJ, both MIT): drone photo maps and surface models
 numpy            # BSD-3-Clause: the same, for the pixels
-tzdata; sys_platform == "win32"   # Apache-2.0: time zone names (Asia/Kolkata); Windows has no tz database of its own
+tzdata           # Apache-2.0: time zone names (Asia/Kolkata); Windows has none of its own, and the bundled engines
+                 # carry them so they never depend on the computer's
+# requirements.lock pins these, and what they need, with hashes, for the app builds (docs/DEVELOPING.md)

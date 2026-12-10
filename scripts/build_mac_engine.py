@@ -4,8 +4,8 @@
   bin/python3, bin/python3.XX, lib/libpython3.XX.dylib   a standalone Python for macOS from astral-sh/python-build-standalone
                                                        (PSF licence for Python; its own libraries' licences are listed in
                                                        the download): relocatable, never the Mac's own Python or Homebrew's
-  lib/python3.XX/site-packages/                        engine/requirements.txt as macOS wheels (rasterio carries GDAL),
-                                                       and tzdata, like the Linux and Windows engines
+  lib/python3.XX/site-packages/                        engine/requirements.lock as macOS wheels (rasterio carries GDAL),
+                                                       tzdata among them, like the Linux and Windows engines
   lib/python3.XX/site-packages/farmstories/            the engine itself, compiled ahead: nothing is ever written into the
                                                        signed app later, which would break its signature
 
@@ -15,8 +15,8 @@ bundled_python), the same place as the Linux packages' engine.
 One build per kind of Mac, on that kind of Mac: arm64 (Apple silicon, aarch64-apple-darwin) and x86_64 (Intel). Run it
 before `npm run desktop:build:mac`:
     python3 scripts/build_mac_engine.py
-The GitHub Actions build (.github/workflows/mac.yml) does, on both kinds. It shares the pinned Python, the download
-check and the import check with scripts/build_linux_engine.py.
+The GitHub Actions build (.github/workflows/mac.yml) does, on both kinds. It shares the pinned Python and its sha256s,
+the locked packages and the import check with scripts/build_linux_engine.py.
 """
 from __future__ import annotations
 
@@ -30,7 +30,8 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_linux_engine import CHECK, ENGINE, RELEASE, ROOT, VERSION, _download, _no_links, _sha256  # noqa: E402
+from build_linux_engine import (CHECK, ENGINE, PIP_LOCKED, RELEASE, ROOT, VERSION, _no_links, _sha256,  # noqa: E402
+                                python_tarball)
 
 DEFAULT_OUT = os.path.join(ROOT, "app", "src-tauri", "engine-mac")
 # and what the farm's own server needs as it starts: http.server names the computer with socket.getfqdn, which needs
@@ -42,18 +43,6 @@ SERVER_CHECK = ("import http.server, pkgutil, encodings, encodings.idna; "
 CONF = os.path.join(ROOT, "app", "src-tauri", "tauri.mac-bundle.conf.json")  # its minimumSystemVersion
 
 
-def _sums(base: str, tmp: str) -> dict:
-    path = os.path.join(tmp, "SHA256SUMS")
-    _download(base + "SHA256SUMS", path)
-    want = {}
-    with open(path, encoding="ascii") as f:
-        for line in f:
-            bits = line.split()
-            if len(bits) == 2:
-                want[bits[1].lstrip("*")] = bits[0]
-    return want
-
-
 def build(out: str, release: str, version: str, arch: str, tarball: str = "", packages: bool = True) -> dict:
     parts = version.split(".")
     if len(parts) != 3 or not all(p.isdigit() for p in parts):
@@ -62,18 +51,11 @@ def build(out: str, release: str, version: str, arch: str, tarball: str = "", pa
     here = "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
     native = sys.platform == "darwin" and here == arch
     name = "cpython-%s+%s-%s-apple-darwin-install_only_stripped.tar.gz" % (version, release, arch)
-    base = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/" % release
     out = os.path.abspath(out)
     if os.path.exists(out):
         shutil.rmtree(out)
     with tempfile.TemporaryDirectory() as tmp:
-        if not tarball:
-            tarball = os.path.join(tmp, name)
-            _download(base + name, tarball)
-            want = _sums(base, tmp).get(name)
-            got = _sha256(tarball)
-            if want != got:
-                raise SystemExit("%s: sha256 %s is not the release's own %s" % (name, got, want))
+        tarball = python_tarball(name, release, tmp, tarball)
         print("Standalone Python %s (%s macOS, release %s), sha256 %s" % (version, arch, release, _sha256(tarball)),
               flush=True)
         with tarfile.open(tarball) as t:
@@ -101,8 +83,7 @@ def build(out: str, release: str, version: str, arch: str, tarball: str = "", pa
         print("Not on a %s Mac: the packages, the compiling and the check need one. "
               "This folder is for looking at only." % arch)
     elif packages:
-        cmd = [real, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--no-compile",
-               "--only-binary=:all:", "-r", os.path.join(ENGINE, "requirements.txt"), "tzdata"]
+        cmd = [real, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--no-compile"] + PIP_LOCKED
         print(" ".join(cmd), flush=True)
         subprocess.run(cmd, check=True)
     # pip's command launchers (bin/pip, bin/normalizer...) name this build folder in their first line: of no use later
@@ -181,7 +162,7 @@ def main(argv=None) -> int:
     ap.add_argument("--python-version", default=VERSION, help="default %s" % VERSION)
     ap.add_argument("--arch", choices=("aarch64", "x86_64"), help="default: this Mac's")
     ap.add_argument("--tarball", default="", help="the install_only_stripped .tar.gz already downloaded")
-    ap.add_argument("--no-packages", action="store_true", help="leave out engine/requirements.txt (a quick look only)")
+    ap.add_argument("--no-packages", action="store_true", help="leave out the engine's packages (a quick look only)")
     a = ap.parse_args(argv)
     arch = a.arch or ("aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64")
     build(a.out, a.release, a.python_version, arch, a.tarball, not a.no_packages)
