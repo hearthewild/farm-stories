@@ -190,7 +190,7 @@ def pull(con: sqlite3.Connection, run: Optional[Run] = None, now: Optional[dt.da
                 con.execute("INSERT OR IGNORE INTO station_archive VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             (at, int(r["interval"] or 5), m["t_c"], m["rh"], m["rain_mm"], m["wind_ms"], m["gust_ms"],
                              m["pressure_hpa"], m["solar_wm2"], m["uv"], m["dew_c"]))
-                days.add(_day(at, tz))
+                days.add(_day(at - 1, tz))     # a reading ends its interval: the one at 00:00 closes the day before
                 last = at
             added += len(rows)
             con.commit()
@@ -304,7 +304,7 @@ def upload(con: sqlite3.Connection, body: Dict[str, Any], now: Optional[float] =
                            m["pressure_hpa"], m["solar_wm2"], m["uv"], m["dew_c"]))
         if cur.rowcount:
             accepted += 1
-            days.add(_day(int(at), tz))
+            days.add(_day(int(at) - 1, tz))    # the 00:00 reading closes the day before (see roll_days)
     con.commit()
     roll_days(con, sorted(days))
     _set(con, "station_synced", dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))
