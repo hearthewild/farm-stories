@@ -108,6 +108,9 @@ jobs:
         run: |
           # fixed names, so the website's links (releases/latest/download/<name>) always reach the newest one
           cd out
+          # two paths were kept, so the files come in their bundle folders (appimage/, deb/ or nsis/, msi/)
+          find . -mindepth 2 -type f -exec mv {} . \;
+          find . -mindepth 1 -type d -empty -delete
           for f in *.AppImage; do mv "$f" Farm-Stories-linux.AppImage; done
           for f in *.deb; do mv "$f" Farm-Stories-linux.deb; done
           cd ..

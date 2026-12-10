@@ -80,7 +80,7 @@ If your farm runs on a [server of your own](SELF-HOSTING.md), the server can als
 browser, and an iPhone can use it in Safari.
 
 1. Set up the server, then its browser page, as in [SELF-HOSTING.md › Phone and browser](SELF-HOSTING.md#8-phone-and-browser).
-   Each release includes the ready-made browser page (`farm-stories-web-<version>.zip`), so you don't need to build it.
+   Each release includes the ready-made browser page (`Farm-Stories-web.zip`), so you don't need to build it.
 2. On the iPhone, open the server's address in Safari. In **Settings › Your farm**, enter the same address and the
    pairing code.
 3. In Safari, press **Share › Add to Home Screen**. Farm Stories now opens like an app.
