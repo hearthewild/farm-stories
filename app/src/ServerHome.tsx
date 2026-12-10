@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyRefresh, copyState, farmStatus, homeSend, homeTake, outboxDrop, type CopyState, type FarmDevice, type Settings } from './farm'
 import { hostSent, hostServerUse, pickFolder, type FarmHost } from './lib/farmhost'
+import { ask } from './lib/ask'
 
 const DAY = 864e5
 function ago(at: string | null | undefined): string {
@@ -136,8 +137,8 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen }: { settings: Set
               {st.outbox.map((x) => (
                 <li key={x.id} className={x.state}>
                   <b>{x.label ?? x.path}</b> <small>{when(x.at)}{x.state === 'failed' ? ` · not taken: ${x.error}` : ' · waiting'}</small>
-                  {x.state === 'failed' && <button type="button" className="ghost" onClick={() => {
-                    if (window.confirm('Let this change go? It is in this computer\'s copy only, and will not reach the farm.')) outboxDrop(settings, x.id).then(onChanged)
+                  {x.state === 'failed' && <button type="button" className="ghost" onClick={async () => {
+                    if (await ask('Let this change go? It is in this computer\'s copy only, and will not reach the farm.', 'Let it go')) outboxDrop(settings, x.id).then(onChanged)
                   }}>Let it go</button>}
                 </li>))}
             </ol>

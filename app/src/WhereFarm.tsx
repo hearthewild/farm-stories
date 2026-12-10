@@ -4,6 +4,7 @@
 // back), so this is the whole answer to "has everything synced?".
 import { useEffect, useState } from 'react'
 import { farmStatus, forgetDevice, renameDevice, type FarmDevice, type FarmStatus, type Settings } from './farm'
+import { ask } from './lib/ask'
 
 const DAY = 864e5
 function ago(at: string | null | undefined, now = Date.now()): string {
@@ -70,7 +71,7 @@ function WhereSheet({ settings, st, onClose, onChanged }: { settings: Settings; 
     try { await renameDevice(settings, d.uid, n); onChanged() } catch (e) { setErr((e as Error).message) }
   }
   const forget = async (d: FarmDevice) => {
-    if (!window.confirm(`Take ${d.name ?? 'this device'} off the list? It comes back if it syncs again.`)) return
+    if (!(await ask(`Take ${d.name ?? 'this device'} off the list? It comes back if it syncs again.`, 'Take it off'))) return
     try { await forgetDevice(settings, d.uid); onChanged() } catch (e) { setErr((e as Error).message) }
   }
   return (

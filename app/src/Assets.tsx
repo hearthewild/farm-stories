@@ -6,6 +6,7 @@ import { addMoney, addReceipt, changeBook, type BookRow, type Settings } from '.
 import { inr } from './lib/money'
 import { cap, DocChips, niceDay, num, RecordForm, removeRecord, Tile, usePlaces, useWork, type Field } from './Register'
 import { localDay } from './lib/day'
+import { ask } from './lib/ask'
 
 type Asset = BookRow & { name: string; kind: string; status: string; cost?: number; warranty: 'ok' | 'ending' | 'ended' | null; worth_now?: number
   per_year?: number; age_years?: number; sqft?: number | null; worth_how?: string; gain?: number; rates?: Rates; costs_since: number; docs: { uid: string; title: string }[]
@@ -67,7 +68,7 @@ function LandRates({ settings, x, onChange }: { settings: Settings; x: Asset; on
       {pts.length > 0 && <table className="lr-table"><thead><tr><th>Date</th><th className="n">₹ a sq ft</th><th className="n">Change</th><th className="n">Per year</th><th /></tr></thead>
         <tbody>{pts.map((p, i) => <tr key={i}><td>{niceDay(p.day)}{p.bought ? <span className="hint"> · bought (all paid ÷ area)</span> : ''}</td>
           <td className="n"><b>{p.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b></td><td className="n">{pct(p.change_pct)}</td><td className="n">{pct(p.yearly_pct)}</td>
-          <td className="no-print">{!p.bought && <button className="ghost small" onClick={() => { if (confirm(`Remove the rate of ${niceDay(p.day)}?`)) void save({ rates: typed.filter((r) => r.day !== p.day), rate_sqft: null, rate_on: null }) }}>Remove</button>}</td></tr>)}</tbody></table>}
+          <td className="no-print">{!p.bought && <button className="ghost small" onClick={async () => { if (await ask(`Remove the rate of ${niceDay(p.day)}?`, 'Remove')) void save({ rates: typed.filter((r) => r.day !== p.day), rate_sqft: null, rate_on: null }) }}>Remove</button>}</td></tr>)}</tbody></table>}
       <div className="row lr-add no-print">
         <label>Rate on <input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
         <label>₹ a sq ft <input type="number" step="any" min="0" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="220" /></label>

@@ -7,6 +7,7 @@ import { getBoard, getForecastSettings, setForecastSettings, getStation, setStat
 import { WeatherBoard } from './WeatherBoard'
 import { FarmStation } from './Station'
 import { RainHistoryCard } from './History'
+import { ask } from './lib/ask'
 import type { ForecastSettings, StationSettings, WxBoard } from './types'
 
 
@@ -54,7 +55,7 @@ function StationSends({ settings, st, onMade }: { settings: Settings; st: Statio
   const [key, setKey] = useState('')
   const [msg, setMsg] = useState('')
   const make = async () => {
-    if (st.uploads && !window.confirm('Make a new key? The station stops sending until it has the new one.')) return
+    if (st.uploads && !(await ask('Make a new key? The station stops sending until it has the new one.', 'Make a new key'))) return
     setMsg('')
     try { setKey((await makeStationKey(settings)).key); onMade() } catch (e) { setMsg((e as Error).message) }
   }
