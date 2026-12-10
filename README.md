@@ -7,7 +7,7 @@
 <p align="center"><b>Every plant on your farm has a story. Farm Stories helps you hear it.</b></p>
 
 <p align="center">
-  A free, open-source farm notebook for small, diverse, natural farms.<br>
+  Free, open-source farm management software for small, diverse, natural farms and plantations, kept like a notebook.<br>
   It works offline, keeps your farm in one file you own, and shows what nature is doing for you.
 </p>
 
