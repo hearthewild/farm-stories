@@ -16,6 +16,7 @@ it made instead (FARMOS_TOKEN).
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 import json
 import os
 import re
@@ -70,7 +71,8 @@ def base_url(url: str) -> str:
         raise FarmOSError("Type your farmOS address, e.g. https://myfarm.farmos.net")
     if not re.match(r"^https?://", url, re.I):
         url = "https://" + url
-    return url
+    u = urllib.parse.urlsplit(url)                       # host names have no capitals: farmOS's own links never do
+    return urllib.parse.urlunsplit((u.scheme.lower(), u.netloc.lower(), u.path, "", "")).rstrip("/")
 
 
 def file_name(fid: int, filename: Optional[str], uri: Optional[str]) -> str:
@@ -90,15 +92,54 @@ def inside(root: str, path: str) -> bool:
 
 
 def is_local(url: str) -> bool:
+    """A farmOS on this computer or this network, where plain http is all there may be: localhost, a .local name, or an
+    address (not a name that merely starts like one) that is loopback or private."""
     h = (urllib.parse.urlparse(url).hostname or "").lower()
-    return h in ("localhost", "127.0.0.1", "::1") or h.endswith(".local") or h.startswith(("10.", "192.168."))
+    if h == "localhost" or h.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private
+
+
+def site(url: str) -> tuple:
+    """(scheme, host, port) with the host in small letters: two addresses are the same site only if all three match."""
+    u = urllib.parse.urlparse(url)
+    scheme = (u.scheme or "").lower()
+    try:
+        port = u.port or {"https": 443, "http": 80}.get(scheme)
+    except ValueError:
+        port = None
+    return scheme, (u.hostname or "").lower(), port
+
+
+class _SameSiteOnly(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to the same farmOS; anywhere else (or from https to http) stops the import, so the
+    sign-in key never goes along."""
+
+    def __init__(self, base: str):
+        super().__init__()
+        self.base = base
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001 - urllib's own signature
+        newurl = urllib.parse.urljoin(req.full_url, newurl)
+        if site(newurl) != site(self.base):
+            raise FarmOSError("farmOS sent the import on to another site (%s); stopped, so your farmOS sign-in "
+                              "stays with your farmOS." % (urllib.parse.urlparse(newurl).netloc or newurl))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _opener(base: str) -> Callable[..., Any]:
+    return urllib.request.build_opener(_SameSiteOnly(base)).open
 
 
 class Client:
     def __init__(self, url: str, token: str, opener: Optional[Callable[..., Any]] = None):
         self.url = base_url(url)
         self.token = token
-        self.open = opener or urllib.request.urlopen
+        self.open = opener or _opener(self.url)
 
     @classmethod
     def sign_in(cls, url: str, username: str, password: str, opener: Optional[Callable[..., Any]] = None) -> "Client":
@@ -106,7 +147,7 @@ class Client:
         if not url.lower().startswith("https://") and not is_local(url):
             raise FarmOSError("That address starts with http://, so your password would cross the internet unprotected. "
                               "Use the https:// address of your farmOS.")
-        op = opener or urllib.request.urlopen
+        op = opener or _opener(url)
         body = urllib.parse.urlencode({"grant_type": "password", "client_id": "farm", "username": username,
                                        "password": password}).encode()
         req = urllib.request.Request(url + "/oauth/token", data=body, method="POST",
@@ -136,8 +177,13 @@ class Client:
     def _req(self, url: str, accept: str = "application/vnd.api+json") -> urllib.request.Request:
         if not url.startswith("http"):
             url = self.url + url
-        # Only ever send the key to the farmOS we signed in to (a 'next' link or file address could point elsewhere).
-        if urllib.parse.urlparse(url).netloc != urllib.parse.urlparse(self.url).netloc:
+        # Only ever send the key to the farmOS we signed in to, the same way (a 'next' link or file address could point
+        # elsewhere, or to plain http on a farmOS behind a proxy that isn't set up for it).
+        if site(url) != site(self.url):
+            if site(url)[1:] == site(self.url)[1:] or (site(url)[1] == site(self.url)[1] and site(url)[0] == "http"):
+                raise FarmOSError("farmOS gave a plain http:// link (%s), so your sign-in would cross the network "
+                                  "unprotected; stopped. Whoever runs your farmOS can set it to give https:// links."
+                                  % urllib.parse.urlparse(url).netloc)
             raise FarmOSError("farmOS pointed to another site (%s); stopped." % urllib.parse.urlparse(url).netloc)
         return urllib.request.Request(url, headers={"Authorization": "Bearer " + self.token, "Accept": accept,
                                                     "User-Agent": AGENT})

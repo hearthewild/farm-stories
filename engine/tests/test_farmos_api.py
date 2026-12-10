@@ -82,8 +82,8 @@ class Resp(io.BytesIO):
 class FakeFarmOS:
     """Answers like farmOS 3 does, one record to a page so paging is used."""
 
-    def __init__(self, password="pw", next_elsewhere=False):
-        self.password, self.next_elsewhere = password, next_elsewhere
+    def __init__(self, password="pw", next_elsewhere=False, next_host=None):
+        self.password, self.next_elsewhere, self.next_host = password, next_elsewhere, next_host
         self.seen = []
 
     def __call__(self, req, timeout=None):
@@ -116,7 +116,7 @@ class FakeFarmOS:
         page = rows[offset:offset + 1]
         links = {}
         if offset + 1 < len(rows):
-            host = "https://elsewhere.example" if self.next_elsewhere else BASE
+            host = "https://elsewhere.example" if self.next_elsewhere else self.next_host or BASE
             links["next"] = {"href": "%s%s?page%%5Boffset%%5D=%d&page%%5Blimit%%5D=1" % (host, kind, offset + 1)}
         return Resp(json.dumps({"data": page, "links": links}).encode())
 
@@ -190,6 +190,68 @@ class FarmOSAPITest(unittest.TestCase):
         self.assertEqual(again["plants_added"], [])
 
 
+class KeyStaysHomeTest(unittest.TestCase):
+    """The farmOS sign-in key goes only to the farmOS signed in to, the same way it was reached (#8)."""
+
+    def test_a_plain_http_link_on_the_same_host_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(FarmOSError, "plain http"):
+                read(Client.sign_in(BASE, "me", "pw", opener=FakeFarmOS(next_host="http://farm.example")), d)
+
+    def test_the_host_in_other_letters_is_the_same_farmos(self):
+        with tempfile.TemporaryDirectory() as d:
+            b = read(Client.sign_in("https://Farm.Example", "me", "pw", opener=FakeFarmOS(next_host=BASE)), d)
+            self.assertEqual(len(b["assets"]), 4)
+
+    def test_local_means_a_real_local_address(self):
+        from farmstories.importers.farmos_api import is_local
+        for u in ("http://localhost:8080", "http://127.0.0.1", "http://192.168.1.5", "http://10.0.0.2", "http://farm.local",
+                  "http://[::1]:8080", "http://172.16.0.4"):
+            self.assertTrue(is_local(u), u)
+        for u in ("http://10.attacker.example", "http://192.168.attacker.com", "http://farm.example", "http://8.8.8.8"):
+            self.assertFalse(is_local(u), u)
+        with self.assertRaisesRegex(FarmOSError, "https"):
+            Client.sign_in("http://10.attacker.example", "me", "pw", opener=FakeFarmOS())
+
+    def test_a_redirect_to_another_site_takes_no_key(self):
+        import http.server
+        import threading
+        got = []
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(JPEG)
+
+            def log_message(self, *a):
+                pass
+        other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+
+        class Farm(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://localhost:%d/x.jpg" % other.server_address[1])
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        farm = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Farm)
+        for srv in (other, farm):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = Client("http://127.0.0.1:%d" % farm.server_address[1], "KEY")
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(FarmOSError, "another site"):
+                    c.download("/system/files/a.jpg", os.path.join(d, "a.jpg"))
+            self.assertEqual(got, [])                                       # the other site was never even asked
+        finally:
+            for srv in (other, farm):
+                srv.shutdown()
+                srv.server_close()
+
+
 class FileNamesTest(unittest.TestCase):
     """farmOS chooses its files' names; the import never lets one reach outside its folder (#7)."""
 
@@ -237,7 +299,7 @@ class FromTheAppTest(unittest.TestCase):
             farm = os.path.join(d, "farm.gpkg")
             new_farm(farm, "Test farm", "Europe/Berlin")
             sync = FarmSync(farm)
-            with mock.patch("farmstories.importers.farmos_api.urllib.request.urlopen", FakeFarmOS()):
+            with mock.patch("farmstories.importers.farmos_api._opener", lambda base: FakeFarmOS()):
                 with self.assertRaises(SyncError):
                     sync.farmos_start(BASE, "me", "")                     # a password is needed
                 st = sync.farmos_start(BASE, "me", "pw")
@@ -251,7 +313,7 @@ class FromTheAppTest(unittest.TestCase):
             self.assertIn([1, "harvest lot"], st["report"]["lines"])
             self.assertEqual(st["last"], {"url": BASE, "user": "me"})     # filled in next time
             self.assertNotIn("pw", json.dumps(st))                         # the password is not kept
-            with mock.patch("farmstories.importers.farmos_api.urllib.request.urlopen", FakeFarmOS()):
+            with mock.patch("farmstories.importers.farmos_api._opener", lambda base: FakeFarmOS()):
                 sync.farmos_start(BASE, "me", "wrong")
                 for _ in range(100):
                     if sync.farmos_status()["state"] != "running":
