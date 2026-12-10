@@ -40,6 +40,7 @@ import struct
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import book as _book
+from .farmos_api import inside as _inside
 from ..gpkg import blob_to_geojson, make_blob
 
 MATCH_M = 12.0
@@ -308,8 +309,8 @@ class FarmOSImport:
             if self._has("media", uid):
                 continue
             src = os.path.join(self.bundle, "files", f["path"])
-            if not os.path.isfile(src):
-                continue
+            if not _inside(os.path.join(self.bundle, "files"), src) or not os.path.isfile(src):
+                continue                                         # a file named to reach outside the bundle is left out
             h = _sha(src)
             os.makedirs(self.media_dir, exist_ok=True)
             ext = os.path.splitext(src)[1].lower()

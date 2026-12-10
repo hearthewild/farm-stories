@@ -146,7 +146,7 @@ class FarmOSAPITest(unittest.TestCase):
         self.assertEqual(sorted(a["id"] for a in self.b["assets"]), [1, 2, 3, 4])
         self.assertEqual(sorted(l["id"] for l in self.b["logs"]), [10, 11, 12, 13, 14])
         self.assertEqual(self.b["assets"][[a["id"] for a in self.b["assets"]].index(3)]["plant_types"], ["Kale"])
-        with open(os.path.join(self.bundle, "files", "farm", "log", "2025-06", "kale.jpg"), "rb") as f:
+        with open(os.path.join(self.bundle, "files", "70.jpg"), "rb") as f:
             self.assertEqual(f.read(), JPEG)
         self.assertTrue(any("page%5Boffset%5D=1" in u for u, _ in self.fake.seen))   # the second page was asked for
 
@@ -188,6 +188,42 @@ class FarmOSAPITest(unittest.TestCase):
                  for t in ("plantings", "events", "harvest_lots", "tasks", "media", "areas")]
         self.assertEqual(before, after)
         self.assertEqual(again["plants_added"], [])
+
+
+class FileNamesTest(unittest.TestCase):
+    """farmOS chooses its files' names; the import never lets one reach outside its folder (#7)."""
+
+    def test_names_from_farmos_are_not_used(self):
+        from farmstories.importers.farmos_api import file_name
+        self.assertEqual(file_name(70, "kale.jpg", "private://farm/log/kale.jpg"), "70.jpg")
+        self.assertEqual(file_name(71, None, "private://..\\..\\..\\Startup\\evil.bat"), "71.bat")
+        self.assertEqual(file_name(72, "x", "public://C:\\Windows\\Temp\\x.dll"), "72.dll")
+        self.assertEqual(file_name(73, "notes.tar.gz", None), "73.gz")
+        self.assertEqual(file_name(74, "odd.j p g", "private://a/b"), "74")
+        for n in ("70.jpg", "71.bat", "72.dll", "74"):
+            self.assertNotIn("/", n)
+            self.assertNotIn("\\", n)
+            self.assertNotIn(":", n)
+
+    def test_a_bundle_file_outside_its_folder_is_left_out(self):
+        from farmstories.importers.farmos import FarmOSImport
+        with tempfile.TemporaryDirectory() as d:
+            farm = os.path.join(d, "farm.gpkg")
+            new_farm(farm, "Test farm", "Europe/Berlin")
+            secret = os.path.join(d, "secret.jpg")
+            with open(secret, "wb") as f:
+                f.write(JPEG)
+            os.makedirs(os.path.join(d, "bundle", "files"))
+            with open(os.path.join(d, "bundle", "farmos.json"), "w") as f:
+                json.dump({"format": "farmos-bundle/1", "terms": {}, "assets": [{"id": 1, "type": "plant", "name": "Kale",
+                           "status": "active", "notes": None, "created": 0, "changed": 0, "is_location": False,
+                           "geometry": "POINT (10 50)", "parents": [], "plant_types": [], "images": [9], "files": []}],
+                           "logs": [], "files": {"9": {"name": "a.jpg", "path": "../../secret.jpg", "mime": "image/jpeg",
+                                                       "size": len(JPEG), "created": 0}}}, f)
+            con = sqlite3.connect(farm)
+            FarmOSImport(con, os.path.join(d, "bundle"), farm).run()
+            self.assertEqual(con.execute("SELECT count(*) FROM media").fetchone()[0], 0)
+            con.close()
 
 
 class FromTheAppTest(unittest.TestCase):

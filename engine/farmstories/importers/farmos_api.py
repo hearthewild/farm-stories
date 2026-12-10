@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 
 TIMEOUT = 60
 AGENT = "FarmStories-farmOS-import"
+SAFE_EXT = re.compile(r"^\.[a-z0-9]{1,8}$")
 
 
 class FarmOSError(Exception):
@@ -70,6 +71,22 @@ def base_url(url: str) -> str:
     if not re.match(r"^https?://", url, re.I):
         url = "https://" + url
     return url
+
+
+def file_name(fid: int, filename: Optional[str], uri: Optional[str]) -> str:
+    """The name a farmOS file is saved under: its number and a plain extension. Never a name farmOS chose, which could
+    hold folders, '..', a drive or a backslash (on Windows that would reach outside the bundle)."""
+    for n in (filename, uri):
+        ext = os.path.splitext((n or "").replace("\\", "/").rsplit("/", 1)[-1])[1].lower()
+        if SAFE_EXT.match(ext):
+            return "%d%s" % (fid, ext)
+    return str(fid)
+
+
+def inside(root: str, path: str) -> bool:
+    """True if path is root itself or lies inside it, after following any links."""
+    root, path = os.path.realpath(root), os.path.realpath(path)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
 def is_local(url: str) -> bool:
@@ -224,9 +241,10 @@ def read(c: Client, out: str, say: Callable[[str], None] = lambda s: None) -> Di
             if fid not in wanted:
                 continue
             uri = a.get("uri") or {}
-            rel = (uri.get("value") or "").split("://", 1)[-1].lstrip("/") or "file-%d" % fid
-            rel = "/".join(p for p in rel.split("/") if p not in ("", ".", ".."))       # stays inside files/
-            dest = os.path.join(out, "files", *rel.split("/"))
+            rel = file_name(fid, a.get("filename"), uri.get("value"))
+            dest = os.path.join(out, "files", rel)
+            if not inside(os.path.join(out, "files"), dest):
+                continue
             files[str(fid)] = {"name": a.get("filename"), "path": rel, "mime": a.get("filemime"),
                                "size": int(a.get("filesize") or 0), "created": _ts(a.get("created"))}
             if os.path.isfile(dest) and os.path.getsize(dest) == files[str(fid)]["size"]:
