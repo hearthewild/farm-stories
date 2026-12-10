@@ -17,6 +17,7 @@ import unittest
 import urllib.request
 
 from farmstories import backup, places, schema
+from tests.helpers import OFFLINE_ENV, offline
 
 ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = os.path.join(ENGINE, "farmstories")
@@ -197,8 +198,9 @@ class StopWhenStdinClosesTest(unittest.TestCase):
             con.commit()
             con.close()
             port = _free_port()
-            env = {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC_")}
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "FARMSTORIES_SERVER_"))}
             env.update(PYTHONUTF8="1", FARMSTORIES_STOP_ON_EOF="1", FARMSTORIES_KEYDIR=os.path.join(tmp, "keys"))
+            env.update(OFFLINE_ENV)   # its background jobs run, as in the app, but never reach the internet
             # as the app starts it (farm.rs); the bundled Python ignores PYTHON* settings, hence -X utf8 as well
             p = subprocess.Popen([sys.executable, "-X", "utf8", "-u", "-m", "farmstories", "serve", farm, "--host", "127.0.0.1",
                                   "--port", str(port)], cwd=ENGINE, env=env, stdin=subprocess.PIPE,
@@ -245,14 +247,15 @@ class WatchersStopWithTheFarmTest(unittest.TestCase):
         old = os.environ.get("FARMSTORIES_KEYDIR")
         os.environ["FARMSTORIES_KEYDIR"] = os.path.join(tmp, "keys")
         try:
-            srv = make_server(farm, "1234-5678-9012", "127.0.0.1", 0)
-            t = threading.Thread(target=srv.serve_forever, daemon=True)
-            t.start()
-            self.assertTrue(srv.farm_sync.watchers)
-            done = []
-            srv.farm_sync._watch(lambda: (srv.farm_sync.stopping.wait(0.5), done.append(1)))  # a job a request starts
-            srv.shutdown()
-            srv.server_close()
+            with offline():   # the real watchers run, but never reach the internet
+                srv = make_server(farm, "1234-5678-9012", "127.0.0.1", 0)
+                t = threading.Thread(target=srv.serve_forever, daemon=True)
+                t.start()
+                self.assertTrue(srv.farm_sync.watchers)
+                done = []
+                srv.farm_sync._watch(lambda: (srv.farm_sync.stopping.wait(0.5), done.append(1)))  # a job a request starts
+                srv.shutdown()
+                srv.server_close()
             self.assertEqual([w for w in srv.farm_sync.watchers if w.is_alive()], [])
             self.assertEqual(done, [1])
             import shutil

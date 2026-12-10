@@ -4,7 +4,6 @@ import json
 import os
 import sqlite3
 import tempfile
-import threading
 import unittest
 import urllib.error
 import urllib.request
@@ -12,6 +11,7 @@ from unittest import mock
 
 from farmstories import schema, station, sync
 from farmstories import homecopy as hc
+from tests.helpers import serve
 
 CODE = "1234-5678-9012"
 T0 = 1796860800   # 2026-12-10 00:00 UTC
@@ -87,10 +87,7 @@ class StationUploadOverHttpTest(unittest.TestCase):
         self.cc = hc.computer_code(self.farm)
 
     def serve(self, **kw):
-        srv = sync.make_server(self.farm, CODE, host="127.0.0.1", port=0, **kw)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
+        srv = serve(self.farm, CODE, test=self, **kw)   # no background jobs: a test never reaches the internet
         return "http://127.0.0.1:%d" % srv.server_address[1]
 
     def req(self, base, method, path, body=None, headers=None):

@@ -3,13 +3,12 @@ import json
 import os
 import sqlite3
 import tempfile
-import threading
 import unittest
 import urllib.error
 import urllib.request
 
 from farmstories.importers.qgis_gpkg import import_gpkg
-from farmstories.sync import make_server
+from tests.helpers import serve
 from tests.test_import import build_source
 
 CODE = "1234-5678-9012"
@@ -24,9 +23,8 @@ class PlantEditTest(unittest.TestCase):
         build_source(src, os.path.dirname(src))
         self.farm = os.path.join(self.tmp.name, "farm.gpkg")
         import_gpkg(src, self.farm, "Test farm")
-        self.srv = make_server(self.farm, CODE, "127.0.0.1", 0)
+        self.srv = serve(self.farm)   # no background jobs: a test never reaches the internet
         self.base = "http://127.0.0.1:%d" % self.srv.server_address[1]
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.uid = self.q("SELECT uid FROM plantings WHERE label='Black Pepper' AND number=2")[0][0]
 
     def tearDown(self):

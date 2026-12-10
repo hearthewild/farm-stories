@@ -99,13 +99,11 @@ class BetaReviewTest(unittest.TestCase):
 
     def test_the_computer_code_is_shown_only_on_this_computer(self):
         import json as _json
-        import threading
         import urllib.request
         from farmstories import homecopy
-        from farmstories.sync import make_server
+        from tests.helpers import serve
         farm = os.path.join(self.dir, "farm.gpkg")
-        srv = make_server(farm, "1234-5678-9012", "127.0.0.1", 0)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv = serve(farm, "1234-5678-9012")   # no background jobs: a test never reaches the internet
         try:
             r = urllib.request.Request("http://127.0.0.1:%d/sync/computer-code" % srv.server_address[1],
                                        headers={"X-Farm-Code": "1234-5678-9012"})
@@ -135,17 +133,16 @@ class BetaReviewTest(unittest.TestCase):
 
 
     def test_wrong_codes_lock_the_door_for_a_minute(self):
-        import threading
         import urllib.error
         import urllib.request
         from unittest import mock
         from farmstories import sync as _s
+        from tests.helpers import serve
         farm = os.path.join(self.dir, "farm.gpkg")
         few = mock.patch.object(_s, "MAX_WRONG_CODES", 3)
         few.start()
         self.addCleanup(few.stop)
-        srv = _s.make_server(farm, "1234-5678-9012", "127.0.0.1", 0)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv = serve(farm, "1234-5678-9012")   # no background jobs: a test never reaches the internet
 
         def ask(code):
             r = urllib.request.Request("http://127.0.0.1:%d/journal" % srv.server_address[1], headers={"X-Farm-Code": code})

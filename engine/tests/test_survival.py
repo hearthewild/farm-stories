@@ -4,7 +4,6 @@ import json
 import os
 import sqlite3
 import tempfile
-import threading
 import unittest
 import urllib.request
 import uuid
@@ -12,7 +11,7 @@ import uuid
 from farmstories import survival
 from farmstories.importers.qgis_gpkg import import_gpkg
 from farmstories.plants import GONE_REASON
-from farmstories.sync import make_server
+from tests.helpers import serve
 from tests.test_import import build_source
 
 CODE = "1234-5678-9012"
@@ -90,8 +89,7 @@ class SurvivalTest(unittest.TestCase):
         self.assertEqual((only["planted"], only["growing"]), (2, 2))
 
     def test_route(self):
-        srv = make_server(self.farm, CODE, "127.0.0.1", 0)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv = serve(self.farm)   # no background jobs: a test never reaches the internet
         try:
             req = urllib.request.Request("http://127.0.0.1:%d/plants/survival?kind=Silver%%20Oak" % srv.server_address[1])
             req.add_header("X-Farm-Code", CODE)

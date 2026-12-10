@@ -1,0 +1,64 @@
+name: Tests
+
+# The checks every push to main and every pull request gets: the whole engine suite, and the type checks of the desktop
+# app and the phone app. The builds (mac.yml, windows.yml, linux.yml, android.yml, web.yml) run only on a version tag.
+# The tests never reach the internet (engine/tests/helpers.py). Only in the public repository: the private one, where
+# the owner works, would spend its Actions minutes on every push.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # the Python line the apps carry (scripts/build_linux_engine.py, windows.yml)
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  tests:
+    name: Engine suite and type checks
+    if: github.repository == 'hearthewild/farm-stories'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            mobile/package-lock.json
+
+      - name: Engine packages
+        run: python -m pip install --disable-pip-version-check -r engine/requirements.txt
+
+      - name: Whole engine suite
+        working-directory: engine
+        run: python -X utf8 -m unittest discover -s tests -t .
+
+      - name: Desktop app type check
+        working-directory: app
+        run: |
+          npm ci
+          npx tsc -b
+
+      - name: Phone app type check
+        working-directory: mobile
+        run: |
+          npm ci
+          npx tsc --noEmit

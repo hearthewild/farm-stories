@@ -17,13 +17,11 @@ from unittest import mock
 
 from farmstories import homecopy as hc
 from farmstories.importers.qgis_gpkg import import_gpkg
-from farmstories.sync import FarmSync, make_server
+from farmstories.sync import FarmSync
+from tests.helpers import CODE, no_jobs, serve
 from tests.test_import import build_source
 
-CODE = "1234-5678-9012"
 FRONT = "2222-3333-4444"
-JOBS = ("watch_station", "watch_mail", "watch_backup", "watch_satellite", "watch_birds", "watch_daybook",
-        "watch_inat", "read_waiting")
 PASSWORD = "a long test password"
 
 
@@ -47,7 +45,9 @@ class HomeCopyTest(unittest.TestCase):
         os.makedirs(self.farm[:-5] + ".media", exist_ok=True)
         with open(os.path.join(self.farm[:-5] + ".media", "photo-one.jpg"), "wb") as f:
             f.write(b"\xff\xd8 a made-up photo" * 500)
-        self.patches = [mock.patch.object(FarmSync, n) for n in JOBS] + [mock.patch.object(hc, "COPY_MIN_AGE", 0)]
+        # no background jobs, nor the journal's reader, for the whole test: a test never reaches the internet
+        self.enterContext(no_jobs(also=("read_waiting",)))
+        self.patches = [mock.patch.object(hc, "COPY_MIN_AGE", 0)]
         for p in self.patches:
             p.start()
         self.servers = []
@@ -69,10 +69,9 @@ class HomeCopyTest(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def serve(self, farm, remote, port=0):
-        srv = make_server(farm, CODE, "127.0.0.1", port, remote=remote)
+    def serve(self, farm, remote):
+        srv = serve(farm, CODE, remote=remote)
         self.servers.append(srv)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
         return srv
 
     def front(self, name="mac"):

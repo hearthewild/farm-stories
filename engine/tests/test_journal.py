@@ -7,7 +7,6 @@ import json
 import os
 import sqlite3
 import tempfile
-import threading
 import time
 import unittest
 import urllib.error
@@ -16,7 +15,7 @@ import urllib.request
 from farmstories import journal
 from farmstories.importers.qgis_gpkg import import_gpkg
 from farmstories.schema import upgrade
-from farmstories.sync import make_server
+from tests.helpers import serve
 from tests.test_import import build_source
 
 CODE = "1234-5678-9012"
@@ -246,9 +245,8 @@ class JournalServerTest(unittest.TestCase):
         self._real = journal.claude_reader, journal.local_reader, journal.local_models
         journal.claude_reader = journal.local_reader = lambda model: self.fake
         journal.local_models = lambda: []          # never reach a real Ollama in tests
-        self.srv = make_server(self.farm, CODE, "127.0.0.1", 0)
+        self.srv = serve(self.farm)   # no background jobs: a test never reaches the internet
         self.base = "http://127.0.0.1:%d" % self.srv.server_address[1]
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def tearDown(self):
         journal.claude_reader, journal.local_reader, journal.local_models = self._real
