@@ -11,45 +11,56 @@ export function FarmOSBox({ settings }: { settings: Settings }) {
   const [user, setUser] = useState('')
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState('')
+  const [lost, setLost] = useState(false)            // a check while it runs didn't get through: keep trying
+  const [starting, setStarting] = useState(false)    // the start was pressed and hasn't been answered yet
+  const [tick, setTick] = useState(0)
   const load = useCallback(() => getFarmOS(settings).then((s) => {
-    setSt(s)
+    setSt(s); setMsg(''); setLost(false)
     setUrl((u) => u || s.previous.url)
     setUser((u) => u || s.previous.user)
-  }).catch((e: Error) => setMsg(e.message)), [settings])
+  }).catch((e: Error) => { setLost(true); setMsg(e.message) }).finally(() => setTick((n) => n + 1)), [settings])
   useEffect(() => { void load() }, [load])
-  useEffect(() => {                                 // while it runs, look again every two seconds
+  useEffect(() => {                                 // while it runs, look again every two seconds, even after a miss
     if (st?.state !== 'running') return
     const t = window.setTimeout(() => void load(), 2000)
     return () => window.clearTimeout(t)
-  }, [st, load])
+  }, [st, tick, load])
   const running = st?.state === 'running'
+  const busy = running || starting
   const newTotal = st?.report?.new_plants_total ?? st?.report?.new_plants.length ?? 0
   const differTotal = st?.report?.date_differs_total ?? st?.report?.date_differs.length ?? 0
   const start = async () => {
-    setMsg('')
+    if (busy) return
+    setMsg(''); setStarting(true)
     try { setSt(await startFarmOS(settings, url.trim(), user.trim(), pw)); setPw('') } catch (e) { setMsg((e as Error).message) }
+    finally { setStarting(false) }
   }
   return (
     <div className="farmos">
       <p className="hint">Kept your farm in <a href="https://farmos.org" target="_blank" rel="noreferrer">farmOS</a>? Bring its
         history here: plants and fields, plantings, harvests, feeding, work, observations, equipment, photos and documents.
         Nothing changes in farmOS. Your password is used once to sign in, and is not saved.</p>
+      {st && !st.time_zone_set && !running && <p className="farmos-warn">Your farm has no time zone yet, so India's clock is
+        used. Set it in <b>Location</b> (above) first, so farmOS's times land on the right days.</p>}
       <div className="set-grid three">
         <label>farmOS address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://myfarm.farmos.net"
-          disabled={running} spellCheck={false} autoCapitalize="off" /></label>
-        <label>Username<input value={user} onChange={(e) => setUser(e.target.value)} disabled={running}
+          disabled={busy} spellCheck={false} autoCapitalize="off" /></label>
+        <label>Username<input value={user} onChange={(e) => setUser(e.target.value)} disabled={busy}
           spellCheck={false} autoCapitalize="off" autoComplete="off" /></label>
-        <label>Password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} disabled={running}
+        <label>Password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} disabled={busy}
           autoComplete="off" onKeyDown={(e) => { if (e.key === 'Enter' && url && user && pw) void start() }} /></label>
       </div>
       <div className="row">
-        <button type="button" className="primary" disabled={running || !url.trim() || !user.trim() || !pw} onClick={() => void start()}>
-          {running ? 'Bringing it in…' : st?.state === 'done' ? 'Bring in what is new' : 'Bring in my farmOS history'}</button>
+        <button type="button" className="primary" disabled={busy || !url.trim() || !user.trim() || !pw} onClick={() => void start()}>
+          {busy ? 'Bringing it in…' : st?.state === 'done' ? 'Bring in what is new' : 'Bring in my farmOS history'}</button>
+        {!busy && (!url.trim() || !user.trim() || !pw) && <span className="hint">Fill in all three to start.</span>}
       </div>
       {running && <p className="farmos-step" role="status"><span className="farmos-spin" aria-hidden="true" />{st?.step || 'Working'}…
-        <small>Photos can take a few minutes. You can close Settings; it carries on.</small></p>}
+        <small>{lost ? "Can't see how it is going just now; trying again…"
+          : st?.on_server ? 'Photos can take a few minutes. It runs on your farm\'s server: you can close Settings, or the app.'
+            : 'Photos can take a few minutes. You can close Settings, but keep Farm Stories open until it is done.'}</small></p>}
       {st?.state === 'failed' && <p className="err" role="alert">{st.error}</p>}
-      {msg && <p className="err" role="alert">{msg}</p>}
+      {msg && !(lost && running) && <p className="err" role="alert">{msg}</p>}
       {st?.state === 'done' && st.report && <div className="farmos-done" role="status">
         <p className="eyebrow">Brought in{st.finished ? ` · ${new Date(st.finished).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}</p>
         {st.report.lines.length ? <ul className="farmos-lines">

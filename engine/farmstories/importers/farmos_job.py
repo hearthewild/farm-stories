@@ -74,18 +74,22 @@ def busy(sync: Any) -> bool:
 
 
 def _saved(sync: Any) -> Dict[str, Any]:
+    from ..counts import TZ_KEYS
     con = sync._con()
     try:
         rows = dict(con.execute("SELECT key, value FROM farm_meta WHERE key IN (?, 'farmos_url', 'farmos_user')", (KEY,)))
+        zone = any((r[0] or "").strip().strip('"') for k in TZ_KEYS
+                   for r in con.execute("SELECT value FROM farm_meta WHERE key=?", (k,)))
     except sqlite3.OperationalError:
-        rows = {}
+        rows, zone = {}, False
     finally:
         con.close()
     try:
         job = json.loads(rows.get(KEY) or "null") or {}
     except ValueError:
         job = {}
-    return {"job": job, "previous": {"url": rows.get("farmos_url") or "", "user": rows.get("farmos_user") or ""}}
+    return {"job": job, "previous": {"url": rows.get("farmos_url") or "", "user": rows.get("farmos_user") or ""},
+            "zone": zone}
 
 
 def status(sync: Any) -> Dict[str, Any]:
@@ -96,6 +100,7 @@ def status(sync: Any) -> Dict[str, Any]:
               "error": "The import stopped when Farm Stories closed. Run it again: only what is new is added, and "
                        "photos already fetched are not fetched again."}
     st["previous"] = saved["previous"]
+    st["time_zone_set"] = saved["zone"]          # without one, farmOS's times land on India's days
     return st
 
 

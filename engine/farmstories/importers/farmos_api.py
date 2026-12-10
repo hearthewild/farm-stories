@@ -53,8 +53,12 @@ def _trouble(code: int) -> str:
 
 
 def _slow(e: BaseException) -> bool:
+    """Too slow or cut off, as against nothing there at all (refused, no such name): those mean a wrong address."""
     r = getattr(e, "reason", e)
-    return isinstance(r, (TimeoutError, ConnectionError)) or "timed out" in str(r).lower()
+    if isinstance(r, ConnectionRefusedError):
+        return False
+    return isinstance(r, (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)) \
+        or "timed out" in str(r).lower()
 
 
 class FarmOSStop(FarmOSError):

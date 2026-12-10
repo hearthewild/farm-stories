@@ -287,6 +287,10 @@ class PlainMessagesTest(unittest.TestCase):
             raise urllib.error.URLError(TimeoutError("timed out"))
         self.says(slow, "too slow or dropped")
 
+        def refused(req, timeout=None):
+            raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+        self.says(refused, "Could not reach")
+
     def test_the_key_running_out_partway(self):
         class Expiring(FakeFarmOS):
             def __call__(self, req, timeout=None):

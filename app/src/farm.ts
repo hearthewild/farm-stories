@@ -546,6 +546,7 @@ export type FarmOSStatus = {
     date_differs: { kind: string; plant?: string; map: string; farmos: string }[]; date_differs_total?: number
   }
   previous: { url: string; user: string }
+  time_zone_set?: boolean; on_server?: boolean
 }
 export const getFarmOS = (s: Settings) => call<FarmOSStatus>(s, '/import/farmos')
 export const startFarmOS = (s: Settings, url: string, username: string, password: string) =>

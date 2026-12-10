@@ -1472,7 +1472,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/import/farmos":   # how a farmOS import is going (never the password), for the farm's computers
                 if not self._farm_computer():
                     return self._send(403, {"error": "Only the farm's computers can see the farmOS import."})
-                return self._send(200, _farmos_job.status(sync))
+                return self._send(200, dict(_farmos_job.status(sync), on_server=remote))
             if url.path == "/land":
                 return self._send(200, sync.read(_docread.parcels, self._vault_dir()))
             m = re.match(r"^/docs/([0-9a-f-]{36})/file$", url.path)
@@ -2069,8 +2069,9 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 if body is None:
                     return
                 try:
-                    return self._send(202, _farmos_job.start(sync, str(body.get("url") or ""),
-                                                             str(body.get("username") or ""), str(body.get("password") or "")))
+                    return self._send(202, dict(_farmos_job.start(sync, str(body.get("url") or ""),
+                                                                  str(body.get("username") or ""),
+                                                                  str(body.get("password") or "")), on_server=remote))
                 except SyncError as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/soil/estimate":  # fetch SoilGrids' estimate for the farm (outside the lock: slow)
