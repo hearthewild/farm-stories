@@ -2081,8 +2081,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(400, {"error": _sg.NO_PLACE})
                 try:
                     e = _sg.estimate(p)
-                except Exception as ex:
-                    return self._send(502, {"error": _sg.UNREACHABLE % type(ex).__name__})
+                except _sg.TooSlow:               # the estimate's own 4-minute limit
+                    return self._send(504, {"error": _sg.SLOW})
+                except Exception:                 # no internet, the map down, an answer that isn't a GeoTIFF
+                    return self._send(502, {"error": _sg.UNREACHABLE})
                 try:
                     sync.write(_sg.save, p, e)
                 except ValueError as ex:

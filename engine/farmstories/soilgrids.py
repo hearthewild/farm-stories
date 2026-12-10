@@ -18,10 +18,12 @@ Values, for the top 30 cm (0-5, 5-15 and 15-30 cm, weighted by thickness):
 """
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import json
 import sqlite3
 import struct
+import time
 import urllib.parse
 import urllib.request
 import zlib
@@ -48,8 +50,17 @@ SOURCE = {"name": "ISRIC SoilGrids 2.0", "licence": "CC BY 4.0", "url": "https:/
           "credit": "Soil estimate: ISRIC - World Soil Information, SoilGrids 2.0 (CC BY 4.0)"}
 
 Fetch = Callable[[str], bytes]
-NO_PLACE = "the farm has no location yet: type it in Settings or draw the farm on the map"
-UNREACHABLE = "SoilGrids could not be reached (%s); try again later"
+# What the farmer reads. The app calls SoilGrids "the public soil map".
+NO_PLACE = "The farm has no location yet. Set it in Settings › Location, or draw the farm on the map."
+UNREACHABLE = "The public soil map could not be reached. Check this computer is online and try again."
+DEADLINE_S = 240                                 # the whole estimate, all 26 small maps: 4 minutes at most
+SLOW = ("The public soil map took more than 4 minutes to answer, so it was stopped. Try again later, or on a faster "
+        "connection.")
+NO_SOIL = "The public soil map has no soil here: water, rock or town."
+
+
+class TooSlow(TimeoutError):
+    """The whole estimate passed its deadline (not one request's own socket timeout, which is "could not be reached")."""
 
 
 def http_bytes(url: str, tries: int = 2) -> bytes:
@@ -190,11 +201,31 @@ def _cell(fetch: Fetch, prop: str, depth: str, stat: str, p: Dict[str, float]) -
     return _median(px), min(px), max(px)
 
 
-def estimate(p: Dict[str, float], fetch: Fetch = http_bytes, workers: int = 2) -> Dict[str, Any]:
-    """SoilGrids' estimate for the top 30 cm around the place."""
+def estimate(p: Dict[str, float], fetch: Fetch = http_bytes, workers: int = 2,
+             deadline_s: float = DEADLINE_S) -> Dict[str, Any]:
+    """SoilGrids' estimate for the top 30 cm around the place. Raises TooSlow(SLOW) once `deadline_s` has passed:
+    each request may take 90 s and try again, so without a limit a slow line could keep the farmer waiting far longer
+    than anyone would (and than the computer copy forwards a request)."""
     jobs = [(k, d, "mean") for k in PROPS for d, _ in DEPTHS] + [(k, "5-15cm", q) for k in RANGED for q in ("Q0.05", "Q0.95")]
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        got = dict(zip(jobs, ex.map(lambda j: _cell(fetch, PROPS[j[0]][0], j[1], j[2], p), jobs)))
+    end = time.monotonic() + deadline_s
+
+    def one(j: Tuple[str, str, str]) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+        if time.monotonic() > end:                   # waited in the queue past the deadline: don't start it
+            raise TooSlow(SLOW)
+        try:
+            return _cell(fetch, PROPS[j[0]][0], j[1], j[2], p)
+        except TimeoutError as err:                 # one request's own socket timeout: the map could not be reached
+            raise OSError("timed out") from err
+
+    ex = ThreadPoolExecutor(max_workers=workers)
+    try:
+        futs = [ex.submit(one, j) for j in jobs]
+        try:
+            got = {j: f.result(timeout=max(0.0, end - time.monotonic())) for j, f in zip(jobs, futs)}
+        except concurrent.futures.TimeoutError:   # waited until the deadline (or a job saw it passed)
+            raise TooSlow(SLOW) from None
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)  # a request still running finishes on its own; it is not waited for
     values: Dict[str, Any] = {}
     for k, (name, div, label, unit) in PROPS.items():
         parts = [(got[(k, d, "mean")][0], thick) for d, thick in DEPTHS if got[(k, d, "mean")][0] is not None]
@@ -245,27 +276,8 @@ def save(con: sqlite3.Connection, p: Dict[str, float], e: Dict[str, Any],
          now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """Keep an estimate fetched for place p (fetched outside the farm file's lock: it can take half a minute)."""
     if not e.get("values"):
-        raise ValueError("SoilGrids has no soil here (water, rock or town)")
+        raise ValueError(NO_SOIL)
     e = dict(e, place=p, fetched_at=(now or dt.datetime.now(dt.timezone.utc)).isoformat(), source=SOURCE)
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('soil_estimate', ?)", (json.dumps(e),))
     con.commit()
     return e
-
-
-def refresh(con: sqlite3.Connection, fetch: Fetch = http_bytes, force: bool = False,
-            now: Optional[dt.datetime] = None) -> Dict[str, Any]:
-    """Fetch the estimate (once; again only when the farm moved or `force`). Returns {ok, estimate|error}."""
-    p = place(con)
-    if not p:
-        return {"ok": False, "error": NO_PLACE}
-    have = kept(con)
-    if have and not force:
-        return {"ok": True, "estimate": have}
-    try:
-        e = estimate(p, fetch)
-    except Exception as ex:  # no internet, SoilGrids down, an answer that isn't a GeoTIFF
-        return {"ok": False, "error": UNREACHABLE % type(ex).__name__, "estimate": have}
-    try:
-        return {"ok": True, "estimate": save(con, p, e, now)}
-    except ValueError as ex:
-        return {"ok": False, "error": str(ex), "estimate": have}

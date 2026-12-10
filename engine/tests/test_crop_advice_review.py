@@ -208,5 +208,75 @@ class CardRowsTest(NewFarm):
         self.assertIn("· likes", rows["warmth"])
 
 
+class PublicSoilMapWaitsTest(NewFarm):
+    """Issue 6: 26 requests, two at a time, each allowed 90 s and a retry, with no overall limit; errors that read
+    "SoilGrids could not be reached (URLError)"; and an unused refresh()."""
+
+    def test_the_estimate_stops_at_its_deadline(self):
+        import time
+
+        def slow(url):
+            time.sleep(0.3)
+            return fake_fetch(url)
+        t0 = time.monotonic()
+        with self.assertRaises(soilgrids.TooSlow) as cm:
+            soilgrids.estimate({"lat": 12.0, "lon": 76.0}, slow, workers=2, deadline_s=0.5)
+        self.assertLess(time.monotonic() - t0, 2.0)          # 26 requests would take about 4 s
+        self.assertEqual(str(cm.exception), soilgrids.SLOW)
+        self.assertNotIn("SoilGrids", soilgrids.SLOW)
+
+    def test_one_request_timing_out_is_not_the_deadline(self):
+        def stuck(url):
+            raise TimeoutError("timed out")       # a socket's own timeout, well before the 4 minutes
+        with self.assertRaises(OSError) as cm:
+            soilgrids.estimate({"lat": 12.0, "lon": 76.0}, stuck, workers=1)
+        self.assertNotIsInstance(cm.exception, soilgrids.TooSlow)
+
+    def test_errors_are_plain(self):
+        self.assertEqual(soilgrids.UNREACHABLE,
+                         "The public soil map could not be reached. Check this computer is online and try again.")
+        self.assertEqual(soilgrids.NO_PLACE,
+                         "The farm has no location yet. Set it in Settings › Location, or draw the farm on the map.")
+        with self.assertRaises(ValueError) as cm:
+            soilgrids.save(self.con, {"lat": 12.0, "lon": 76.0}, {"values": {}})
+        self.assertNotIn("SoilGrids", str(cm.exception))
+        self.assertFalse(hasattr(soilgrids, "refresh"))       # nothing called it
+
+    def test_the_route_says_so_plainly(self):
+        import threading
+        import urllib.error
+        import urllib.request
+        from unittest import mock
+        from farmstories.sync import make_server
+        self.con.commit()
+        srv = make_server(self.path, "1234-5678-9012", "127.0.0.1", 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def post():
+            r = urllib.request.Request("http://127.0.0.1:%d/soil/estimate" % srv.server_address[1], data=b"{}",
+                                       method="POST")
+            for k, v in (("X-Farm-Code", "1234-5678-9012"), ("Content-Type", "application/json"),
+                         ("Origin", "tauri://localhost")):
+                r.add_header(k, v)
+            try:
+                with urllib.request.urlopen(r) as resp:
+                    return resp.status, json.loads(resp.read())
+            except urllib.error.HTTPError as ex:
+                return ex.code, json.loads(ex.read() or b"{}")
+        try:
+            self.assertEqual(post(), (400, {"error": soilgrids.NO_PLACE}))
+            self.locate()
+            self.con.commit()
+            with mock.patch("farmstories.soilgrids.estimate", side_effect=OSError("URLError")):
+                self.assertEqual(post(), (502, {"error": soilgrids.UNREACHABLE}))
+            with mock.patch("farmstories.soilgrids.estimate", side_effect=TimeoutError("timed out")):
+                self.assertEqual(post(), (502, {"error": soilgrids.UNREACHABLE}))
+            with mock.patch("farmstories.soilgrids.estimate", side_effect=soilgrids.TooSlow(soilgrids.SLOW)):
+                self.assertEqual(post(), (504, {"error": soilgrids.SLOW}))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

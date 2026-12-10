@@ -146,7 +146,8 @@ function Compare({ own, map }: { own: Soil; map: NonNullable<Advice['compare']> 
 export function WhatToGrow({ settings }: { settings: Settings }) {
   const [A, setA] = useState<Advice | null>(null)
   const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
+  // Which button asked the public soil map: only that one says it is waiting.
+  const [busy, setBusy] = useState<'' | 'compare' | 'fetch' | 'again'>('')
   const [areaUid, setAreaUid] = useState<string>(() => localStorage.getItem(AREA_KEY) ?? '')
   const [show, setShow] = useState<'good' | 'care' | 'poor'>('good')
   const [span, setSpan] = useState<string>(() => localStorage.getItem(LIFE_KEY) ?? '')
@@ -156,10 +157,11 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
   const [about, setAbout] = useState(false)
   const [cmp, setCmp] = useState(false)
   useEffect(() => { getSoilAdvice<Advice>(settings).then(setA).catch((e: Error) => setErr(e.message)) }, [settings])
-  const fetchMap = (then?: () => void) => {
-    setBusy(true); setErr('')
-    fetchSoilEstimate<Advice>(settings).then((a) => { setA(a); then?.() }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false))
+  const fetchMap = (which: 'compare' | 'fetch' | 'again', then?: () => void) => {
+    setBusy(which); setErr('')
+    fetchSoilEstimate<Advice>(settings).then((a) => { setA(a); then?.() }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(''))
   }
+  const asking = <span role="status">Asking the public soil map… (it can take a few minutes on a slow connection)</span>
   const pickArea = (u: string) => { setAreaUid(u); localStorage.setItem(AREA_KEY, u) }
   if (!A) return <p className="hint">{err || 'Working out what suits each area…'}</p>
   const P = A.areas.find((a) => (a.uid ?? '') === areaUid) ?? A.areas[0]
@@ -213,10 +215,10 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
         <div className="g-hero-foot">
           {P.soil.day && <span className="hint">🧪 Soil tested {niceDay(P.soil.day)}{P.soil.source === 'farm_test' && P.uid ? ' (a sample of the whole farm)' : ''}</span>}
           {P.soil.source === 'estimate' && <button className="linkish" onClick={() => setAbout(!about)}>ⓘ About this estimate</button>}
-          {P.soil.source !== 'estimate' && P.soil.source !== null && <button className="linkish" aria-expanded={cmp} disabled={busy}
-            onClick={() => A.compare ? setCmp(!cmp) : fetchMap(() => setCmp(true))}>⚖️ {busy && !A.compare ? 'Asking SoilGrids…' : cmp ? 'Hide the comparison' : 'Compare with the public soil map'}</button>}
-          {!A.estimate && <button className="ghost small" disabled={busy} onClick={() => fetchMap()}>{busy ? 'Asking SoilGrids… (up to a minute)' : '🗺️ Fetch an estimate from the public soil map'}</button>}
-          {A.estimate && P.soil.source === 'estimate' && <button className="ghost small" disabled={busy} onClick={() => fetchMap()}>{busy ? 'Asking SoilGrids…' : 'Fetch it again'}</button>}
+          {P.soil.source !== 'estimate' && P.soil.source !== null && <button className="linkish" aria-expanded={cmp} disabled={!!busy}
+            onClick={() => A.compare ? setCmp(!cmp) : fetchMap('compare', () => setCmp(true))}>{busy === 'compare' ? asking : <>⚖️ {cmp ? 'Hide the comparison' : 'Compare with the public soil map'}</>}</button>}
+          {!A.estimate && <button className="ghost small" disabled={!!busy} onClick={() => fetchMap('fetch')}>{busy === 'fetch' ? asking : '🗺️ Fetch an estimate from the public soil map'}</button>}
+          {A.estimate && P.soil.source === 'estimate' && <button className="ghost small" disabled={!!busy} onClick={() => fetchMap('again')}>{busy === 'again' ? asking : 'Fetch it again'}</button>}
         </div>
         {cmp && A.compare && P.soil.source !== 'estimate' && P.soil.source !== null && <Compare own={P.soil} map={A.compare} />}
         {(about || (P.soil.source === null && !nothing)) && <div className="g-about">{P.soil.line && <p>{P.soil.line}</p>}{P.soil.nutrients_line && <p className="hint">{P.soil.nutrients_line}</p>}
