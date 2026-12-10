@@ -349,9 +349,11 @@ class FarmOSImport:
 
     # --- the parts
     def _is_planting(self, log: Dict[str, Any]) -> bool:
-        if re.match(r"^(plant\b|.*initial planting)", log["name"], re.I):
+        if log["type"] in PLANTING_TYPES and any(self.assets.get(i, {}).get("type") == "plant" for i in log["assets"]):
             return True
-        return log["type"] in PLANTING_TYPES and any(self.assets.get(i, {}).get("type") == "plant" for i in log["assets"])
+        if log["type"] in TYPE_KIND or log["type"] == "harvest":
+            return False      # its type says what it is, whatever its name: "Plant health check" is an observation
+        return bool(re.match(r"^(plant\b|.*initial planting)", log["name"], re.I))   # an activity: by its name
 
     def plantings(self) -> None:
         self.spots: Dict[str, List[Tuple[str, Tuple[float, float], Optional[str]]]] = {}

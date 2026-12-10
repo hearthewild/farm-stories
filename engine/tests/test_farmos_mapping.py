@@ -103,6 +103,23 @@ class MappingTest(unittest.TestCase):
         self.assertEqual([self.species_of("farmos-planting-asset-%d" % i) for i in (1, 2, 3)],
                          ["Mango", "Black Pepper", "Ramphal"])
 
+    # 3. a log's type before its name
+    def test_a_log_named_plant_is_what_its_type_says(self):
+        r = self.bring([asset(1, "plant", "Kale", plant_types=["Kale"])],
+                       [log(10, "seeding", "Seed kale", assets=[1]),
+                        log(11, "observation", "Plant health check", assets=[1], timestamp=T0 + 86400 * 30),
+                        log(12, "input", "Plant feed (fish emulsion)", assets=[1], timestamp=T0 + 86400 * 40),
+                        log(13, "activity", "Plant the hedge")])                   # an activity still goes by its name
+        self.assertEqual(self.rows("SELECT p.uid FROM plantings p JOIN species s ON s.uid=p.species_uid "
+                                   "WHERE s.common_name='Kale'"), [("farmos-planting-10",)])
+        self.assertEqual(self.rows("SELECT uid FROM events WHERE kind='planted' ORDER BY uid"),
+                         [("farmos-log-10",), ("farmos-log-13",)])
+        self.assertEqual(self.one("SELECT kind, subject_type, subject_uid FROM events WHERE uid='farmos-log-11'"),
+                         ("observation", "planting", "farmos-planting-10"))
+        self.assertEqual(self.one("SELECT kind, subject_type, subject_uid FROM events WHERE uid='farmos-log-12'"),
+                         ("input_applied", "planting", "farmos-planting-10"))
+        self.assertEqual(r["plants_added"], ["Kale", "the hedge"])
+
 
 if __name__ == "__main__":
     unittest.main()
