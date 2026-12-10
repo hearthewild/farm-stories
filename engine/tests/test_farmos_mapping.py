@@ -120,6 +120,23 @@ class MappingTest(unittest.TestCase):
                          ("input_applied", "planting", "farmos-planting-10"))
         self.assertEqual(r["plants_added"], ["Kale", "the hedge"])
 
+    # 4. every plant a planting log names
+    def test_a_planting_log_with_two_plants_plants_both(self):
+        assets = [asset(1, "plant", "Kale", plant_types=["Kale"]), asset(2, "plant", "Chard", plant_types=["Chard"])]
+        logs = [log(10, "seeding", "Seed kale and chard", assets=[1, 2]),
+                log(11, "harvest", "Harvest chard", assets=[2], timestamp=T0 + 86400 * 60,
+                    quantities=[{"measure": "weight", "value": 2.0, "unit": "kg", "label": None, "inventory": None}])]
+        r = self.bring(assets, logs)
+        self.assertEqual(sorted(r["plants_added"]), ["Chard", "Kale"])
+        kale = self.one("SELECT uid, planted_on FROM plantings WHERE species_uid='farmos-species-kale'")
+        chard = self.one("SELECT uid, planted_on FROM plantings WHERE species_uid='farmos-species-chard'")
+        self.assertEqual(kale, ("farmos-planting-10", "2025-01-01"))      # the first keeps the uid it always had
+        self.assertIsNotNone(chard)
+        self.assertEqual(chard[1], "2025-01-01")                         # planted the day the seeding log says
+        self.assertEqual(self.one("SELECT planting_uid FROM harvest_lots WHERE uid='farmos-log-11'")[0], chard[0])
+        again = self.bring(assets, logs)
+        self.assertEqual((again["plants_added"], again["events"], again["harvests"]), ([], 0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

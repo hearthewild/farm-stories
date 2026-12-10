@@ -369,25 +369,30 @@ class FarmOSImport:
             if not self._is_planting(log) or log.get("status") == "pending":
                 continue
             uid = "farmos-log-%d" % log["id"]
-            plant = next((self.assets[i] for i in log["assets"] if self.assets.get(i, {}).get("type") == "plant"), None)
+            # One planting for each plant the log names ("Seed kale and chard"): the first keeps the log's own uid,
+            # the others add their farmOS id to it.
+            plants = [self.assets[i] for i in dict.fromkeys(log["assets"])
+                      if self.assets.get(i, {}).get("type") == "plant"] or [None]
             guess = re.sub(r"(?i)^(plant|seed|sow|transplant)\s+|\s+(sapling|saplings|seedlings?|cuttings?)$|initial planting",
                            "", log["name"]).strip()
-            kind_name, label = self._kind(plant, guess)
-            sp = self._species(kind_name, plant["plant_types"] if plant else [])
             at = self._local(log["timestamp"])
-            area_uid = self._place(log["locations"]) or (self._place(plant.get("now_locations") or []) if plant else None)
             src = re.search(r"(?:from|got this from|got these cuttings from)\s+([^.\n]+)", log["notes"] or "", re.I)
             points = wkt_points(log["geometry"]) or [None]
             count = next((q["value"] for q in log["quantities"] if q.get("value")), None)
             first = uid if len(points) == 1 else uid + "-1"
-            for n, blob in enumerate(points):
-                one = uid if len(points) == 1 else "%s-%d" % (uid, n + 1)
-                attrs = {"farmos_log": log["id"], "farmos_name": log["name"], "from": src.group(1).strip() if src else None,
-                         "count": count, "of_points": len(points) if len(points) > 1 else None}
-                p_uid = self._plant(one, at, sp, kind_name, label, blob, area_uid, attrs, log["notes"],
-                                    plant.get("status") if plant else None)
-                if plant and p_uid and plant["id"] not in self.plant_of:
-                    self.plant_of[plant["id"]] = p_uid
+            for k, plant in enumerate(plants):
+                base = uid + ("-asset-%d" % plant["id"] if k else "")
+                kind_name, label = self._kind(plant, guess)
+                sp = self._species(kind_name, plant["plant_types"] if plant else [])
+                area_uid = self._place(log["locations"]) or (self._place(plant.get("now_locations") or []) if plant else None)
+                for n, blob in enumerate(points):
+                    one = base if len(points) == 1 else "%s-%d" % (base, n + 1)
+                    attrs = {"farmos_log": log["id"], "farmos_name": log["name"], "from": src.group(1).strip() if src else None,
+                             "count": count, "of_points": len(points) if len(points) > 1 else None}
+                    p_uid = self._plant(one, at, sp, kind_name, label, blob, area_uid, attrs, log["notes"],
+                                        plant.get("status") if plant else None)
+                    if plant and p_uid and plant["id"] not in self.plant_of:
+                        self.plant_of[plant["id"]] = p_uid
             self._media(first, log["images"] + log["files"], at)
 
     def _plant(self, one: str, at: str, sp: str, kind_name: str, label: Optional[str], blob: Optional[bytes],
