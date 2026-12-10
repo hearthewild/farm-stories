@@ -75,30 +75,35 @@ function CropCard({ f, i }: { f: Fit; i: number }) {
   const n = f.factors.length || 1
   const pct = Math.round((100 * (f.factors.filter((x) => x.status === 'suits').length + 0.5 * f.factors.filter((x) => x.status === 'care').length)) / n)
   const fixes = f.factors.filter((x) => x.fix)
-  const est = f.factors.filter((x) => isEst(x.source)).length
+  // The rows shown: a legume's "adds nitrogen" is said by its tag instead. Estimates are counted among these only.
+  const rows = f.factors.filter((x) => x.key !== 'feed' || x.status !== 'suits')
+  const est = rows.filter((x) => isEst(x.source)).length
   return (
     <li className={`crop-card c-${f.status}`} style={{ ['--i' as string]: Math.min(i, 12) }}>
       <div className="cc-top">
         <span className={`cc-pic g-${f.group.replace(/\s+/g, '-')}`} aria-hidden>{f.icon}</span>
         <div className="cc-name"><b>{f.name}</b><i>{f.sci}</i></div>
-        <span className="cc-meter" title={`${pct}% of what it needs is here`}><svg viewBox="0 0 36 36" aria-hidden>
+        <span className="cc-meter" role="img" aria-label={`Fits ${pct}%`} title={`${pct}% of what it needs is here`}><svg viewBox="0 0 36 36" aria-hidden>
           <circle className="bg" cx="18" cy="18" r="15.5" /><circle className="fg" cx="18" cy="18" r="15.5" style={{ ['--p' as string]: pct }} /></svg>
-          <small>{pct}</small></span>
+          <small aria-hidden>{pct}%</small></span>
       </div>
       <div className="cc-tags">
         {f.sow && <span className="cc-tag">📅 sow ~{f.sow}</span>}{f.form && <span className="cc-tag" title={f.life_note ?? undefined}>{FORM_ICON[f.form] ?? '🌿'} {f.form}{f.life ? ` · ${f.life}` : ''}</span>}
         {f.legume && <span className="cc-tag feeds">🌱 feeds the soil</span>}{f.shade === 'shade' && <span className="cc-tag">⛅ likes shade</span>}
       </div>
-      <ul className="cc-rows">{f.factors.filter((x) => x.key !== 'feed' || x.status !== 'suits').map((x) => (
-        <li key={x.key} className={`r-${x.status}`} title={x.said}>
-          <span className="r-ico" aria-hidden>{ICON[x.key] ?? '•'}</span><span className="r-lab">{x.label}</span>
-          <span className="r-said">{x.said.split(';')[0]}</span><From s={x.source} /></li>))}</ul>
+      <ul className="cc-rows">{rows.map((x) => (
+        <li key={x.key} className={`r-${x.status}`}>
+          <span className="r-mark" aria-hidden>{x.status === 'care' ? '⚠' : x.status === 'poor' ? '✕' : ''}</span>
+          <span className="r-ico" aria-hidden>{ICON[x.key] ?? '•'}</span>
+          <span className="r-text">{x.status !== 'suits' && <span className="sr">{x.status === 'care' ? 'needs care: ' : 'not suited: '}</span>}
+            <span className="r-lab">{x.label}</span> <span className="r-said">{x.said}</span></span>
+          <From s={x.source} /></li>))}</ul>
       {fixes.length > 0 && (open || f.status !== 'good'
         ? <ul className="cc-fix">{fixes.map((x) => <li key={x.key}>→ {x.fix}</li>)}</ul> : null)}
       <p className="cc-note">{f.note}</p>
       {f.unknown.length > 0 && <p className="cc-unknown">Not checked yet: {and(f.unknown)}.</p>}
       <div className="cc-foot">
-        {est > 0 && <span className="cc-est">{est === f.factors.length ? 'All from estimates' : `${est} of ${f.factors.length} from estimates`}</span>}
+        {est > 0 && <span className="cc-est">{est === rows.length ? 'All from estimates' : `${est} of ${rows.length} from estimates`}</span>}
         {fixes.length > 0 && f.status === 'good' && <button className="linkish" onClick={() => setOpen(!open)}>{open ? 'Less' : 'What would help'}</button>}
       </div>
     </li>

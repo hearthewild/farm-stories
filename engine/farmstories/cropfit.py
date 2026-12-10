@@ -279,7 +279,7 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
     if ph is not None:
         b = _band(ph, c["ph"])
         fix = ("lime or dolomite, and more organic matter" if ph < c["ph"][1] else "gypsum, compost and mulch") if b != "suits" else ""
-        add("ph", "Soil pH", b, "pH %s; it likes %s to %s" % (ph, c["ph"][1], c["ph"][2]), src, fix)
+        add("ph", "Soil pH", b, "%g · likes %g–%g" % (ph, c["ph"][1], c["ph"][2]), src, fix)
     tex = soil.get("texture")
     if tex:
         if tex in c["textures"]:
@@ -294,7 +294,7 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
             b, fix = "care", "it needs drainage: raised beds or ridges in clay"
         if tex == "sandy" and c["drainage"] == "wet":
             b, fix = "poor", "sandy soil will not hold the standing water it needs"
-        add("texture", "Soil texture", b, "%s soil; it likes %s" % (tex, ", ".join(c["textures"])),
+        add("texture", "Soil texture", b, "%s · likes %s" % (tex, _or(c["textures"])),
             soil.get("texture_source") or src, fix)
     if cl.get("rain_mm"):
         if c["season"] == "perennial":
@@ -312,10 +312,10 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
             fix = "raised beds and good drainage: too much rain rots it" if b == "care" else "far too wet here"
         else:
             fix = ""
-        add("rain", "Rain", b, "%d mm in %s; it likes %d to %d" % (rain, when, c["rain_mm"][1], c["rain_mm"][2]),
+        add("rain", "Rain", b, "%d mm in %s · likes %d–%d mm" % (rain, when, c["rain_mm"][1], c["rain_mm"][2]),
             cl["source"], fix)
         bt = _band(t, c["temp_c"])
-        add("warmth", "Warmth", bt, "%.1f °C on average in %s; it likes %d to %d" % (t, when, c["temp_c"][1], c["temp_c"][2]),
+        add("warmth", "Warmth", bt, "%.1f °C on average in %s · likes %d–%d °C" % (t, when, c["temp_c"][1], c["temp_c"][2]),
             cl["source"], "too cool here" if t < c["temp_c"][1] else "too hot here: shade helps")
         if c["season"] == "perennial":
             coldest = min(cl["temp_c"])
@@ -336,10 +336,10 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
     # feeding: what the crop takes against what the soil has, and what has fed it this year
     low = [v["label"] for k, v in sv.items() if k in ("oc_pct", "n", "p", "k") and v.get("status") == "low"]
     if c["feeder"] == "heavy" and low:
-        add("feed", "Feeding", "care", "it feeds heavily and the soil is low in %s" % ", ".join(low), src,
+        add("feed", "Feeding", "care", "a heavy feeder · the soil is low in %s" % _and(low), src,
             "compost or manure before planting" + (" (this year: %s)" % _fed_words(feeding) if feeding else ""))
     elif c["legume"]:
-        add("feed", "Feeding", "suits", "it adds nitrogen to the soil", None)
+        add("feed", "Feeding", "suits", "adds nitrogen to the soil", None)
     status = "poor" if any(x["status"] == "poor" for x in f) else "care" if any(x["status"] == "care" for x in f) else "good"
     known = {x["key"] for x in f}
     if not known & {"ph", "texture", "rain"}:
@@ -351,6 +351,15 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
             "unknown": [w for k, w in (("ph", "soil pH"), ("texture", "soil texture"), ("rain", "rain")) if k not in known],
             "score": {"good": 200, "care": 100, "poor": 0, "unknown": 0}[status] + sum(10 for x in f if x["status"] == "suits")
             - sum(5 for x in f if x["status"] == "care") + (3 if c["legume"] else 0)}
+
+
+def _and(xs: List[str], word: str = "and") -> str:
+    """"a", "a and b", "a, b and c"."""
+    return ", ".join(xs[:-1]) + (" %s " % word) + xs[-1] if len(xs) > 1 else "".join(xs)
+
+
+def _or(xs: List[str]) -> str:
+    return _and(xs, "or")
 
 
 def _fed_words(feeding: List[Dict[str, Any]]) -> str:

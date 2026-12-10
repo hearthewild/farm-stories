@@ -187,5 +187,26 @@ class EstimateStatusTest(NewFarm):
         self.assertEqual(oc["status"], "ok")
 
 
+class CardRowsTest(NewFarm):
+    """Issue 5: a card row is its label and what was said, shown whole: "Soil pH 5.9 · likes 6–7.5", never
+    "Soil pH pH 5.9", and nothing after a ";" is lost."""
+
+    def test_rows_read_whole_and_once(self):
+        self.nasa()
+        self.area("field", "Field", "plot", square(76.0, 12.0, 0.01))
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "field", "ph": 5.9,
+                                          "attrs": {"texture": "sandy"}})
+        f = next(p for p in cropfit.advice(self.con, TODAY)["areas"] if p["uid"] == "field")
+        maize = next(c for c in cropfit.crops() if c["name"] == "Maize")
+        rows = {x["key"]: "%s %s" % (x["label"], x["said"]) for x in self.fit(f, "Maize")["factors"]}
+        self.assertEqual(rows["ph"], "Soil pH 5.9 · likes %g–%g" % (maize["ph"][1], maize["ph"][2]))
+        for row in rows.values():
+            self.assertNotIn(";", row)
+            self.assertNotIn("pH pH", row)
+        self.assertIn("· likes", rows["texture"])
+        self.assertIn("· likes", rows["rain"])
+        self.assertIn("· likes", rows["warmth"])
+
+
 if __name__ == "__main__":
     unittest.main()
