@@ -41,6 +41,22 @@ class FarmOSError(Exception):
     """Something the farmer can act on, in plain words."""
 
 
+NOT_FARMOS = ("That address answered, but not like farmOS. Check it is your farmOS address, "
+              "e.g. https://myfarm.farmos.net.")
+TOO_SLOW = ("The connection to farmOS was too slow or dropped. Nothing was added yet. Try again on a steadier "
+            "connection: what was already fetched is kept.")
+
+
+def _trouble(code: int) -> str:
+    return ("farmOS had a problem (error %d). Try again later; if it keeps happening, tell whoever runs your farmOS."
+            % code)
+
+
+def _slow(e: BaseException) -> bool:
+    r = getattr(e, "reason", e)
+    return isinstance(r, (TimeoutError, ConnectionError)) or "timed out" in str(r).lower()
+
+
 class FarmOSStop(FarmOSError):
     """Stops the whole import (not just one file): out of time, out of room, or farmOS going round in circles."""
 
@@ -153,6 +169,7 @@ class Client:
         self.open = opener or _opener(self.url)
         self.deadline = time.monotonic() + MAX_TIME
         self.stopped: Callable[[], bool] = lambda: False      # the engine sets this: True once it is closing
+        self.pages = 0                                          # read so far: a refusal after the first means the key ran out
 
     def _in_time(self) -> None:
         if self.stopped():
@@ -174,24 +191,36 @@ class Client:
                                      headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": AGENT})
         try:
             with op(req, timeout=TIMEOUT) as r:
-                tok = json.load(r).get("access_token")
+                answer = json.load(r)
+            tok = answer.get("access_token") if isinstance(answer, dict) else None
         except urllib.error.HTTPError as e:
             try:
                 why = json.load(e)
             except Exception:  # noqa: BLE001 - not JSON: farmOS isn't there, or something in front of it answered
                 why = {}
+            if not isinstance(why, dict):
+                why = {}
             if e.code == 404:
                 raise FarmOSError("No farmOS answered at %s. Check the address." % url) from None
             if why.get("error") in ("invalid_grant", "invalid_credentials"):
-                raise FarmOSError("farmOS did not accept that username and password.") from None
+                raise FarmOSError("farmOS did not accept that username and password. Check them and try again.") from None
             if why.get("error") in ("invalid_client", "unauthorized_client", "unsupported_grant_type"):
                 raise FarmOSError("This farmOS does not let apps sign in with a password. In farmOS, an administrator "
                                   "can turn on the modules 'Default API Consumer' and 'OAuth2 password grant'.") from None
-            raise FarmOSError("farmOS said: %s" % (why.get("error_description") or why.get("message") or e.code)) from None
-        except urllib.error.URLError as e:
-            raise FarmOSError("Could not reach %s (%s)." % (url, getattr(e, "reason", e))) from None
+            if e.code >= 500:
+                raise FarmOSError(_trouble(e.code)) from None
+            if why.get("error_description") or why.get("message"):
+                raise FarmOSError("farmOS said: %s" % (why.get("error_description") or why.get("message"))) from None
+            raise FarmOSError(NOT_FARMOS) from None
+        except ValueError:                                   # not JSON: a web page, not farmOS's sign-in
+            raise FarmOSError(NOT_FARMOS) from None
+        except (urllib.error.URLError, OSError) as e:
+            if _slow(e):
+                raise FarmOSError(TOO_SLOW) from None
+            raise FarmOSError("Could not reach %s. Check the address, and that this computer (or your farm's server) "
+                              "is online." % url) from None
         if not tok:
-            raise FarmOSError("farmOS answered, but gave no sign-in key.")
+            raise FarmOSError(NOT_FARMOS)
         return cls(url, tok, op)
 
     def _req(self, url: str, accept: str = "application/vnd.api+json") -> urllib.request.Request:
@@ -216,13 +245,27 @@ class Client:
             if len(body) > MAX_PAGE:
                 raise FarmOSStop("farmOS sent a page of records far too big to read (over %d MB); stopped."
                                  % (MAX_PAGE // 1024 ** 2))
-            return json.loads(body)
+            d = json.loads(body)
         except urllib.error.HTTPError as e:
+            if e.code == 401 and self.pages:
+                raise FarmOSError("farmOS stopped accepting the sign-in partway through (it lasts about an hour). "
+                                  "Run it again: what was already fetched is kept, and only the rest is fetched.") from None
             if e.code in (401, 403):
-                raise FarmOSError("farmOS did not let this account read %s." % path) from None
-            raise FarmOSError("farmOS gave an error (%s) for %s." % (e.code, path)) from None
-        except urllib.error.URLError as e:
-            raise FarmOSError("Lost the connection to farmOS (%s)." % getattr(e, "reason", e)) from None
+                raise FarmOSError("This farmOS account can't read your farm's records. Sign in with a farmOS "
+                                  "manager or owner account.") from None
+            if e.code == 404 and not self.pages:
+                raise FarmOSError(NOT_FARMOS) from None
+            if e.code >= 500:
+                raise FarmOSError(_trouble(e.code)) from None
+            raise FarmOSError("farmOS refused a request (error %d). Try again later." % e.code) from None
+        except ValueError:
+            raise FarmOSError(NOT_FARMOS) from None
+        except (urllib.error.URLError, OSError) as e:
+            raise FarmOSError(TOO_SLOW) from None
+        if not isinstance(d, dict):
+            raise FarmOSError(NOT_FARMOS)
+        self.pages += 1
+        return d
 
     def all(self, path: str) -> Iterator[Dict[str, Any]]:
         """Every record of one kind, page after page."""
@@ -267,7 +310,9 @@ class Client:
 
 def read(c: Client, out: str, say: Callable[[str], None] = lambda s: None) -> Dict[str, Any]:
     """The whole farm as a bundle in `out` (farmos.json and files/). Files already there are not fetched again."""
-    index = (c.get("/api").get("links") or {})
+    index = c.get("/api").get("links") or {}
+    if not isinstance(index, dict) or not any(str(k).startswith("asset--") for k in index):
+        raise FarmOSError(NOT_FARMOS)
     kinds = {k: (v.get("href") if isinstance(v, dict) else v) for k, v in index.items()}
 
     def of(prefix: str) -> List[str]:

@@ -252,6 +252,62 @@ class KeyStaysHomeTest(unittest.TestCase):
                 srv.server_close()
 
 
+class PlainMessagesTest(unittest.TestCase):
+    """Each way it can go wrong says what to do next, in plain words (#17)."""
+
+    def says(self, opener, pattern, url=BASE):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(FarmOSError, pattern):
+                read(Client.sign_in(url, "me", "pw", opener=opener), d)
+
+    def test_a_web_page_that_is_not_farmos(self):
+        def page(req, timeout=None):
+            return Resp(b"<html><body>Welcome to my blog</body></html>")
+        self.says(page, "not like farmOS")
+
+    def test_a_site_that_signs_in_but_is_not_farmos(self):
+        class Odd(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                if req.full_url.endswith("/api"):
+                    return Resp(b"<html>not here</html>")
+                return super().__call__(req, timeout)
+        self.says(Odd(), "not like farmOS")
+
+    def test_farmos_had_a_problem(self):
+        def broken(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 500, "oops", {}, io.BytesIO(b"<html>Error</html>"))
+        self.says(broken, r"farmOS had a problem \(error 500\)")
+
+    def test_unreachable_and_too_slow(self):
+        def nowhere(req, timeout=None):
+            raise urllib.error.URLError(OSError(8, "nodename nor servname provided"))
+        self.says(nowhere, "Could not reach https://farm.example. Check the address")
+
+        def slow(req, timeout=None):
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        self.says(slow, "too slow or dropped")
+
+    def test_the_key_running_out_partway(self):
+        class Expiring(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                if "/api/log/" in req.full_url:
+                    raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b"{}"))
+                return super().__call__(req, timeout)
+        self.says(Expiring(), "partway through")
+
+    def test_an_account_that_cannot_read(self):
+        class Locked(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                if req.full_url.endswith("/api"):
+                    raise urllib.error.HTTPError(req.full_url, 403, "no", {}, io.BytesIO(b"{}"))
+                return super().__call__(req, timeout)
+        self.says(Locked(), "manager or owner account")
+
+    def test_wrong_password_says_what_to_do(self):
+        with self.assertRaisesRegex(FarmOSError, "Check them and try again"):
+            Client.sign_in(BASE, "me", "wrong", opener=FakeFarmOS())
+
+
 class LimitsTest(unittest.TestCase):
     """What a farmOS sends is limited: no endless pages, no page or file beyond reason, no import without end (#9)."""
 

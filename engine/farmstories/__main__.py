@@ -140,6 +140,13 @@ def _farmos(args) -> int:
     except FarmOSError as e:
         print(str(e), file=sys.stderr)
         return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped. Nothing was added.", file=sys.stderr)
+        return 1
+    except Exception as e:  # noqa: BLE001 - a plain sentence, not a traceback
+        print("The import stopped unexpectedly (%s: %s). Run it again: nothing is added twice. If it happens again, "
+              "please report it." % (type(e).__name__, e), file=sys.stderr)
+        return 1
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
