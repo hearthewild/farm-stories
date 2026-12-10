@@ -12,7 +12,7 @@ import unittest
 from farmstories import book, cropfit, soilgrids
 from farmstories.gpkg import make_blob
 from farmstories.newfarm import new_farm
-from tests.test_cropfit import fake_fetch
+from tests.test_cropfit import fake_fetch, tiff
 
 TODAY = dt.date(2026, 12, 10)
 NOW = "2026-12-10T00:00:00Z"
@@ -162,6 +162,29 @@ class CompareSaysWhatItChangesTest(NewFarm):
         finally:
             ch.stop()
         self.assertEqual(self.con.execute("SELECT count(*) FROM change_rows WHERE tbl='farm_meta'").fetchone()[0], 0)
+
+
+class EstimateStatusTest(NewFarm):
+    """Issue 4: the estimate's organic carbon tile always said "good": its values had no status, though judge()
+    counts an estimate under 0.5 % as low."""
+
+    def test_low_organic_carbon_on_the_map_is_low(self):
+        def poor_fetch(url):                     # 0.3 % organic carbon, the rest as usual
+            return tiff([[30, 30], [30, 30]]) if "COVERAGEID=soc_" in url else fake_fetch(url)
+        self.nasa()
+        self.estimate(poor_fetch)
+        farm = cropfit.advice(self.con, TODAY)["areas"][0]
+        oc = farm["soil"]["values"]["oc_pct"]
+        self.assertAlmostEqual(oc["value"], 0.3)
+        self.assertEqual(oc["status"], "low")
+        feed = next(x for x in self.fit(farm, "Maize")["factors"] if x["key"] == "feed")
+        self.assertEqual(feed["said"].lower().count("organic carbon"), 1)
+
+    def test_enough_organic_carbon_on_the_map_is_ok(self):
+        self.estimate()
+        oc = cropfit.advice(self.con, TODAY)["areas"][0]["soil"]["values"]["oc_pct"]
+        self.assertAlmostEqual(oc["value"], 1.2)
+        self.assertEqual(oc["status"], "ok")
 
 
 if __name__ == "__main__":

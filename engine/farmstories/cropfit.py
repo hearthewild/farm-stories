@@ -34,6 +34,7 @@ DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 NOT_GROWING = ("building", "house", "water", "pond", "tank", "compost", "irrigation_zone", "road", "path", "land",
                "boundary", "shed", "parking", "drying")
 FED_DAYS = 365
+ESTIMATE_OC_LOW = 0.5                    # organic carbon, %: under this the public map's estimate is "low"
 
 # The words used wherever a number came from somewhere other than the farm's own records.
 WORDS = {
@@ -140,9 +141,14 @@ def _soil_from_estimate(e: Dict[str, Any]) -> Dict[str, Any]:
     v = e.get("values") or {}
     rng = v.get("ph", {}).get("range90")
     line = ESTIMATE_LINE.format(rng="; here its own range is pH %s to %s" % (rng[0], rng[1]) if rng else "")
+    values = {k: dict(x) for k, x in v.items()}
+    oc = values.get("oc_pct")
+    if oc and oc.get("value") is not None:
+        # The map has no lab's range: organic carbon under ESTIMATE_OC_LOW % is low, as judge() counts it.
+        oc["status"] = "low" if oc["value"] < ESTIMATE_OC_LOW else "ok"
     return {"source": "estimate", "words": WORDS["estimate"], "line": line, "nutrients_line": ESTIMATE_NUTRIENTS,
             "credit": _sg.SOURCE["credit"], "fetched_at": e.get("fetched_at"),
-            "values": {k: dict(x) for k, x in v.items()}, "texture": e.get("texture")}
+            "values": values, "texture": e.get("texture")}
 
 
 def _rings(g: Optional[Dict[str, Any]]) -> List[List[List[float]]]:
@@ -329,8 +335,6 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
             "water_test", "drip, mulch and rainwater; avoid wetting the leaves")
     # feeding: what the crop takes against what the soil has, and what has fed it this year
     low = [v["label"] for k, v in sv.items() if k in ("oc_pct", "n", "p", "k") and v.get("status") == "low"]
-    if src == "estimate" and (sv.get("oc_pct") or {}).get("value") is not None and sv["oc_pct"]["value"] < 0.5:
-        low.append("Organic carbon")
     if c["feeder"] == "heavy" and low:
         add("feed", "Feeding", "care", "it feeds heavily and the soil is low in %s" % ", ".join(low), src,
             "compost or manure before planting" + (" (this year: %s)" % _fed_words(feeding) if feeding else ""))
