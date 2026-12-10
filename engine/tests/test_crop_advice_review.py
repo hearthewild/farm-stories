@@ -333,5 +333,31 @@ class WordingTest(NewFarm):
         self.assertNotIn("SoilGrids", f["soil"]["line"] + f["soil"]["nutrients_line"])
 
 
+class PlannerPrivacyTest(NewFarm):
+    """Issue 9: land-record names and the farm's own name reached the AI planner through soil_and_crop_fit (the area
+    labels of land records, and soil_from words naming where a test is filed)."""
+    NAME = "Madeup Farm"
+
+    def test_no_land_record_or_farm_name_reaches_the_planner(self):
+        from farmstories import planner
+        self.nasa()
+        self.area("rec", "Survey 99-1 Madeupvillage", "land", None, '{"land_record": true}')
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "rec", "ph": 5.4})
+        self.area("edge", "Madeup Farm", "boundary", square(76.0, 12.0, 0.01))
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "edge", "ph": 6.1})
+        self.area("north", "North field", "plot", square(76.002, 12.002, 0.003))
+        # what cropfit itself shows the farmer still names them
+        by = {p["uid"]: p for p in cropfit.advice(self.con, TODAY)["areas"]}
+        self.assertIn("rec", by)
+        self.assertIn("Madeup Farm", by["north"]["soil"]["words"])
+        text = json.dumps(planner.context(self.con)[1], ensure_ascii=False).lower()
+        for secret in ("survey 99-1", "madeupvillage", "madeup farm"):
+            self.assertNotIn(secret, text)
+        fit = planner.context(self.con)[1]["soil_and_crop_fit"]
+        north = next(a for a in fit["areas"] if a["area"] == "North field")
+        self.assertEqual(north["soil_from"], "test_of_area_around")
+        self.assertEqual(north["soil"]["ph"], 6.1)
+
+
 if __name__ == "__main__":
     unittest.main()

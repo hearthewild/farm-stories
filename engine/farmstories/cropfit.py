@@ -541,14 +541,31 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
 
 
 # ------------------------------------------------------------------ for the planner
+def _soil_from(s: Dict[str, Any]) -> str:
+    """Where an area's soil numbers came from, as a code with no names in it (the words name the area a test is filed
+    under, which can be a survey number, a village or the farm's own name)."""
+    src = s.get("source")
+    if src == "test":
+        return "test_of_area_around" if s.get("inside") else "test_of_same_named_record" if s.get("same_name") else "own_test"
+    return {"farm_test": "whole_farm_test", "area_test": "one_area_test", "estimate": "estimate"}.get(src or "", "none")
+
+
 def for_planner(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
     """Each area's soil (numbers and where they came from) and its best crop fits, short, for Plan my farm. No place
-    names beyond the farmer's own area names (which the planner scrubs) and no coordinates."""
+    names beyond the farmer's own area names (which the planner scrubs of the farm's name) and no coordinates. Land
+    records are left out, as planner.layout leaves them out: their names are survey numbers and villages."""
     a = advice(con, today, top=8)
+    land = {u for u, layer, attrs in con.execute("SELECT uid, layer, attrs FROM areas WHERE deleted_at IS NULL")
+            if (layer or "").lower() == "land" or _attrs(attrs).get("land_record")}
     out = []
     for p in a["areas"]:
+        if p["uid"] in land:
+            continue
         s = p["soil"]
-        out.append({"area": p["label"], "soil_from": s.get("words"), "texture": s.get("texture"),
+        out.append({"area": p["label"], "soil_from": _soil_from(s),
+                    **({"only_part_of_the_farm_tested": True} if s.get("partial") else {}),
+                    **({"texture_from": "estimate"} if s.get("texture_source") == "estimate" else {}),
+                    "texture": s.get("texture"),
                     "soil": {k: v.get("value") for k, v in (s.get("values") or {}).items()
                              if k in ("ph", "oc_pct", "ec", "n", "p", "k", "n_total", "clay", "sand")},
                     "fed_last_12_months": p["fed_words"] or None,

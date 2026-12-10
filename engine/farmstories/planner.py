@@ -81,9 +81,10 @@ Rules:
 - Pepper goes on a living support tree; say which.
 - Never suggest invasive plants for this region.
 - "soil_and_crop_fit" gives each area's soil (pH, texture, organic carbon %, salts) and where those numbers came from,
-  what fed it in the last 12 months, and the crops that suit it. Prefer good fits; when you suggest something outside them, say why
-  and what the soil needs first. When the soil is only an "Estimate from public maps", say in the summary that a soil
-  test would make the plan surer.
+  what fed it in the last 12 months, and the crops that suit it. Prefer good fits; when you suggest something outside
+  them, say why and what the soil needs first. "soil_from" is own_test, test_of_area_around (the test of a larger area
+  it lies in), test_of_same_named_record, whole_farm_test, one_area_test, estimate (the public soil map, not a test)
+  or none. When it is estimate or none, say in the summary that a soil test would make the plan surer.
 - If something on the farm worries you (a monoculture, a bare slope, a thirsty plant in a dry spot), say so in the
   summary.
 - Speak plainly, in short sentences. No marketing words.
