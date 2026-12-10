@@ -350,10 +350,14 @@ class CommandLineTest(unittest.TestCase):
     def run_cli(self, farm, opener):
         from unittest import mock
         from farmstories.__main__ import main
+        import warnings
         err = io.StringIO()
-        with mock.patch("farmstories.importers.farmos_api._opener", return_value=opener), \
+        # Only the command's own messages: a connection another test left behind, closed by the garbage collector
+        # meanwhile, would add Python 3.13's ResourceWarning to what is captured here.
+        with warnings.catch_warnings(), mock.patch("farmstories.importers.farmos_api._opener", return_value=opener), \
                 mock.patch.dict(os.environ, {"FARMOS_PASSWORD": "pw"}), mock.patch("sys.stderr", err), \
                 mock.patch("sys.stdout", io.StringIO()):
+            warnings.simplefilter("ignore", ResourceWarning)
             code = main(["farmos", farm, "--url", BASE, "--user", "me"])
         return code, err.getvalue()
 
