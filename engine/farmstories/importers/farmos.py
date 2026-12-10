@@ -237,20 +237,12 @@ class FarmOSImport:
         # Every way the name is written: "Wrightia Tinctoria (Beppali)" is also "Beppali"; "Ram Phal" is "Ramphal".
         wants = {_norm(name)} | {_norm(x) for x in re.findall(r"\((.*?)\)", name)} | {_norm(x) for x in name.split("/")}
         wants = {w for w in wants if w}
-        best, score = None, 0.0
-        for uid, common, sci in self.con.execute("SELECT uid, common_name, scientific_name FROM species"):
+        for uid, common, sci in self.con.execute("SELECT uid, common_name, scientific_name FROM species").fetchall():
             for n in {_norm(common), _norm(sci)} - {""}:
-                for want in wants:
-                    a, b = set(want.split()), set(n.split())
-                    s = len(a & b) / max(1, len(a | b))
-                    if want == n or want.replace(" ", "") == n.replace(" ", ""):
-                        s = 2
-                    elif want.replace(" ", "") in n.replace(" ", "") or n.replace(" ", "") in want.replace(" ", ""):
-                        s = max(s, 0.8)
-                    if s > score:
-                        best, score = uid, s
-        if best and score >= 0.5:
-            return best
+                # The same name (spaces and case aside) or the same whole words. A name inside another is another
+                # plant: Melon is not Watermelon, Pea not Peach, Pepper not Bell pepper.
+                if any(w.replace(" ", "") == n.replace(" ", "") or set(w.split()) == set(n.split()) for w in wants):
+                    return uid
         uid = "farmos-species-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         if not self._has("species", uid):
             types = set(plant_types)

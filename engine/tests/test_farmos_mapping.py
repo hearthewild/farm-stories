@@ -77,6 +77,32 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(r["areas_matched"], [["Mango Grove", "Mango grove"]])        # the same name still matches
         self.assertEqual(sorted(r["areas_added"]), ["Mango Grove 2", "North Bed 2"])
 
+    # 2. species
+    def species_of(self, planting):
+        return self.one("SELECT s.common_name FROM plantings p JOIN species s ON s.uid=p.species_uid WHERE p.uid=?",
+                        planting)[0]
+
+    def test_species_by_whole_name_not_by_part_of_one(self):
+        kinds = ["Melon", "Watermelon", "Pea", "Peach", "Bean", "Soybean", "Pepper", "Bell pepper", "Rose", "Rosemary"]
+        r = self.bring([asset(i, "plant", k, plant_types=[k]) for i, k in enumerate(kinds, 1)], [])
+        self.assertEqual(sorted(r["species_added"]), sorted(kinds))
+        for i, k in enumerate(kinds, 1):
+            self.assertEqual(self.species_of("farmos-planting-asset-%d" % i), k)
+
+    def test_species_same_name_or_same_words(self):
+        con = sqlite3.connect(self.farm)
+        for uid, common in (("sp-mango", "Mango"), ("sp-pepper", "Black Pepper"), ("sp-ramphal", "Ramphal")):
+            con.execute("INSERT INTO species (uid, common_name, created_at, updated_at, device_uid) "
+                        "VALUES (?, ?, '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z', 'test')", (uid, common))
+        con.commit()
+        con.close()
+        r = self.bring([asset(1, "plant", "Mango tree 1", plant_types=["Tree"]),       # the form says nothing: its name
+                        asset(2, "plant", "By the well", plant_types=["Pepper, black"]),
+                        asset(3, "plant", "Ram Phal", plant_types=["Tree"])], [])
+        self.assertEqual(r["species_added"], [])
+        self.assertEqual([self.species_of("farmos-planting-asset-%d" % i) for i in (1, 2, 3)],
+                         ["Mango", "Black Pepper", "Ramphal"])
+
 
 if __name__ == "__main__":
     unittest.main()
