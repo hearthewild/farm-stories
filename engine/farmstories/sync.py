@@ -1270,7 +1270,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 with fails_mu:
                     fails.append(now)
                 time.sleep(0.5)
-            self._send(401, {"error": "The farm doesn't know this station key. Make a new one in Settings › Weather station."})
+            self._send(401, {"error": "The farm doesn't know this station key. Make a new one on the farm's computer: "
+                                      "Weather › Station and forecast › Let the station send its readings."})
             return False
 
         def _authed(self) -> bool:

@@ -8,7 +8,22 @@ import { WeatherBoard } from './WeatherBoard'
 import { FarmStation } from './Station'
 import { RainHistoryCard } from './History'
 import { ask } from './lib/ask'
+import { hasHost, hostStatus, SERVER, type FarmHost } from './lib/farmhost'
+import { PROJECT } from '../../shared/project'
 import type { ForecastSettings, StationSettings, WxBoard } from './types'
+
+const GUIDE = `${PROJECT.home}/blob/main/docs/SELF-HOSTING.md#the-weather-station-sends-its-own-readings`
+const UPLOADER = `${PROJECT.home}/blob/main/scripts/farmstories_station_upload.py`
+
+/** The farm's address as the station can reach it: the server's when the farm lives there, else this app's own, else
+ *  the one phones use (Settings › Your farm). Never 127.0.0.1 or localhost: on the station, that is the station itself. */
+function stationTarget(settings: Settings, host: FarmHost | null): string | null {
+  const here = (a: string) => {
+    try { const h = new URL(a).hostname; return h === 'localhost' || h.startsWith('127.') || h === '[::1]' || h === '0.0.0.0' } catch { return true }
+  }
+  const all = [host?.path === SERVER ? host.server : null, settings.address, ...(host?.phone ?? [])]
+  return all.map((a) => (a ?? '').trim().replace(/\/+$/, '')).find((a) => a && !here(a)) ?? null
+}
 
 
 function Setup({ settings, st, onSaved }: { settings: Settings; st: StationSettings; onSaved: (s: StationSettings) => void }) {
@@ -54,12 +69,19 @@ function Setup({ settings, st, onSaved }: { settings: Settings; st: StationSetti
 function StationSends({ settings, st, onMade }: { settings: Settings; st: StationSettings; onMade: () => void }) {
   const [key, setKey] = useState('')
   const [msg, setMsg] = useState('')
+  const [host, setHost] = useState<FarmHost | null>(null)
+  useEffect(() => { if (hasHost()) hostStatus().then(setHost).catch(() => setHost(null)) }, [settings])
   const make = async () => {
     if (st.uploads && !(await ask('Make a new key? The station stops sending until it has the new one.', 'Make a new key'))) return
     setMsg('')
     try { setKey((await makeStationKey(settings)).key); onMade() } catch (e) { setMsg((e as Error).message) }
   }
-  const sending = st.uploader ? `Sending: last readings came ${(st.synced ?? '').slice(0, 16).replace('T', ' ')} UTC (${st.uploader}).` : ''
+  const came = st.synced ? new Date(st.synced).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
+  const sending = st.uploader ? `Sending: last readings came ${came} (${st.uploader}).` : ''
+  const farm = stationTarget(settings, host)
+  let port = '8787'
+  try { port = new URL(settings.address).port || port } catch { /* keep 8787 */ }
+  const blank = `http://YOUR-FARM-ADDRESS:${port}`
   return (
     <section className="fcard wx-setup">
       <h2 className="serif">Let the station send its readings</h2>
@@ -73,14 +95,20 @@ function StationSends({ settings, st, onMade }: { settings: Settings; st: Statio
       {msg && <p className="err">{msg}</p>}
       {key && <div className="wx-key">
         <p><b>The station's key, shown only now:</b> <code>{key}</code></p>
-        <p className="hint">On the station, as the WeeWX user, copy in <code>scripts/farmstories_station_upload.py</code> from Farm
-          Stories, then:</p>
+        <p className="wx-step">1. Run these on the station, as the WeeWX user</p>
         <pre>{`mkdir -p ~/farmstories && chmod 700 ~/farmstories
-printf 'FARMSTORIES_STATION_KEY=%s\n' '${key}' > ~/farmstories/station.env
-chmod 600 ~/farmstories/station.env
-crontab -e     # then add this line, with your farm's address:
-*/5 * * * * set -a; . ~/farmstories/station.env; python3 ~/farmstories/farmstories_station_upload.py --url http://YOUR-FARM:8787 >> ~/farmstories/upload.log 2>&1`}</pre>
-        <p className="hint">Your farm's address is the one your phones use (Settings › Your farm). Full steps: docs/SELF-HOSTING.md.</p>
+printf 'FARMSTORIES_STATION_KEY=%s\\n' '${key}' > ~/farmstories/station.env
+chmod 600 ~/farmstories/station.env`}</pre>
+        <p className="hint">Then copy <a href={UPLOADER} target="_blank" rel="noreferrer">farmstories_station_upload.py ↗</a> (in
+          Farm Stories' <code>scripts</code> folder) into that <code>~/farmstories</code> folder.</p>
+        <p className="wx-step">2. Run <code>crontab -e</code> and add this line</p>
+        <pre>{`*/5 * * * * set -a; . ~/farmstories/station.env; python3 ~/farmstories/farmstories_station_upload.py --url ${farm ?? blank} >> ~/farmstories/upload.log 2>&1`}</pre>
+        <p className="hint">{farm
+          ? <><code>{farm}</code> is your farm's address. The station needs to reach it: on the same Wi-Fi, or on your private network for a farm on a server.</>
+          : host?.alone
+            ? <>Put your farm's address in place of <code>{blank}</code>. The station can't reach the farm while “Only this computer” is on (Settings › Your farm).</>
+            : <>Put your farm's address in place of <code>{blank}</code>: the one your phones use (Settings › Your farm), or your server's. Not 127.0.0.1 or localhost: on the station, that means the station itself.</>}
+          {' '}<a href={GUIDE} target="_blank" rel="noreferrer">All the steps, in the guide ↗</a></p>
       </div>}
     </section>
   )

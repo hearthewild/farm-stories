@@ -3214,6 +3214,7 @@ p.where.away { cursor: default; }
 .wx-key { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--brand) 7%, transparent); }
 .wx-key code { user-select: all; word-break: break-all; }
 .wx-key pre { white-space: pre-wrap; word-break: break-all; font-size: .78rem; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 10px; user-select: all; }
+.wx-key .wx-step { margin: 14px 0 0; font: 600 .9375rem var(--ui); }
 
 /* Settings › Your farm: where this computer's copy of a server farm is, in full, to find it for a backup by hand */
 .host-copy { margin-top: 10px; display: grid; gap: 6px; justify-items: start; }

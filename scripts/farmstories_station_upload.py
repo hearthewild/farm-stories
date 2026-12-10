@@ -9,7 +9,7 @@ network outage it catches up by itself. Nothing on the station is changed.
     FARMSTORIES_STATION_KEY=fss_... python3 farmstories_station_upload.py \\
         --url http://<your farm server>:8787 --db /home/weewx/weewx-data/archive/weewx.sdb
 
-The key comes from Farm Stories: Settings › Weather station › Let the station send its readings. It can send weather
+The key comes from Farm Stories: Weather › Station and forecast › Let the station send its readings. It can send weather
 readings and nothing else. Keep it in a file only the WeeWX user can read, not on the command line. The farm's address
 is the one your phones use; for a farm on a server, the station needs to reach that server (for example on the same
 Tailscale network). Full steps: docs/SELF-HOSTING.md › The weather station.
@@ -52,7 +52,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     key = (os.environ.get("FARMSTORIES_STATION_KEY") or "").strip()
     if not key:
-        sys.exit("Set FARMSTORIES_STATION_KEY (Settings › Weather station in Farm Stories).")
+        sys.exit("Set FARMSTORIES_STATION_KEY. Make the key in Farm Stories: Weather › Station and forecast.")
     base = a.url.rstrip("/") + "/station/upload"
     try:
         have = call(base + "/state", key).get("last_ts") or 0
