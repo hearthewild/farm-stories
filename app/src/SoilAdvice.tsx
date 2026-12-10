@@ -4,6 +4,15 @@ import { useEffect, useState } from 'react'
 import { fetchSoilEstimate, getSoilAdvice, type Settings } from './farm'
 import { niceDay, RecordForm, removeRecord, today, useBook, usePlaces, useWork, type Field } from './Register'
 import { Gauge, range, val, type Value } from './Soil'
+import { fmt, useUnits } from './lib/units'
+
+/** The app's formatters for the units chosen in Settings › Units (the farm keeps metric). */
+type Fmt = ReturnType<typeof fmt>
+/** "500–1,000 mm" from "500 mm" and "1,000 mm": the unit said once. */
+const fromTo = (a: string, b: string) => {
+  const unit = b.replace(/^[-\d.,\s\u00a0\u202f]+/, '')
+  return `${unit && a.endsWith(unit) ? a.slice(0, -unit.length).trim() : a}–${b}`
+}
 
 type Src = 'test' | 'farm_test' | 'area_test' | 'estimate' | 'station' | 'nasa' | 'water_test' | null
 type Factor = { key: string; label: string; status: 'suits' | 'care' | 'poor'; said: string; source: Src; fix: string
@@ -51,11 +60,11 @@ function GTile({ icon, value, label, sub, src, tone, i }: { icon: string; value:
 }
 
 /** Twelve months of rain as small bars, with a caption, and the numbers as a list for screen readers. */
-function Months({ rain, temp }: { rain: number[]; temp: number[] }) {
+function Months({ rain, temp, u }: { rain: number[]; temp: number[]; u: Fmt }) {
   const max = Math.max(1, ...rain)
-  const said = (i: number) => `${MONTH[i]}: ${val(rain[i])} mm of rain, ${val(temp[i])} °C`
+  const said = (i: number) => `${MONTH[i]}: ${u.rain(rain[i])} of rain, ${u.temp(temp[i])}`
   return <figure className="g-months-fig">
-    <figcaption>Rain each month (mm)</figcaption>
+    <figcaption>Rain each month ({u.rainU === 'in' ? 'inches' : 'mm'})</figcaption>
     <div className="g-months" aria-hidden>
       {rain.map((r, i) => <div key={i} title={said(i)}>
         <span className="bar"><i style={{ height: `${Math.max(3, (100 * r) / max)}%`, ['--i' as string]: i }} /></span><small>{MON[i]}</small></div>)}
@@ -68,16 +77,17 @@ function tone(v: SoilVal | undefined): string {
   return v?.status === 'low' || v?.status === 'high' ? 'warm' : 'earth'
 }
 
-/** A row's words after its label. Rain and warmth are written here from their numbers, so they read as the tiles do
- *  ("2,322 mm"); the rest as the engine said them. */
-function rowWords(x: Factor): string {
+/** A row's words after its label, written here from the engine's numbers in the units chosen in Settings, so they read
+ *  as the tiles do ("2,322 mm", or "91 in"); a row with no numbers as the engine said it. */
+function rowWords(x: Factor, u: Fmt): string {
   const n = x.n
   if (!n) return x.said
-  const likes = n.lo != null && n.hi != null ? ` · likes ${val(n.lo)}–${val(n.hi)}${n.unit ? ' ' + n.unit : ''}` : ''
+  const one = n.unit === 'mm' ? u.rain : n.unit === '°C' ? u.temp : val
+  const likes = n.lo != null && n.hi != null ? ` · likes ${fromTo(one(n.lo), one(n.hi))}` : ''
   if (x.key === 'ph') return `${val(n.value)}${likes}`
-  if (x.key === 'rain') return `${val(n.value)} mm ${n.when ?? ''}${likes}`
-  if (x.key === 'warmth') return `${val(n.value)} °C on average ${n.when ?? ''}${likes}`
-  if (x.key === 'cold') return `${val(n.value)} °C in the coldest month`
+  if (x.key === 'rain') return `${u.rain(n.value)} ${n.when ?? ''}${likes}`
+  if (x.key === 'warmth') return `${u.temp(n.value)} on average ${n.when ?? ''}${likes}`
+  if (x.key === 'cold') return `${u.temp(n.value)} in the coldest month`
   return x.said
 }
 
@@ -90,7 +100,7 @@ const SPANS = [['season', '🌱 Annuals', 'one season in the ground'], ['years',
 const LIFE_KEY = 'fs.growLife'
 const FORM_KEY = 'fs.growForm'
 
-function CropCard({ f, i }: { f: Fit; i: number }) {
+function CropCard({ f, i, u }: { f: Fit; i: number; u: Fmt }) {
   const [open, setOpen] = useState(false)
   const n = f.factors.length || 1
   const pct = Math.round((100 * (f.factors.filter((x) => x.status === 'suits').length + 0.5 * f.factors.filter((x) => x.status === 'care').length)) / n)
@@ -116,7 +126,7 @@ function CropCard({ f, i }: { f: Fit; i: number }) {
           <span className="r-mark" aria-hidden>{x.status === 'care' ? '⚠' : x.status === 'poor' ? '✕' : ''}</span>
           <span className="r-ico" aria-hidden>{ICON[x.key] ?? '•'}</span>
           <span className="r-text">{x.status !== 'suits' && <span className="sr">{x.status === 'care' ? 'needs care: ' : 'not suited: '}</span>}
-            <span className="r-lab">{x.label}</span> <span className="r-said">{rowWords(x)}</span></span>
+            <span className="r-lab">{x.label}</span> <span className="r-said">{rowWords(x, u)}</span></span>
           <From s={x.source} /></li>))}</ul>
       {fixes.length > 0 && (open || f.status !== 'good'
         ? <ul className="cc-fix">{fixes.map((x) => <li key={x.key}>→ {x.fix}</li>)}</ul> : null)}
@@ -176,6 +186,7 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
   const pickForm = (v: string) => { const n = form === v ? '' : v; setForm(n); localStorage.setItem(FORM_KEY, n) }
   const [about, setAbout] = useState(false)
   const [cmp, setCmp] = useState(false)
+  const u = fmt(useUnits())
   useEffect(() => { getSoilAdvice<Advice>(settings).then(setA).catch((e: Error) => setErr(e.message)) }, [settings])
   const fetchMap = (which: 'compare' | 'fetch' | 'again', then?: () => void) => {
     setBusy(which); setErr('')
@@ -226,12 +237,12 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
           {(sv.n || sv.p || sv.k) && <GTile i={k++} icon="🌿" value={['n', 'p', 'k'].map((x) => sv[x] ? (sv[x].status === 'low' ? '↓' : sv[x].status === 'high' ? '↑' : '✓') : '–').join(' ')} label="N · P · K" sub={['n', 'p', 'k'].filter((x) => sv[x]?.status === 'low').map((x) => x.toUpperCase()).join(', ') ? `low in ${['n', 'p', 'k'].filter((x) => sv[x]?.status === 'low').map((x) => x.toUpperCase()).join(', ')}` : 'enough'} src={P.soil.source} tone="leaf" />}
           {sv.n_total && <GTile i={k++} icon="🌿" value={`${val(sv.n_total.value)} g/kg`} label="total nitrogen" sub="not the labs' available N" src={P.soil.source} tone="leaf" />}
           {sv.cec && <GTile i={k++} icon="🧲" value={val(sv.cec.value)} label="holds nutrients (CEC)" src={P.soil.source} tone="earth" />}
-          {yearRain != null && <GTile i={k++} icon="🌧️" value={`${Math.round(yearRain).toLocaleString()} mm`} label="rain in a year" src={cl.source} tone="sky" />}
-          {meanT != null && <GTile i={k++} icon="🌡️" value={`${meanT.toFixed(1)} °C`} label="average warmth" sub={cl.temp_c ? `${Math.min(...cl.temp_c).toFixed(0)}–${Math.max(...cl.temp_c).toFixed(0)} °C through the year` : ''} src={cl.source} tone="sun" />}
+          {yearRain != null && <GTile i={k++} icon="🌧️" value={u.rain(Math.round(yearRain))} label="rain in a year" src={cl.source} tone="sky" />}
+          {meanT != null && <GTile i={k++} icon="🌡️" value={u.temp(meanT)} label="average warmth" sub={cl.temp_c ? `${fromTo(u.temp(Math.min(...cl.temp_c)), u.temp(Math.max(...cl.temp_c)))} through the year` : ''} src={cl.source} tone="sun" />}
           <GTile i={k++} icon="💧" value={P.water?.ec != null ? `${val(P.water.ec)} dS/m` : 'no test'} label={P.water ? `salt in the ${P.water.source ?? ''} water`.replace('  ', ' ') : 'water'} sub={P.water ? (P.water.ec != null && P.water.ec > 0.7 ? 'salty for some crops' : 'fine for crops') : 'add one under Water tests'} src={P.water ? 'water_test' : null} tone="sky" />
           <GTile i={k++} icon="🐦" value={P.fed.length ? `${P.fed.length}×` : 'none'} label="fed in the last 12 months" sub={P.fed_words || 'compost, manure, droppings…'} tone="leaf" />
         </div>
-        {cl.rain_mm && cl.temp_c && <Months rain={cl.rain_mm} temp={cl.temp_c} />}
+        {cl.rain_mm && cl.temp_c && <Months rain={cl.rain_mm} temp={cl.temp_c} u={u} />}
         <div className="g-hero-foot">
           {P.soil.day && <span className="hint">🧪 Soil tested {niceDay(P.soil.day)}{P.soil.source === 'farm_test' && P.uid ? ' (a sample of the whole farm)' : ''}</span>}
           {P.soil.source === 'estimate' && <button className="linkish" onClick={() => setAbout(!about)}>ⓘ About this estimate</button>}
@@ -262,7 +273,7 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
         {(span || form) && <button className="linkish" onClick={() => { pickSpan(span); pickForm(form) }}>Show all</button>}
       </div>
       {fits.length === 0 ? <p className="hint">{span || form ? 'None of these here: try another filter or tab.' : 'None here.'}</p>
-        : <ul className="crop-grid" key={`${P.uid}-${show}-${span}-${form}`}>{fits.map((f, i) => <CropCard key={f.name} f={f} i={i} />)}</ul>}
+        : <ul className="crop-grid" key={`${P.uid}-${show}-${span}-${form}`}>{fits.map((f, i) => <CropCard key={f.name} f={f} i={i} u={u} />)}</ul>}
       </>}
       <section className="fcard g-next">
         <h2 className="serif">🌱 For better advice</h2>

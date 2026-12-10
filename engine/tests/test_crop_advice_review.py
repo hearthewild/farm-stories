@@ -359,5 +359,28 @@ class PlannerPrivacyTest(NewFarm):
         self.assertEqual(north["soil"]["ph"], 6.1)
 
 
+class UnitsTest(NewFarm):
+    """Issue 11: the app writes each row in the units chosen in Settings, so every row with a number sends it."""
+
+    def test_every_numbered_row_sends_its_numbers(self):
+        self.nasa()
+        self.area("field", "Field", "plot", square(76.0, 12.0, 0.01))
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "field", "ph": 6.5, "ec": 1.2,
+                                          "attrs": {"texture": "loamy"}})
+        book.add(self.con, "water_tests", {"day": "2026-05-01", "source": "borewell", "area_uid": "field", "ec": 0.9})
+        f = next(p for p in cropfit.advice(self.con, TODAY)["areas"] if p["uid"] == "field")
+        units = {"ph": "", "rain": "mm", "warmth": "°C", "salt": "dS/m", "water": "dS/m", "cold": "°C"}
+        seen = set()
+        for fit in f["fits"]:
+            for x in fit["factors"]:
+                if x["key"] in units:
+                    self.assertEqual(x["n"]["unit"], units[x["key"]], x)
+                    self.assertIsInstance(x["n"]["value"], (int, float))
+                    seen.add(x["key"])
+                else:
+                    self.assertNotIn("n", x)
+        self.assertTrue({"ph", "rain", "warmth", "salt", "water"} <= seen)
+
+
 if __name__ == "__main__":
     unittest.main()
