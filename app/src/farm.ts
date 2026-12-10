@@ -4,7 +4,7 @@
 // Settings live only on this computer (localStorage), never in the farm file.
 import type { WaterSummary, WaterTerrain, WaterWork, Catchment } from './waterTypes'
 import { baseName } from './lib/paths'
-import type { FarmData, Journal, JournalEntry, JournalMedia, NameIdea, FarmWeather, Helpers, InatStats, NatureOverview, Period, Sightings, Sources, Theme, Plans, Designer, StationSettings, LiveWeather, Birds, Cert, Certs, FarmStory, WxBoard, ForecastSettings, Money, MoneyLine, MoneyReceipt, MoneySettings, KindPage, FarmCosts, HtwCard, DocList, FarmDoc, VaultState, SoilTest, LandParcels, TaskBoard, Task, TaskList, TaskSuggestion, TaskParse, CertPlan, HarvestWhy } from './types'
+import type { FarmData, Journal, JournalEntry, JournalMedia, NameIdea, FarmWeather, Helpers, InatStats, NatureOverview, Period, Sightings, Sources, Theme, Plans, Designer, StationSettings, LiveWeather, Birds, Cert, Certs, FarmStory, WxBoard, ForecastSettings, Money, MoneyLine, MoneyReceipt, MoneySettings, KindPage, FarmCosts, HtwCard, DocList, FarmDoc, VaultState, SoilTest, LandParcels, TaskBoard, Task, TaskList, TaskSuggestion, TaskParse, CertPlan, HarvestWhy, OfflineAI } from './types'
 
 export type Settings = { address: string; code: string }
 
@@ -548,6 +548,10 @@ export type FarmOSStatus = {
   previous: { url: string; user: string }
   time_zone_set?: boolean; on_server?: boolean
 }
+export const getOfflineAI = (s: Settings) => call<OfflineAI>(s, '/journal/offline-ai')
+/** Download one model through Ollama: only after the farmer said yes to the size and the data use. */
+export const pullModel = (s: Settings, model: string) =>
+  call<OfflineAI['pull']>(s, '/journal/offline-ai/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, confirm: true }) })
 export const getFarmOS = (s: Settings) => call<FarmOSStatus>(s, '/import/farmos')
 export const startFarmOS = (s: Settings, url: string, username: string, password: string) =>
   call<FarmOSStatus>(s, '/import/farmos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, username, password }) })

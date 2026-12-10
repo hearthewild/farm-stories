@@ -1,5 +1,18 @@
 # What changed
 
+## 0.9.3 (not released yet)
+
+**Offline AI, set up from the app** ([#42](https://github.com/hearthewild/farm-stories/issues/42)):
+
+- The Journal's settings check whether Ollama is installed and running, and whether a model is there.
+- They also check this computer's memory and free disk, say plainly that offline models are heavy, and say which
+  model it can run well, or whether to choose Claude instead.
+- A model downloads only when you press *Yes, download*, after seeing its size and a reminder to use Wi-Fi, not mobile
+  data.
+- The download isn't offered when the disk is too full.
+- A new farm's first entries no longer fail with "no computer model yet": they wait quietly. Once a model turns up,
+  they are read, with a one-line notice.
+
 ## 0.9.2 (beta)
 
 **Bring your history from farmOS.** Kept your farm in [farmOS](https://farmos.org) 3, your own or hosted? Open

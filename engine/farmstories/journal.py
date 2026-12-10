@@ -102,6 +102,38 @@ def ai_reads(con: sqlite3.Connection) -> bool:
     return not (r and r[0] == "off")
 
 
+NOT_SET_UP = ("No computer model is set up yet, so entries are kept and wait. Set one up under Offline AI in the "
+              "journal's settings, or choose Claude; the waiting entries are read then.")
+
+
+def ai_state(con: sqlite3.Connection) -> str:
+    """'off' (no AI reads), 'not_set_up' (the computer model is chosen but none is there yet) or 'on'."""
+    if not ai_reads(con):
+        return "off"
+    if get_model(con) == "local" and not get_local_model(con):
+        return "not_set_up"
+    return "on"
+
+
+def ai_notice(con: sqlite3.Connection, state: str) -> Optional[str]:
+    """One line, once, when reading switches on by itself: a model turned up after the farm waited for one."""
+    flag = con.execute("SELECT value FROM farm_meta WHERE key='journal_ai_waited'").fetchone()
+    if state == "not_set_up":
+        if not flag:
+            con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('journal_ai_waited', '1')")
+            con.commit()
+        return None
+    if not flag:
+        return None
+    con.execute("DELETE FROM farm_meta WHERE key='journal_ai_waited'")
+    con.commit()
+    if state != "on" or get_model(con) != "local":
+        return None
+    n = len(waiting(con))
+    return "Found %s on this computer: the journal is read with it from now on%s." % (
+        get_local_model(con), ", starting with the %d entr%s that waited" % (n, "y" if n == 1 else "ies") if n else "")
+
+
 def set_ai_reads(con: sqlite3.Connection, on: bool) -> None:
     """Switch AI reading of the journal on or off. Switched off, entries still waiting are kept as written and nothing
     is filed from them; each can still be given to the reader later, one at a time (read_again)."""
@@ -335,8 +367,7 @@ def read_entry(con: sqlite3.Connection, uid: str, reader=None) -> Dict[str, Any]
         elif model == "local":
             local = get_local_model(con)
             if not local:
-                raise ReaderUnavailable("no computer model yet: install Ollama and a model (ollama pull qwen3:14b), "
-                                        "or choose Claude in the journal's settings")
+                raise ReaderUnavailable(NOT_SET_UP)
             items = local_reader(local)(row[1], row[0][:10], farm_context(con))
             model = "local:" + local
         else:

@@ -45,11 +45,56 @@ Claude account (`ant auth login` or `ANTHROPIC_API_KEY`).
 
 | Setting | Model | Cost (approx.) |
 |---|---|---|
-| Default | `claude-opus-5-5` | ~2 US cents an entry |
+| Default | a model on this computer (see Offline AI) | free |
+| Claude | `claude-opus-5-5` | ~2 US cents an entry |
 | Cheaper | `claude-haiku-5-5` | ~0.1 cent an entry |
 
 Opus 5.5 requests turn on server-side fallback, so a safety decline is retried
 on a suitable model instead of failing.
+
+## Offline AI (the default)
+
+A new farm reads entries with a model on its own computer, through [Ollama](https://ollama.com): free, and nothing
+leaves the computer. Claude is the other choice, paid per entry. Farm Stories never downloads a model by itself.
+
+**Setting it up:** open the Journal's **⚙︎ Settings**. The **Offline AI** card checks:
+
+- **Ollama:** is it installed, and is it running? If it isn't installed, the card gives the steps and a link to
+  ollama.com.
+- **This computer:**
+  - its memory (on Apple silicon, shared with the graphics);
+  - an NVIDIA card's own memory, where there is one;
+  - the free disk where Ollama keeps models (`~/.ollama/models`, or `OLLAMA_MODELS`).
+- **Each model:**
+  - whether this computer can run it well, slowly, or "probably can't run this model well";
+  - the model that suits it best;
+  - Claude, when none fits.
+
+**Offline models are heavy:** gigabytes to download, and they need a lot of memory.
+
+| Model | Download | Memory to run well |
+|---|---|---|
+| qwen3:4b | 2.5 GB | 8 GB |
+| qwen3:8b | 5.2 GB | 8 GB (16 GB comfortable) |
+| qwen3:14b | 9.3 GB | 16 GB |
+
+Sizes are from ollama.com; memory is from Ollama's own guide. The table lives in `engine/farmstories/offline_ai.py`
+(`MODELS`).
+
+**Downloading:** *Download…* shows the size, asks you to use Wi-Fi or a wired connection (not mobile data or a phone's
+hotspot), and downloads only after *Yes, download*. Ollama does the download.
+
+- The download is not offered when the disk is short (it needs the size plus 2 GB), or when the computer can't run
+  the model.
+- If it stops, pressing Download again carries on.
+- Only the farm's computers can see this card or start a download, never a phone.
+- On a farm whose home is its server, the journal is read there, so the card shows the server's numbers.
+
+**Until a model is there**, the journal shows "No computer model yet":
+
+- entries are kept and wait, with no error;
+- once a model turns up, or Claude is chosen, reading starts by itself;
+- a one-line notice says which model was found, and how many waiting entries it is reading.
 
 ## With no internet
 

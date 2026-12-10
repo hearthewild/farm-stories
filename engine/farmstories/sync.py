@@ -42,6 +42,8 @@ code. The phone sends that code with every request.
   PUT  /journal/auto               the farm's own days {on, parts}; POST /journal/fill writes them now
   POST /journal/read               read every entry still waiting (after being offline)
   POST /journal/answer             answer a question the reader asked {item, option}
+  GET  /journal/offline-ai         the farm's computers: Ollama, its models, memory and disk, each model's fit
+  POST /journal/offline-ai/pull    {model, confirm: true}: download one model, only when asked (offline_ai.py)
   PUT  /journal/model              which models read entries {model, local_model}, and whether any AI reads the
                                    journal at all {ai: false}
   GET  /sources                    iNaturalist user/project and Hear The Wild link
@@ -171,6 +173,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import journal as _journal
+from . import offline_ai as _offline_ai
 from . import devices as _devices
 from . import homecopy as _hc
 from . import harvestwhy as _harvestwhy
@@ -536,6 +539,10 @@ class FarmSync:
             raise SyncError("bad month")
         con = self._con()
         try:
+            state = _journal.ai_state(con)
+            notice = _journal.ai_notice(con, state)
+            if notice:
+                self.read_waiting()                  # a model turned up: read what waited
             out = {"entries": _journal.entries(con, q.get("from", ""), q.get("to", ""), q.get("q", "")[:200],
                                                q.get("starred") == "1", q.get("kind", ""),
                                                int(q.get("limit") or 40) if str(q.get("limit") or "40").isdigit() else 40,
@@ -544,6 +551,7 @@ class FarmSync:
                    "local_model": _journal.get_local_model(con), "local_models": _journal.local_models(),
                    "models": [{"id": k, "title": v} for k, v in _journal.MODELS.items()],
                    "waiting": len(_journal.waiting(con)), "reader": self.reader_state, "ai": _journal.ai_reads(con),
+                   "ai_state": state, "ai_notice": notice,
                    "auto": _daybook.settings(con), "stats": _journal.stats(con),
                    "on_this_day": _journal.on_this_day(con)}
             if q.get("month"):
@@ -629,8 +637,12 @@ class FarmSync:
         con = self._con()
         try:
             n = len(_journal.waiting(con))
+            not_set_up = n and _journal.ai_state(con) == "not_set_up"
         finally:
             con.close()
+        if not_set_up:                       # nothing to read with yet: entries wait, quietly, with no error
+            self.reader_state = {"busy": False, "last_problem": None}
+            return n
         if n == 0 or self._read_lock.locked():
             return n
 
@@ -1470,6 +1482,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, {"papers": sync.read(_docread.to_check, self._vault_dir())})
             if url.path == "/soil":
                 return self._send(200, {"tests": sync.read(_docread.soil)})
+            if url.path == "/journal/offline-ai":   # Ollama, models, this computer's memory and disk (docs/JOURNAL.md)
+                if not self._farm_computer():
+                    return self._send(403, {"error": "Set up offline AI on the farm's computer."})
+                return self._send(200, dict(sync.read(_offline_ai.check), on_server=remote))
             if url.path == "/import/farmos":   # how a farmOS import is going (never the password), for the farm's computers
                 if not self._farm_computer():
                     return self._send(403, {"error": "Only the farm's computers can see the farmOS import."})
@@ -2062,6 +2078,16 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                         raise SyncError("items is a list of plan lines")
                     return self._send(200, sync.write(_planner.to_planner, m.group(1), items))
                 except (SyncError, ValueError) as ex:
+                    return self._send(400, {"error": str(ex)})
+            if self.path == "/journal/offline-ai/pull":   # {model, confirm: true}: only when the farmer asks
+                if not self._farm_computer():
+                    return self._send(403, {"error": "Set up offline AI on the farm's computer."})
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    return self._send(202, _offline_ai.PULL.start(str(body.get("model") or ""), body.get("confirm") is True))
+                except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/import/farmos":   # {url, username, password}: read farmOS once, in the background
                 if not self._farm_computer():   # (a computer's copy never gets here: it passes this on to the server)

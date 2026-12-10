@@ -12,6 +12,7 @@ import { Markdown, titleAndRest } from './lib/markdown'
 import { Photo } from './Photo'
 import { photoFacts } from './lib/photoGps'
 import { printPage } from './PlantsReport'
+import { OfflineAISetup } from './OfflineAI'
 import { localDay } from './lib/day'
 import { ask } from './lib/ask'
 
@@ -549,7 +550,7 @@ function SettingsPanel({ j, settings, onChange, onClose }: { j: JournalData; set
                 {j.models.filter((m) => m.id !== 'local').map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
               </select>
               <span className="hint">{j.model === 'local'
-                ? (computers.length ? 'Free and private: read on this computer. Small models miss more, so check what they file.' : 'Free and private once set up: install Ollama (ollama.com) and run "ollama pull qwen3:14b". Until then, entries wait here, safe.')
+                ? (computers.length ? 'Free and private: read on this computer. Small models miss more, so check what they file.' : 'Free and private once set up: see Offline AI below. Until then, entries wait here, safe, and are read once a model is there.')
                 : 'Sent to Claude: the words and the names of your plants and places, never land records or threatened plants. Paid per entry from your Anthropic API credits.'}</span>
             </label>
             {j.model !== 'local' && (
@@ -563,6 +564,7 @@ function SettingsPanel({ j, settings, onChange, onClose }: { j: JournalData; set
             <p className="hint">The Planner’s assistant answers with the same model.</p>
           </>}
         </section>
+        {j.ai && <section><OfflineAISetup settings={settings} onModel={onChange} /></section>}
         {err && <p className="err">{err}</p>}
       </div>
     </div>
@@ -687,7 +689,11 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
       </div>
 
       {err && <p className="err">{err}</p>}
-      {j && j.ai && problem && j.waiting > 0 && (
+      {j?.ai_notice && <div className="jwait jnote" role="status"><p>{j.ai_notice}</p></div>}
+      {j && j.ai_state === 'not_set_up' && (
+        <div className="jwait jnote"><p><b>No computer model yet</b>, so entries are kept and wait{j.waiting ? ` (${j.waiting} so far)` : ''}. They are read once one is set up, or if you choose Claude.</p><button className="ghost" onClick={() => setGear(true)}>Set up offline AI</button></div>
+      )}
+      {j && j.ai && j.ai_state !== 'not_set_up' && problem && j.waiting > 0 && (
         <div className="jwait"><p><b>{j.waiting} {j.waiting === 1 ? 'entry is' : 'entries are'} waiting to be read.</b> {problem}.</p><button className="ghost" onClick={() => readWaiting(settings).then(load)}>Try again</button></div>
       )}
       {(day || q || starred || kind) && (

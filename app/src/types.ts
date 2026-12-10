@@ -128,6 +128,10 @@ export type Journal = {
   ai: boolean
   local_model: string
   local_models: string[]
+  /** 'not_set_up': the computer model is chosen but none is there yet; entries wait quietly. */
+  ai_state?: 'off' | 'not_set_up' | 'on'
+  /** One line, once, when a model turned up and reading switched on by itself. */
+  ai_notice?: string | null
   auto: { on: boolean; parts: string[]; all: { id: string; title: string }[] }
   stats: JournalStats
   on_this_day: JournalEntry[]
@@ -464,3 +468,22 @@ export type SeasonInsight = {
 
 export type AssistantProposal = { action: 'add' | 'move' | 'done'; task: string | null; title: string; due: string | null; why: string; state: 'proposed' | 'accepted' | 'declined' }
 export type AssistantMessage = { role: 'farmer' | 'assistant'; text: string; at: string; proposals?: AssistantProposal[]; model?: string }
+
+/** Offline AI setup (GET /journal/offline-ai): Ollama, its models, and what this computer can run. */
+export type OfflineModel = {
+  model: string; download_gb: number; ram_min_gb: number; ram_good_gb: number; about: string
+  level: 'good' | 'slow' | 'no'; disk_ok: boolean; can_download: boolean; words: string; installed: boolean
+}
+export type OfflineAI = {
+  ollama: { installed: boolean; running: boolean; version: string | null }
+  installed: string[]
+  system: { ram_gb: number | null; apple_silicon: boolean; gpu_gb: number | null; disk_free_gb: number | null; models_dir: string }
+  models: OfflineModel[]
+  suggest: string | null
+  heavy: string
+  data: string
+  install_steps: string[]
+  pull: { model: string | null; running: boolean; done: boolean; error: string | null; status: string; completed: number; total: number }
+  chosen: string
+  on_server: boolean
+}
