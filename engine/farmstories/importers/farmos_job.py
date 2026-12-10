@@ -55,6 +55,10 @@ def bring_in(farm_path: str, media_dir: str, client: "_fa.Client", user: str, wr
 
     def put(con: sqlite3.Connection) -> Dict[str, Any]:
         r = _fo.FarmOSImport(con, out, farm_path, hashes=hashes).run()
+        for d in r.get("date_differs") or []:              # name each plant the way the map does
+            row = con.execute("SELECT label, number FROM plantings WHERE uid=?", (d.get("plant"),)).fetchone()
+            if row and row[0]:
+                d["label"] = row[0] + (" #%s" % row[1] if row[1] else "")
         _put_meta(con, "farmos_url", client.url)
         _put_meta(con, "farmos_user", user.strip())
         con.commit()

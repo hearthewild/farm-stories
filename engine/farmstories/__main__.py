@@ -156,7 +156,7 @@ def _farmos(args) -> int:
     for n, label in sm["lines"]:
         print("  %5d  %s" % (n, label))
     for d in sm["date_differs"]:
-        print("  %s: planted %s on your map, %s in farmOS (the map's date was kept)" % (d["kind"], d["map"], d["farmos"]))
+        print("  %s: planted %s on your map, %s in farmOS (the map's date was kept)" % (d["plant"], d["map"], d["farmos"]))
     return 0
 
 

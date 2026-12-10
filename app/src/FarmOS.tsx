@@ -3,6 +3,7 @@
 // it is going. The password goes to the engine once, to sign in to farmOS; it is not kept anywhere.
 import { useCallback, useEffect, useState } from 'react'
 import { getFarmOS, startFarmOS, type FarmOSStatus, type Settings } from './farm'
+import { niceDay } from './Register'
 
 export function FarmOSBox({ settings }: { settings: Settings }) {
   const [st, setSt] = useState<FarmOSStatus | null>(null)
@@ -22,6 +23,8 @@ export function FarmOSBox({ settings }: { settings: Settings }) {
     return () => window.clearTimeout(t)
   }, [st, load])
   const running = st?.state === 'running'
+  const newTotal = st?.report?.new_plants_total ?? st?.report?.new_plants.length ?? 0
+  const differTotal = st?.report?.date_differs_total ?? st?.report?.date_differs.length ?? 0
   const start = async () => {
     setMsg('')
     try { setSt(await startFarmOS(settings, url.trim(), user.trim(), pw)); setPw('') } catch (e) { setMsg((e as Error).message) }
@@ -52,11 +55,12 @@ export function FarmOSBox({ settings }: { settings: Settings }) {
         {st.report.lines.length ? <ul className="farmos-lines">
           {st.report.lines.map(([n, label]) => <li key={label}><b>{n.toLocaleString()}</b>{label}</li>)}
         </ul> : <p className="hint">Nothing in farmOS to bring in.</p>}
-        {st.report.new_plants.length > 0 && <p className="hint">New plants are on the map, marked to check they are still
-          there: {st.report.new_plants.slice(0, 8).join(', ')}{st.report.new_plants.length > 8 ? ` and ${st.report.new_plants.length - 8} more` : ''}.</p>}
-        {st.report.date_differs.length > 0 && <details className="set-more"><summary>
-          {st.report.date_differs.length} planting date{st.report.date_differs.length === 1 ? '' : 's'} differ from your map (your map's were kept)</summary>
-          <ul>{st.report.date_differs.map((d, i) => <li key={i}>{d.kind}: {d.map} on your map, {d.farmos} in farmOS</li>)}</ul>
+        {newTotal > 0 && <p className="hint">New plants are on the map, marked to check they are still
+          there: {st.report.new_plants.slice(0, 8).join(', ')}{newTotal > 8 ? ` and ${(newTotal - 8).toLocaleString()} more` : ''}.</p>}
+        {differTotal > 0 && <details className="set-more"><summary>
+          {differTotal.toLocaleString()} planting date{differTotal === 1 ? '' : 's'} differ from your map (your map's were kept)</summary>
+          <ul>{st.report.date_differs.map((d, i) => <li key={i}>{d.plant || d.kind}: {niceDay(d.map)} on your map, {niceDay(d.farmos)} in farmOS</li>)}
+            {differTotal > st.report.date_differs.length && <li>and {(differTotal - st.report.date_differs.length).toLocaleString()} more</li>}</ul>
         </details>}
         <p className="hint">Run it again any time: only what is new in farmOS is added.</p>
       </div>}

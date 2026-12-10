@@ -196,7 +196,8 @@ class FarmOSImport:
         self.plant_of: Dict[int, str] = {}          # farmOS plant asset -> its planting in the farm file
         self.report: Dict[str, Any] = {"plants_matched": 0, "plants_added": [], "date_differs": [], "areas_matched": [],
                                        "areas_added": [], "events": 0, "photos": 0, "documents": 0, "private_documents": 0,
-                                       "skipped_existing": 0, "species_added": [], "harvests": 0, "todos": 0}
+                                       "skipped_existing": 0, "species_added": [], "harvests": 0, "todos": 0,
+                                       "files_missing": len(self.b.get("files_missing") or [])}
 
     def _local(self, ts: int) -> str:
         return dt.datetime.fromtimestamp(ts, self.zone).isoformat(timespec="seconds")
@@ -588,18 +589,26 @@ def summary(rep: Dict[str, Any]) -> Dict[str, Any]:
               "new plants (marked 'check it is still there' on the map)"),
              (len(rep.get("areas_added") or []), "new area", "new areas"),
              (len(rep.get("areas_matched") or []), "area matched by name", "areas matched by name"),
-             (rep.get("events"), "moment in the farm's story", "moments in the farm's story"),
+             (rep.get("events"), "entry in the journal and plant stories", "entries in the journal and plant stories"),
              (rep.get("harvests"), "harvest lot", "harvest lots"),
              (rep.get("todos"), "to-do (a log not done yet)", "to-dos (logs not done yet)"),
              (rep.get("photos"), "photo", "photos"),
              (rep.get("documents"), "document" + (" (kept private)" if priv else ""),
               "documents" + (" (%d kept private)" % priv if priv else "")),
              (rep.get("skipped_existing"), "record already here from an earlier import",
-              "records already here from an earlier import")]
+              "records already here from an earlier import"),
+             (rep.get("files_missing"), "photo or document could not be fetched: run it again to try it",
+              "photos or documents could not be fetched: run it again to try them")]
     lines = [(n, one if n == 1 else many) for n, one, many in lines]
+    differs = rep.get("date_differs") or []
     return {"lines": [[n, label] for n, label in lines if n],
             "new_plants": (rep.get("plants_added") or [])[:50],
-            "date_differs": [{"kind": d["kind"], "map": d["map"], "farmos": d["farmos"]} for d in rep.get("date_differs") or []][:50]}
+            "new_plants_total": len(rep.get("plants_added") or []),
+            "date_differs": [{"kind": d["kind"], "plant": d.get("label") or d["kind"], "map": d["map"], "farmos": d["farmos"]}
+                             for d in differs][:50],
+            "date_differs_total": len(differs),
+            "files_missing": len(rep.get("files_missing") or []) if isinstance(rep.get("files_missing"), list)
+            else int(rep.get("files_missing") or 0)}
 
 
 def import_farmos(farm_path: str, bundle: str) -> Dict[str, Any]:

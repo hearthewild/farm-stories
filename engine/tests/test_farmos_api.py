@@ -308,6 +308,38 @@ class PlainMessagesTest(unittest.TestCase):
             Client.sign_in(BASE, "me", "wrong", opener=FakeFarmOS())
 
 
+class SummaryTest(unittest.TestCase):
+    """The summary says what didn't come in, and gives true totals (#18)."""
+
+    def test_a_photo_that_could_not_be_fetched_is_counted(self):
+        from farmstories.importers.farmos import FarmOSImport, summary
+
+        class NoPhotos(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                if "/system/files/" in req.full_url:
+                    raise urllib.error.HTTPError(req.full_url, 404, "gone", {}, io.BytesIO(b""))
+                return super().__call__(req, timeout)
+        with tempfile.TemporaryDirectory() as d:
+            farm = os.path.join(d, "farm.gpkg")
+            new_farm(farm, "Test farm", "Europe/Berlin")
+            read(Client.sign_in(BASE, "me", "pw", opener=NoPhotos()), os.path.join(d, "b"))
+            con = sqlite3.connect(farm)
+            sm = summary(FarmOSImport(con, os.path.join(d, "b"), farm).run())
+            con.close()
+        self.assertIn([1, "photo or document could not be fetched: run it again to try it"], sm["lines"])
+        self.assertEqual(sm["files_missing"], 1)
+        self.assertIn([3, "entries in the journal and plant stories"], sm["lines"])
+
+    def test_totals_are_not_cut_at_fifty(self):
+        from farmstories.importers.farmos import summary
+        sm = summary({"plants_added": ["Kale %d" % i for i in range(200)],
+                      "date_differs": [{"kind": "Mango", "label": "Mango #%d" % i, "map": "2024-01-01", "farmos": "2024-02-01"}
+                                       for i in range(70)]})
+        self.assertEqual((len(sm["new_plants"]), sm["new_plants_total"]), (50, 200))
+        self.assertEqual((len(sm["date_differs"]), sm["date_differs_total"]), (50, 70))
+        self.assertEqual(sm["date_differs"][3]["plant"], "Mango #3")
+
+
 class LimitsTest(unittest.TestCase):
     """What a farmOS sends is limited: no endless pages, no page or file beyond reason, no import without end (#9)."""
 

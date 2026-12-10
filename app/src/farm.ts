@@ -541,7 +541,10 @@ export const getBackup = (s: Settings) => call<BackupSettings>(s, '/backup')
 // ---------------------------------------------------------------- farmOS: bring a farm's history across, once
 export type FarmOSStatus = {
   state: 'idle' | 'running' | 'done' | 'failed'; step?: string; error?: string; started?: string; finished?: string
-  report?: { lines: [number, string][]; new_plants: string[]; date_differs: { kind: string; map: string; farmos: string }[] }
+  report?: {
+    lines: [number, string][]; new_plants: string[]; new_plants_total?: number; files_missing?: number
+    date_differs: { kind: string; plant?: string; map: string; farmos: string }[]; date_differs_total?: number
+  }
   previous: { url: string; user: string }
 }
 export const getFarmOS = (s: Settings) => call<FarmOSStatus>(s, '/import/farmos')

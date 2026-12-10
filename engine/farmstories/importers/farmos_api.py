@@ -371,6 +371,7 @@ def read(c: Client, out: str, say: Callable[[str], None] = lambda s: None) -> Di
 
     wanted = {i for x in assets + logs for i in x["images"] + x["files"]}
     files: Dict[str, Dict[str, Any]] = {}
+    missing: List[str] = []
     if wanted and "file--file" in kinds:
         os.makedirs(os.path.join(out, "files"), exist_ok=True)
         for x in c.all(kinds["file--file"]):
@@ -394,11 +395,12 @@ def read(c: Client, out: str, say: Callable[[str], None] = lambda s: None) -> Di
                 except FarmOSStop:
                     raise
                 except (urllib.error.URLError, OSError, FarmOSError) as e:
+                    missing.append(a.get("filename") or str(fid))
                     say("could not fetch %s: %s" % (a.get("filename"), e))
         say("%d photos and documents" % len(files))
 
     b = {"format": "farmos-bundle/1", "farmos": "3.x", "via": "api", "url": c.url, "terms": terms, "files": files,
-         "assets": assets, "logs": logs}
+         "assets": assets, "logs": logs, "files_missing": missing}
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "farmos.json"), "w", encoding="utf-8") as f:
         json.dump(b, f, ensure_ascii=False, indent=1)
