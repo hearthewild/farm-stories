@@ -105,8 +105,14 @@ def _norm(s: Optional[str]) -> str:
 
 
 def _words(s: Optional[str]) -> set:
-    w = set(re.sub(r"[^a-z]+", " ", (s or "").lower()).split())
-    return w - {"the", "and", "of", "a", "sapling", "grove", "plant", "tree", "wild"}
+    """An area name's words. Numbers and single letters are words too: "Bed 2" is not "Bed 1", nor "Field B" "Field A"."""
+    w = set(re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).split())
+    return w - {"the", "and", "of", "sapling", "grove", "plant", "tree", "wild"}
+
+
+def _labels(words: set) -> set:
+    """The words that tell one area from its neighbours: numbers ("2", "3b") and single letters ("b")."""
+    return {w for w in words if len(w) == 1 or any(c.isdigit() for c in w)}
 
 
 def wkt_to_blob(wkt: Optional[str]) -> Optional[bytes]:
@@ -262,13 +268,18 @@ class FarmOSImport:
         uid = "farmos-asset-%d" % a["id"]
         if self._has("areas", uid):
             return uid
-        want = _words(a["name"])
+        want, same = _words(a["name"]), " ".join((a["name"] or "").lower().split())
         best, score = None, 0.0
         for auid, name in self.con.execute("SELECT uid, name FROM areas WHERE deleted_at IS NULL"):
             have = _words(name)
-            if not have or not want:
+            if same and " ".join((name or "").lower().split()) == same:
+                s = 2.0
+            elif auid.startswith("farmos-asset-"):     # another farmOS area: only ever by the very same name
                 continue
-            s = len(want & have) / len(want | have)
+            elif not have or not want or _labels(want) != _labels(have):   # "Bed 1" is never "Bed 2"
+                continue
+            else:
+                s = len(want & have) / len(want | have)
             if s > score:
                 best, score = auid, s
         if best and score >= 0.5:
