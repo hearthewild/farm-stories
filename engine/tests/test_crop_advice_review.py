@@ -278,5 +278,60 @@ class PublicSoilMapWaitsTest(NewFarm):
             srv.server_close()
 
 
+class WordingTest(NewFarm):
+    """Issue 8: the smaller wording."""
+
+    def setUp(self):
+        super().setUp()
+        self.nasa()
+        self.area("field", "Field", "plot", square(76.0, 12.0, 0.01))
+
+    def field(self):
+        a = cropfit.advice(self.con, TODAY)
+        return a, next(p for p in a["areas"] if p["uid"] == "field")
+
+    def test_lower_case_mid_sentence_and_the_last_12_months(self):
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "field", "ph": 6.5, "p": 4, "oc_pct": 0.2})
+        book.add(self.con, "fertility_inputs", {"day": "2026-10-01", "what": "compost", "area_uid": "field"})
+        _, f = self.field()
+        feed = next(x for x in self.fit(f, "Maize")["factors"] if x["key"] == "feed")
+        self.assertIn("phosphorus (P₂O₅)", feed["said"])
+        self.assertIn("organic carbon", feed["said"])
+        self.assertNotIn("Phosphorus", feed["said"])
+        self.assertIn("in the last 12 months", feed["fix"])
+        self.assertNotIn("this year", feed["fix"])
+        from farmstories import planner
+        fit = planner.context(self.con)[1]["soil_and_crop_fit"]
+        self.assertIn("fed_last_12_months", fit["areas"][0])
+        self.assertNotIn("fed_this_year", json.dumps(fit))
+
+    def test_the_last_test_day_is_left_to_the_app(self):
+        book.add(self.con, "soil_tests", {"day": "2025-03-14", "area_uid": "field", "ph": 6.5})
+        a, _ = self.field()
+        dated = [n for n in a["next"] if isinstance(n, dict)]
+        self.assertEqual(len(dated), 1)
+        self.assertEqual(dated[0]["day"], "2025-03-14")
+        self.assertIn("{day}", dated[0]["text"])
+        self.assertNotIn("2025-03-14", " ".join(n["text"] if isinstance(n, dict) else n for n in a["next"]))
+
+    def test_rows_carry_their_numbers(self):
+        """So the app formats "2,322 mm" in a row as it does on the tile."""
+        _, f = self.field()
+        rain = next(x for x in self.fit(f, "Coconut")["factors"] if x["key"] == "rain")
+        coconut = next(c for c in cropfit.crops() if c["name"] == "Coconut")
+        self.assertEqual(rain["n"]["value"], sum(cropfit.climate(self.con)["rain_mm"]))
+        self.assertEqual((rain["n"]["lo"], rain["n"]["hi"], rain["n"]["unit"]),
+                         (coconut["rain_mm"][1], coconut["rain_mm"][2], "mm"))
+        self.assertEqual(rain["n"]["when"], "in a year")
+        warm = next(x for x in self.fit(f, "Coconut")["factors"] if x["key"] == "warmth")
+        self.assertEqual(warm["n"]["unit"], "°C")
+
+    def test_the_estimate_line(self):
+        self.estimate()
+        _, f = self.field()
+        self.assertTrue(f["soil"]["line"].startswith("There is no soil test for this area"), f["soil"]["line"])
+        self.assertNotIn("SoilGrids", f["soil"]["line"] + f["soil"]["nutrients_line"])
+
+
 if __name__ == "__main__":
     unittest.main()

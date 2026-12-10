@@ -238,7 +238,7 @@ function Filed({ settings, tick }: { settings: Settings; tick: number }) {
     <section className="filed-grid">
       {soil.length > 0 && (
         <div className="fcard"><h3>🧪 Soil tests</h3>
-          <p className="hint">{soil.length} soil test{soil.length > 1 ? 's' : ''} read from these papers. They are kept, with every value and its normal range, on the Soil tests page (under Grow), where new reports can be added.</p>
+          <p className="hint">{soil.length} soil test{soil.length > 1 ? 's' : ''} read from these papers. They are kept, with every value and its normal range, under Soil and water › Soil tests, where new reports can be added.</p>
         </div>
       )}
       {land && land.parcels.length > 0 && (

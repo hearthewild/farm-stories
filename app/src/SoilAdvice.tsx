@@ -6,7 +6,8 @@ import { niceDay, RecordForm, removeRecord, today, useBook, usePlaces, useWork, 
 import { Gauge, range, val, type Value } from './Soil'
 
 type Src = 'test' | 'farm_test' | 'area_test' | 'estimate' | 'station' | 'nasa' | 'water_test' | null
-type Factor = { key: string; label: string; status: 'suits' | 'care' | 'poor'; said: string; source: Src; fix: string }
+type Factor = { key: string; label: string; status: 'suits' | 'care' | 'poor'; said: string; source: Src; fix: string
+  n?: { value: number; lo?: number; hi?: number; unit: string; when?: string } }
 type Fit = { name: string; sci: string; group: string; icon: string; season: string
   life?: string; form?: string; stays?: 'season' | 'years'; life_note?: string | null; status: 'good' | 'care' | 'poor' | 'unknown'; sow: string | null; factors: Factor[]
   note: string; legume: boolean; shade: string; unknown: string[] }
@@ -19,7 +20,7 @@ type Place = { uid: string | null; name: string; label: string; kind: string | n
   counts: { good: number; care: number; poor: number; unknown?: number }; tested_areas: string[] }
 type Advice = { areas: Place[]; climate: { source: Src; words: string; line: string; rain_mm: number[] | null; temp_c: number[] | null }
   estimate: boolean; estimate_credit: string; ground_rule: string
-  compare: { values: Record<string, SoilVal>; texture: string | null; fetched_at?: string; words: string } | null; next: string[]; crops: number; fed_days: number }
+  compare: { values: Record<string, SoilVal>; texture: string | null; fetched_at?: string; words: string } | null; next: (string | { text: string; day: string })[]; crops: number; fed_days: number }
 
 const SHORT: Record<string, string> = { test: 'your soil test', farm_test: 'your farm soil test', area_test: 'your soil test', estimate: 'estimate',
   station: 'your station', nasa: 'NASA average', water_test: 'your water test' }
@@ -67,6 +68,19 @@ function tone(v: SoilVal | undefined): string {
   return v?.status === 'low' || v?.status === 'high' ? 'warm' : 'earth'
 }
 
+/** A row's words after its label. Rain and warmth are written here from their numbers, so they read as the tiles do
+ *  ("2,322 mm"); the rest as the engine said them. */
+function rowWords(x: Factor): string {
+  const n = x.n
+  if (!n) return x.said
+  const likes = n.lo != null && n.hi != null ? ` · likes ${val(n.lo)}–${val(n.hi)}${n.unit ? ' ' + n.unit : ''}` : ''
+  if (x.key === 'ph') return `${val(n.value)}${likes}`
+  if (x.key === 'rain') return `${val(n.value)} mm ${n.when ?? ''}${likes}`
+  if (x.key === 'warmth') return `${val(n.value)} °C on average ${n.when ?? ''}${likes}`
+  if (x.key === 'cold') return `${val(n.value)} °C in the coldest month`
+  return x.said
+}
+
 /** A crop as a card: its picture, a fit meter, one short row per thing that matters, and what would help. */
 const FORM_ICON: Record<string, string> = { tree: '🌳', palm: '🌴', shrub: '🪴', climber: '🧗', herb: '🌿', grass: '🌾', 'ground cover': '🍃' }
 /** The page's plant-form chips: palms go with trees, grasses and ground cover with herbs. */
@@ -94,7 +108,7 @@ function CropCard({ f, i }: { f: Fit; i: number }) {
           <small aria-hidden>{pct}%</small></span>
       </div>
       <div className="cc-tags">
-        {f.sow && <span className="cc-tag">📅 sow ~{f.sow}</span>}{f.form && <span className="cc-tag" title={f.life_note ?? undefined}>{FORM_ICON[f.form] ?? '🌿'} {f.form}{f.life ? ` · ${f.life}` : ''}</span>}
+        {f.sow && <span className="cc-tag">📅 sow around {f.sow}</span>}{f.form && <span className="cc-tag" title={f.life_note ?? undefined}>{FORM_ICON[f.form] ?? '🌿'} {f.form}{f.stays ? ` · ${f.stays === 'season' ? 'grown for one season' : 'stays for years'}` : ''}</span>}
         {f.legume && <span className="cc-tag feeds">🌱 feeds the soil</span>}{f.shade === 'shade' && <span className="cc-tag">⛅ likes shade</span>}
       </div>
       <ul className="cc-rows">{rows.map((x) => (
@@ -102,7 +116,7 @@ function CropCard({ f, i }: { f: Fit; i: number }) {
           <span className="r-mark" aria-hidden>{x.status === 'care' ? '⚠' : x.status === 'poor' ? '✕' : ''}</span>
           <span className="r-ico" aria-hidden>{ICON[x.key] ?? '•'}</span>
           <span className="r-text">{x.status !== 'suits' && <span className="sr">{x.status === 'care' ? 'needs care: ' : 'not suited: '}</span>}
-            <span className="r-lab">{x.label}</span> <span className="r-said">{x.said}</span></span>
+            <span className="r-lab">{x.label}</span> <span className="r-said">{rowWords(x)}</span></span>
           <From s={x.source} /></li>))}</ul>
       {fixes.length > 0 && (open || f.status !== 'good'
         ? <ul className="cc-fix">{fixes.map((x) => <li key={x.key}>→ {x.fix}</li>)}</ul> : null)}
@@ -215,7 +229,7 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
           {yearRain != null && <GTile i={k++} icon="🌧️" value={`${Math.round(yearRain).toLocaleString()} mm`} label="rain in a year" src={cl.source} tone="sky" />}
           {meanT != null && <GTile i={k++} icon="🌡️" value={`${meanT.toFixed(1)} °C`} label="average warmth" sub={cl.temp_c ? `${Math.min(...cl.temp_c).toFixed(0)}–${Math.max(...cl.temp_c).toFixed(0)} °C through the year` : ''} src={cl.source} tone="sun" />}
           <GTile i={k++} icon="💧" value={P.water?.ec != null ? `${val(P.water.ec)} dS/m` : 'no test'} label={P.water ? `salt in the ${P.water.source ?? ''} water`.replace('  ', ' ') : 'water'} sub={P.water ? (P.water.ec != null && P.water.ec > 0.7 ? 'salty for some crops' : 'fine for crops') : 'add one under Water tests'} src={P.water ? 'water_test' : null} tone="sky" />
-          <GTile i={k++} icon="🐦" value={P.fed.length ? `${P.fed.length}×` : 'none'} label="fed this year" sub={P.fed_words || 'compost, manure, droppings…'} tone="leaf" />
+          <GTile i={k++} icon="🐦" value={P.fed.length ? `${P.fed.length}×` : 'none'} label="fed in the last 12 months" sub={P.fed_words || 'compost, manure, droppings…'} tone="leaf" />
         </div>
         {cl.rain_mm && cl.temp_c && <Months rain={cl.rain_mm} temp={cl.temp_c} />}
         <div className="g-hero-foot">
@@ -252,8 +266,9 @@ export function WhatToGrow({ settings }: { settings: Settings }) {
       </>}
       <section className="fcard g-next">
         <h2 className="serif">🌱 For better advice</h2>
-        <ul>{A.next.map((n) => <li key={n}>{n}</li>)}</ul>
-        <p className="hint">{A.ground_rule} {A.crops} crops are in the list. {A.estimate ? A.estimate_credit + '.' : ''} Weather without a station: NASA POWER (public domain).</p>
+        <ul>{A.next.map((n, j) => <li key={j}>{typeof n === 'string' ? n : n.text.replace('{day}', niceDay(n.day))}</li>)}</ul>
+        <p className="hint">{A.ground_rule} {A.crops} crops are in the list. {A.estimate ? A.estimate_credit + '.' : ''}
+          {cl.source === 'station' ? ' Weather: your own weather station.' : cl.source === 'nasa' ? ' Weather: NASA POWER (public domain).' : ''}</p>
       </section>
     </div>
   )

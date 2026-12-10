@@ -46,11 +46,11 @@ WORDS = {
     "nasa": "NASA's 40-year average for the area",
     "water_test": "From your water test",
 }
-ESTIMATE_LINE = ("We have no soil test for this area, so these numbers come from SoilGrids, a world soil map made by "
-                 "ISRIC from soil samples and satellite data. It is not a test of your land. On average it is off by "
-                 "half a pH unit or more, and more on a single farm{rng}. A soil test from a lab is worth more than "
-                 "this map.")
-ESTIMATE_NUTRIENTS = ("SoilGrids gives total nitrogen, not the “available” nitrogen labs print, and nothing "
+ESTIMATE_LINE = ("There is no soil test for this area, so these numbers come from the public soil map, a world map of "
+                 "soil made by ISRIC from soil samples and satellite data. It is not a test of your land. On average it "
+                 "is off by half a pH unit or more, and more on a single farm{rng}. A soil test from a lab is worth more "
+                 "than this map.")
+ESTIMATE_NUTRIENTS = ("The public soil map gives total nitrogen, not the “available” nitrogen labs print, and nothing "
                       "for phosphorus or potash: those need a soil test.")
 NASA_LINE = ("Rain and warmth are NASA's 40-year averages for a square of about 50 km around the farm, not your own "
              "gauge. A weather station on the farm, or a rain gauge read every day, makes this the farm's own.")
@@ -227,7 +227,7 @@ def water(con: sqlite3.Connection) -> Tuple[Dict[str, Dict[str, Any]], Optional[
 
 
 def fed(con: sqlite3.Connection, today: dt.date) -> Dict[Optional[str], List[Dict[str, Any]]]:
-    """What fed each area's soil in the last year: the farm's own feeding records and compost marked applied."""
+    """What fed each area's soil in the last 12 months: the farm's own feeding records and compost marked applied."""
     since = (today - dt.timedelta(days=FED_DAYS)).isoformat()
     out: Dict[Optional[str], List[Dict[str, Any]]] = {}
     for day, what, area, qty, unit in con.execute(
@@ -271,15 +271,19 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
     sv = soil.get("values") or {}
     src = soil.get("source")
 
-    def add(key: str, label: str, status: str, said: str, source: Optional[str], fix: str = "") -> None:
+    def add(key: str, label: str, status: str, said: str, source: Optional[str], fix: str = "",
+            n: Optional[Dict[str, Any]] = None) -> None:
+        """`said` is the row's words after its label; `n` its numbers (value, the liked low and high, unit, and
+        "when" for rain and warmth), for the app to write them in the farmer's own format."""
         f.append({"key": key, "label": label, "status": status, "said": said, "source": source,
-                  "fix": fix if status != "suits" else ""})
+                  "fix": fix if status != "suits" else "", **({"n": n} if n else {})})
 
     ph = (sv.get("ph") or {}).get("value")
     if ph is not None:
         b = _band(ph, c["ph"])
         fix = ("lime or dolomite, and more organic matter" if ph < c["ph"][1] else "gypsum, compost and mulch") if b != "suits" else ""
-        add("ph", "Soil pH", b, "%g · likes %g–%g" % (ph, c["ph"][1], c["ph"][2]), src, fix)
+        add("ph", "Soil pH", b, "%g · likes %g–%g" % (ph, c["ph"][1], c["ph"][2]), src, fix,
+            {"value": ph, "lo": c["ph"][1], "hi": c["ph"][2], "unit": ""})
     tex = soil.get("texture")
     if tex:
         if tex in c["textures"]:
@@ -313,31 +317,35 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
         else:
             fix = ""
         add("rain", "Rain", b, "%d mm in %s · likes %d–%d mm" % (rain, when, c["rain_mm"][1], c["rain_mm"][2]),
-            cl["source"], fix)
+            cl["source"], fix, {"value": round(rain), "lo": c["rain_mm"][1], "hi": c["rain_mm"][2], "unit": "mm",
+                                "when": "in " + when})
         bt = _band(t, c["temp_c"])
         add("warmth", "Warmth", bt, "%.1f °C on average in %s · likes %d–%d °C" % (t, when, c["temp_c"][1], c["temp_c"][2]),
-            cl["source"], "too cool here" if t < c["temp_c"][1] else "too hot here: shade helps")
+            cl["source"], "too cool here" if t < c["temp_c"][1] else "too hot here: shade helps",
+            {"value": round(t, 1), "lo": c["temp_c"][1], "hi": c["temp_c"][2], "unit": "°C", "when": "in " + when})
         if c["season"] == "perennial":
             coldest = min(cl["temp_c"])
             if coldest < c["temp_c"][0] and bt != "poor":
                 add("cold", "Coldest month", "care", "%.1f °C in the coldest month" % coldest, cl["source"],
-                    "shelter it from the cold months")
+                    "shelter it from the cold months", {"value": coldest, "unit": "°C"})
     else:
         sow = None
     ec = (sv.get("ec") or {}).get("value")
     if ec is not None:
         b = "suits" if ec <= c["salt_ec"] * 0.5 else "care" if ec <= c["salt_ec"] else "poor"
-        add("salt", "Salt in the soil", b, "EC %s dS/m" % ec, src, "wash the salt down with good water; add gypsum")
+        add("salt", "Salt in the soil", b, "EC %s dS/m" % ec, src, "wash the salt down with good water; add gypsum",
+            {"value": ec, "unit": "dS/m"})
     if wat and wat.get("ec") is not None:
         lim = c["salt_ec"] * 0.67                          # irrigation water's limit is about two thirds the soil's
         b = "suits" if wat["ec"] <= lim else "care" if wat["ec"] <= lim * 2 else "poor"
         add("water", "Salt in the water", b, "EC %s dS/m in the %s water" % (wat["ec"], wat.get("source") or "tested"),
-            "water_test", "drip, mulch and rainwater; avoid wetting the leaves")
-    # feeding: what the crop takes against what the soil has, and what has fed it this year
-    low = [v["label"] for k, v in sv.items() if k in ("oc_pct", "n", "p", "k") and v.get("status") == "low"]
+            "water_test", "drip, mulch and rainwater; avoid wetting the leaves", {"value": wat["ec"], "unit": "dS/m"})
+    # feeding: what the crop takes against what the soil has, and what has fed it in the last 12 months
+    low = [_mid(v["label"]) for k, v in sv.items() if k in ("oc_pct", "n", "p", "k") and v.get("status") == "low"]
     if c["feeder"] == "heavy" and low:
         add("feed", "Feeding", "care", "a heavy feeder · the soil is low in %s" % _and(low), src,
-            "compost or manure before planting" + (" (this year: %s)" % _fed_words(feeding) if feeding else ""))
+            "compost or manure before planting"
+            + (" (in the last 12 months: %s)" % _fed_words(feeding) if feeding else ""))
     elif c["legume"]:
         add("feed", "Feeding", "suits", "adds nitrogen to the soil", None)
     status = "poor" if any(x["status"] == "poor" for x in f) else "care" if any(x["status"] == "care" for x in f) else "good"
@@ -351,6 +359,11 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
             "unknown": [w for k, w in (("ph", "soil pH"), ("texture", "soil texture"), ("rain", "rain")) if k not in known],
             "score": {"good": 200, "care": 100, "poor": 0, "unknown": 0}[status] + sum(10 for x in f if x["status"] == "suits")
             - sum(5 for x in f if x["status"] == "care") + (3 if c["legume"] else 0)}
+
+
+def _mid(label: str) -> str:
+    """A label inside a sentence: "Phosphorus (P₂O₅)" → "phosphorus (P₂O₅)"; "EC" stays."""
+    return label[:1].lower() + label[1:] if label[1:2].islower() else label
 
 
 def _and(xs: List[str], word: str = "and") -> str:
@@ -500,7 +513,9 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         nxt.append("Get a soil test from a lab: it replaces the public soil map's estimate with your own numbers."
                    if est else "Get a soil test from a lab: then each crop is checked against your own soil.")
     elif newest < (today - dt.timedelta(days=365)).isoformat():
-        nxt.append("The last soil test was on %s: a new one shows what the last year's feeding did." % newest)
+        # the app writes the day the farmer's way ("14 Mar 2025"), in place of {day}
+        nxt.append({"text": "The last soil test was on {day}: a new one shows what the last year's feeding did.",
+                    "day": newest})
     untested = [a["label"] for a in areas[1:] if a["soil"].get("source") != "test"]
     if untested and tests:
         nxt.append("%s: %s%s. A sample of each shows how they differ."
@@ -536,7 +551,7 @@ def for_planner(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dic
         out.append({"area": p["label"], "soil_from": s.get("words"), "texture": s.get("texture"),
                     "soil": {k: v.get("value") for k, v in (s.get("values") or {}).items()
                              if k in ("ph", "oc_pct", "ec", "n", "p", "k", "n_total", "clay", "sand")},
-                    "fed_this_year": p["fed_words"] or None,
+                    "fed_last_12_months": p["fed_words"] or None,
                     "good_fits": [f["name"] for f in p["fits"] if f["status"] == "good"][:6],
                     "fits_with_care": [f["name"] for f in p["fits"] if f["status"] == "care"][:4]})
     return {"climate_from": a["climate"].get("words"), "areas": out}
