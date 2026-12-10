@@ -227,6 +227,9 @@ def accept(con: sqlite3.Connection, uid: str, data: Dict[str, Any], vault_dir: O
     data = data if data is not None else kept.get("data") or {}
     now, filed = _now(), {}
     if d["kind"] == "soil_report":
+        # A report filed again keeps where each sample was put on the farm (matched by the sample's name).
+        where = {r[0] or "": r[1] for r in con.execute(
+            "SELECT sample, area_uid FROM soil_tests WHERE doc_uid=? AND deleted_at IS NULL AND area_uid IS NOT NULL", (uid,))}
         con.execute("UPDATE soil_tests SET deleted_at=? WHERE doc_uid=? AND deleted_at IS NULL", (now, uid))
         day = _docs._date(data.get("day")) or d.get("day")
         n = 0
@@ -236,9 +239,10 @@ def accept(con: sqlite3.Connection, uid: str, data: Dict[str, Any], vault_dir: O
             attrs = {"values": f.pop("values"), "ranges": f.pop("ranges", None), "lab": data.get("lab"),
                      "report_no": data.get("report_no"), "collected_on": _docs._date(data.get("collected_on")),
                      "npk_unit": s.get("units") or data.get("npk_unit")}
-            con.execute("INSERT INTO soil_tests (uid, day, doc_uid, sample, ph, ec, oc_pct, n, p, k, attrs, created_at, "
-                        "updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'desktop')",
-                        (str(uuid.uuid4()), day, uid, s.get("sample"), f.get("ph"), f.get("ec"), f.get("oc_pct"),
+            con.execute("INSERT INTO soil_tests (uid, day, doc_uid, sample, area_uid, ph, ec, oc_pct, n, p, k, attrs, "
+                        "created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'desktop')",
+                        (str(uuid.uuid4()), day, uid, s.get("sample"), where.get(s.get("sample") or ""),
+                         f.get("ph"), f.get("ec"), f.get("oc_pct"),
                          f.get("n"), f.get("p"), f.get("k"), json.dumps({k: v for k, v in attrs.items() if v}), now, now))
             n += 1
         filed = {"soil_samples": n}

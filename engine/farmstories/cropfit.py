@@ -24,6 +24,7 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import soil as _soil
+from .gpkg import blob_to_geojson
 from . import soilgrids as _sg
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -37,6 +38,7 @@ FED_DAYS = 365
 WORDS = {
     "test": "From your soil test",
     "farm_test": "From your soil test of the whole farm",
+    "area_test": "From your soil test of {area}",
     "estimate": "Estimate from public maps",
     "station": "From your weather station",
     "nasa": "NASA's 40-year average for the area",
@@ -114,11 +116,12 @@ def climate(con: sqlite3.Connection) -> Dict[str, Any]:
             "line": "No weather yet: open the Weather page once with internet, or link a weather station."}
 
 
-def _soil_from_test(t: Dict[str, Any], whole_farm: bool) -> Dict[str, Any]:
+def _soil_from_test(t: Dict[str, Any], whole_farm: bool, of_area: Optional[str] = None) -> Dict[str, Any]:
+    """The test's numbers. of_area: the whole farm shown from one area's test (no test of the whole farm)."""
     vals = {v["key"]: v for v in t["values"]}
-    out: Dict[str, Any] = {"source": "farm_test" if whole_farm else "test",
-                           "words": WORDS["farm_test" if whole_farm else "test"], "day": t.get("day"),
-                           "test_uid": t["uid"], "values": {}}
+    src = "area_test" if of_area else "farm_test" if whole_farm else "test"
+    out: Dict[str, Any] = {"source": src, "words": WORDS[src].format(area=of_area or ""), "day": t.get("day"),
+                           "test_uid": t["uid"], "values": {}, "of_area": of_area}
     for k in ("ph", "ec", "oc_pct", "n", "p", "k"):
         if k in vals:
             v = vals[k]
@@ -135,6 +138,51 @@ def _soil_from_estimate(e: Dict[str, Any]) -> Dict[str, Any]:
     return {"source": "estimate", "words": WORDS["estimate"], "line": line, "nutrients_line": ESTIMATE_NUTRIENTS,
             "credit": _sg.SOURCE["credit"], "fetched_at": e.get("fetched_at"),
             "values": {k: dict(x) for k, x in v.items()}, "texture": e.get("texture")}
+
+
+def _rings(g: Optional[Dict[str, Any]]) -> List[List[List[float]]]:
+    """The outer rings of a polygon or multipolygon (lon, lat)."""
+    if not g:
+        return []
+    if g["type"] == "Polygon":
+        return [g["coordinates"][0]]
+    if g["type"] == "MultiPolygon":
+        return [p[0] for p in g["coordinates"]]
+    return []
+
+
+def _inside(pt: Tuple[float, float], ring: List[List[float]]) -> bool:
+    x, y = pt
+    hit = False
+    for i in range(len(ring)):
+        x1, y1 = ring[i][:2]
+        x2, y2 = ring[i - 1][:2]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1:
+            hit = not hit
+    return hit
+
+
+def _ring_area(ring: List[List[float]]) -> float:
+    return abs(sum(ring[i][0] * ring[i - 1][1] - ring[i - 1][0] * ring[i][1] for i in range(len(ring)))) / 2
+
+
+def _within(con: sqlite3.Connection, tested: List[str]) -> Dict[str, str]:
+    """{area: the smallest tested area it lies in}: a block inside "the upper part" uses the upper part's report.
+    An area lies in another when its middle does."""
+    shapes = {u: _rings(blob_to_geojson(g)) for u, g in con.execute(
+        "SELECT uid, geom FROM areas WHERE deleted_at IS NULL AND geom IS NOT NULL")}
+    holders = sorted(((u, r) for u in tested for r in shapes.get(u) or [] if len(r) >= 3), key=lambda ur: _ring_area(ur[1]))
+    out: Dict[str, str] = {}
+    for u, rings in shapes.items():
+        if u in tested or not rings:
+            continue
+        ring = max(rings, key=_ring_area)
+        mid = (sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring))
+        for h, hr in holders:
+            if h != u and _inside(mid, hr) and _ring_area(hr) > _ring_area(ring) * 0.999:
+                out[u] = h
+                break
+    return out
 
 
 def _latest_by_area(tests: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -285,7 +333,8 @@ def judge(c: Dict[str, Any], soil: Dict[str, Any], cl: Dict[str, Any], wat: Opti
         add("feed", "Feeding", "suits", "it adds nitrogen to the soil", None)
     status = "poor" if any(x["status"] == "poor" for x in f) else "care" if any(x["status"] == "care" for x in f) else "good"
     known = {x["key"] for x in f}
-    return {"name": c["name"], "sci": c["sci"], "group": c["group"], "season": c["season"], "status": status,
+    return {"name": c["name"], "sci": c["sci"], "group": c["group"], "icon": c.get("icon") or "🌱", "season": c["season"],
+            "life": c.get("life"), "form": c.get("form"), "stays": c.get("stays"), "life_note": c.get("life_note"), "status": status,
             "sow": MONTHS[sow] if sow is not None else None, "factors": f, "note": c["note"],
             "legume": c["legume"], "shade": c["shade"],
             "unknown": [w for k, w in (("ph", "soil pH"), ("texture", "soil texture"), ("rain", "rain")) if k not in known],
@@ -312,14 +361,77 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
     feeding = fed(con, today)
     names = {u: n for u, n in con.execute("SELECT uid, name FROM areas WHERE deleted_at IS NULL")}
 
+    def with_map_texture(s: Dict[str, Any]) -> Dict[str, Any]:
+        if not s["texture"] and est and est.get("texture"):
+            s["texture"] = est["texture"]                      # the test gave no texture: the map's, marked
+            s["texture_source"] = "estimate"
+        return s
+
+    inside = _within(con, list(per_area))
+    # A tested area with no shape (a land record typed in, never drawn) can't hold anything by its outline. Its test
+    # goes to the areas of the same name instead: the land record "Upper" and the plot "Upper" are one place.
+    info = {u: (n, l, a, g) for u, n, l, a, g in con.execute(
+        "SELECT uid, name, layer, attrs, geom IS NOT NULL FROM areas WHERE deleted_at IS NULL")}
+    key = lambda n: " ".join(str(n or "").lower().split())  # noqa: E731
+    shapeless = {key(info[u][0]): u for u in per_area if u in info and not info[u][3] and key(info[u][0])}
+    same_name = {u: shapeless[key(v[0])] for u, v in info.items()
+                 if u not in per_area and u not in inside and key(v[0]) in shapeless}
+
+    def kind_word(uid: str) -> str:
+        n, layer, attrs, geom = info[uid]
+        if _attrs(attrs).get("land_record") or (layer or "").lower() == "land":
+            return "land record"
+        return (layer or "area").replace("_", " ")
+
+    # Which areas are offered. An area with a test of its own is shown whatever it is (a land parcel, an area with no
+    # shape yet), except a shapeless record whose test a drawn area of the same name takes: that place is shown once,
+    # as the drawn area, and its card says where the test is filed.
+    taken = set(same_name.values())
+    listed: List[str] = []
+    for uid, name, layer, attrs, geom in con.execute(
+            "SELECT uid, name, layer, attrs, geom IS NOT NULL FROM areas WHERE deleted_at IS NULL ORDER BY name"):
+        growing = geom and (layer or "").lower() not in NOT_GROWING and not _attrs(attrs).get("land_record")
+        if growing or (uid in per_area and uid not in taken):
+            listed.append(uid)
+    counts: Dict[str, int] = {}
+    for u in listed:
+        counts[key(info[u][0])] = counts.get(key(info[u][0]), 0) + 1
+
+    def label(uid: str) -> str:
+        """The area's name, with its kind when another area offered has the same name: "Upper (plot)"."""
+        n = " ".join(str(info[uid][0] or "").split()) or kind_word(uid)
+        return "%s (%s)" % (n, kind_word(uid)) if counts.get(key(info[uid][0]), 0) > 1 else n
+
+    def filed_under(uid: str) -> str:
+        """"the Upper land record": where a test is filed, for a sentence."""
+        n = " ".join(str(info[uid][0] or "").split())
+        return "the %s %s" % (n, kind_word(uid)) if n else "a %s" % kind_word(uid)
+
     def soil_for(area: Optional[str]) -> Dict[str, Any]:
         if area and area in per_area:
-            return _soil_from_test(per_area[area], False)
+            return with_map_texture(_soil_from_test(per_area[area], False))
+        if area and area in inside:
+            # The area lies inside an area that was tested (a block in "the upper part"): its report applies here.
+            s = with_map_texture(_soil_from_test(per_area[inside[area]], False))
+            s["inside"] = label(inside[area]) if inside[area] in info else "a tested area"
+            s["words"] = "From your soil test of %s (this area lies in it)" % s["inside"]
+            return s
+        if area and area in same_name:
+            s = with_map_texture(_soil_from_test(per_area[same_name[area]], False))
+            s["same_name"] = filed_under(same_name[area])
+            s["words"] = "From your soil test, filed under %s" % s["same_name"]
+            return s
         if farm_test:
-            s = _soil_from_test(farm_test, True)
-            if not s["texture"] and est and est.get("texture"):
-                s["texture"] = est["texture"]                  # the test gave no texture: the map's, marked
-                s["texture_source"] = "estimate"
+            return with_map_texture(_soil_from_test(farm_test, True))
+        if area is None and per_area:
+            # Only part of the farm is tested. One part's numbers never stand for the whole farm (the owner: "the
+            # lower soil is very different than upper soil"): the whole farm is shown from the public map, said so,
+            # and the page names the parts that are tested and those that aren't.
+            s = _soil_from_estimate(est) if est else {
+                "source": None, "words": "Only part of the farm is tested", "values": {}, "texture": None,
+                "line": "Only part of the farm has a soil test. Fetch an estimate from the public soil map for the "
+                        "rest (needs internet), or test the other parts."}
+            s["partial"] = True
             return s
         if est:
             return _soil_from_estimate(est)
@@ -336,18 +448,23 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         if top:
             fits = fits[:top]
         srcs = {s.get("source"), cl.get("source")}
-        own = {"test", "farm_test", "station"}
+        own = {"test", "farm_test", "area_test", "station"}
         trust = ("own" if srcs <= own else "estimate" if not (srcs & own) else "partly")
-        return {"uid": uid, "name": name, "kind": kind, "soil": s, "water": wat, "fed": fd[:20],
+        if s.get("partial"):
+            trust = "partly"
+        return {"uid": uid, "name": name, "label": label(uid) if uid in info else name, "kind": kind, "soil": s, "water": wat, "fed": fd[:20],
                 "fed_words": _fed_words(fd) if fd else "", "trust": trust, "fits": fits,
                 "counts": {k: sum(1 for f in fits if f["status"] == k) for k in ("good", "care", "poor")}}
 
     areas = [place(None, "The whole farm", None)]
-    for uid, name, layer, attrs in con.execute(
-            "SELECT uid, name, layer, attrs FROM areas WHERE deleted_at IS NULL AND geom IS NOT NULL ORDER BY name"):
-        if (layer or "").lower() in NOT_GROWING or _attrs(attrs).get("land_record"):
-            continue
-        areas.append(place(uid, name or layer, layer))
+    for uid in listed:
+        areas.append(place(uid, info[uid][0] or info[uid][1], info[uid][1]))
+    tested = [a["label"] for a in areas[1:] if a["soil"].get("source") == "test" and not a["soil"].get("inside")]
+    for a in areas:
+        a["tested_areas"] = [n for n in tested if n != a["label"]]
+    if areas[0]["soil"].get("partial"):
+        areas[0]["soil"]["tested_parts"] = [a["label"] for a in areas[1:] if a["soil"].get("source") == "test"]
+        areas[0]["soil"]["untested_parts"] = [a["label"] for a in areas[1:] if a["soil"].get("source") != "test"]
     # Closing the loop: what to do next for better advice.
     nxt = []
     newest = tests[0]["day"] if tests else None
@@ -355,16 +472,24 @@ def advice(con: sqlite3.Connection, today: Optional[dt.date] = None, top: int = 
         nxt.append("Get a soil test from a lab: it replaces the public map's guess with your own numbers.")
     elif newest < (today - dt.timedelta(days=365)).isoformat():
         nxt.append("The last soil test was on %s: a new one shows what the last year's feeding did." % newest)
-    untested = [a["name"] for a in areas[1:] if a["soil"].get("source") != "test"]
+    untested = [a["label"] for a in areas[1:] if a["soil"].get("source") != "test"]
     if untested and tests:
-        nxt.append("Areas tested only as part of the whole farm: %s%s. A sample of each shows how they differ."
-                   % (", ".join(untested[:6]), " and more" if len(untested) > 6 else ""))
+        nxt.append("%s: %s%s. A sample of each shows how they differ."
+                   % ("Areas tested only as part of the whole farm" if farm_test else "Areas with no soil test of their own",
+                      ", ".join(untested[:6]), " and more" if len(untested) > 6 else ""))
     if cl.get("source") != "station":
         nxt.append("A rain gauge or weather station on the farm makes the rain and warmth your own.")
     if not w_farm:
         nxt.append("A water test of the well or pond shows whether its salt suits salt-shy crops.")
     nxt.append("Legumes and green manure (marked 🌱) feed the next crop: follow a hungry crop with one.")
+    # The public map's numbers for comparing with any area's own test, side by side. They never replace a test.
+    compare = None
+    if est:
+        compare = {"values": est.get("values") or {}, "texture": est.get("texture"), "fetched_at": est.get("fetched_at"),
+                   "words": "SoilGrids' estimate for the farm's square kilometre: for comparing only, never in place "
+                            "of your test."}
     return {"areas": areas, "climate": cl, "estimate": bool(est), "estimate_credit": _sg.SOURCE["credit"],
+            "compare": compare,
             "words": WORDS, "ground_rule": GROUND_RULE, "next": nxt, "crops": len(crops()),
             "fed_days": FED_DAYS}
 
@@ -377,7 +502,7 @@ def for_planner(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dic
     out = []
     for p in a["areas"]:
         s = p["soil"]
-        out.append({"area": p["name"], "soil_from": s.get("words"), "texture": s.get("texture"),
+        out.append({"area": p["label"], "soil_from": s.get("words"), "texture": s.get("texture"),
                     "soil": {k: v.get("value") for k, v in (s.get("values") or {}).items()
                              if k in ("ph", "oc_pct", "ec", "n", "p", "k", "n_total", "clay", "sand")},
                     "fed_this_year": p["fed_words"] or None,

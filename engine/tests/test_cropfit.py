@@ -191,6 +191,117 @@ class CropFitTest(unittest.TestCase):
         # the farm test has no texture: the map's is used, and marked as an estimate
         self.assertEqual(a["areas"][0]["soil"]["texture_source"], "estimate")
 
+    def test_a_report_moved_to_one_area_is_used(self):
+        """The owner's case (10 Dec): the only soil report moved from the whole farm to the upper part, an area that is
+        a land parcel. The whole farm fell back to the estimate and the upper part was not offered at all."""
+        e = soilgrids.estimate({"lat": 12.0, "lon": 76.0}, fake_fetch, workers=1)
+        soilgrids.save(self.con, soilgrids.place(self.con), e)
+        t = book.add(self.con, "soil_tests", {"day": "2026-03-01", "ph": 5.2, "oc_pct": 1.1})
+        upper = self.con.execute("SELECT uid FROM areas WHERE deleted_at IS NULL LIMIT 1").fetchone()[0]
+        self.con.execute("UPDATE areas SET name='Upper part', layer='land', attrs='{\"land_record\": true}' WHERE uid=?", (upper,))
+        book.update(self.con, "soil_tests", t["uid"], {"area_uid": upper})
+        a = cropfit.advice(self.con, TODAY)
+        farm = a["areas"][0]
+        # One part's numbers never stand for the whole farm (owner: "the lower soil is very different than upper
+        # soil"): the whole farm is shown from the public map, marked partly tested, naming what is and isn't.
+        self.assertEqual(farm["soil"]["source"], "estimate")
+        self.assertTrue(farm["soil"]["partial"])
+        self.assertNotEqual(farm["soil"]["values"]["ph"]["value"], 5.2)
+        self.assertEqual(farm["trust"], "partly")
+        self.assertEqual(farm["soil"]["tested_parts"], ["Upper part"])
+        self.assertIsInstance(farm["soil"]["untested_parts"], list)
+        self.assertNotIn("Upper part", farm["soil"]["untested_parts"])
+        up = next(p for p in a["areas"] if p["uid"] == upper)
+        self.assertEqual(up["soil"]["source"], "test")
+        self.assertEqual(up["soil"]["values"]["ph"]["value"], 5.2)
+        self.assertIn("Upper part", farm["tested_areas"])
+        ph = next(x for x in self.fit(up, "Black pepper")["factors"] if x["key"] == "ph")
+        self.assertEqual(ph["source"], "test")
+        # the public map, for comparing with any area's own test, is sent alongside
+        self.assertEqual(a["compare"]["values"]["ph"]["value"], farm["soil"]["values"]["ph"]["value"])
+
+    def test_the_whole_farm_without_an_estimate_says_only_part_is_tested(self):
+        a1 = self.areas[0][0]
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": a1, "ph": 6.0})
+        a = cropfit.advice(self.con, TODAY)
+        farm = a["areas"][0]
+        self.assertIsNone(farm["soil"]["source"])
+        self.assertTrue(farm["soil"]["partial"])
+        self.assertIn("Only part of the farm", farm["soil"]["line"])
+        self.assertEqual(farm["trust"], "partly")
+        self.assertIsNone(a["compare"])
+
+    def test_an_area_inside_a_tested_area_uses_its_report(self):
+        """The owner's second screenshot: "Upper" (a block) showed the estimate though the report was filed under the
+        upper part of the farm, drawn as a bigger area around it."""
+        from farmstories.gpkg import make_blob
+        import struct as _st
+
+        def square(x0, y0, d):
+            pts = [(x0, y0), (x0 + d, y0), (x0 + d, y0 + d), (x0, y0 + d), (x0, y0)]
+            return make_blob(_st.pack("<BII", 1, 3, 1) + _st.pack("<I", len(pts)) + b"".join(_st.pack("<dd", *p) for p in pts))
+        now = "2026-12-10T00:00:00Z"
+        for uid, name, layer, g in (("upperpart", "Upper part", "land", square(76.0, 12.0, 0.01)),
+                                    ("upperblock", "Upper", "grove", square(76.002, 12.002, 0.003)),
+                                    ("lowerblock", "Lower", "grove", square(76.02, 12.02, 0.003))):
+            self.con.execute("INSERT INTO areas (uid, layer, name, attrs, geom, created_at, updated_at, device_uid) "
+                             "VALUES (?,?,?,'{}',?,?,?,'x')", (uid, layer, name, g, now, now))
+        book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": "upperpart", "ph": 5.1, "oc_pct": 2.0})
+        a = cropfit.advice(self.con, TODAY)
+        by = {p["uid"]: p for p in a["areas"]}
+        self.assertEqual(by["upperpart"]["soil"]["source"], "test")
+        self.assertEqual(by["upperblock"]["soil"]["source"], "test")
+        self.assertEqual(by["upperblock"]["soil"]["inside"], "Upper part")
+        self.assertIn("lies in it", by["upperblock"]["soil"]["words"])
+        self.assertEqual(by["upperblock"]["soil"]["values"]["ph"]["value"], 5.1)
+        self.assertNotEqual(by["lowerblock"]["soil"]["source"], "test")
+
+    def test_a_shapeless_land_record_passes_its_test_by_name(self):
+        """The real farm (10 Dec): two areas named "Upper": the plot (drawn, no test) and the land record (the
+        2019 soil test, no shape). The plot showed the estimate."""
+        from farmstories.gpkg import make_blob
+        import struct as _st
+        pts = [(76.0, 12.0), (76.003, 12.0), (76.003, 12.003), (76.0, 12.003), (76.0, 12.0)]
+        g = make_blob(_st.pack("<BII", 1, 3, 1) + _st.pack("<I", len(pts)) + b"".join(_st.pack("<dd", *p) for p in pts))
+        now = "2026-12-10T00:00:00Z"
+        self.con.execute("INSERT INTO areas (uid, layer, name, attrs, geom, created_at, updated_at, device_uid) "
+                         "VALUES ('plot', 'plot', 'Upper', '{}', ?, ?, ?, 'x')", (g, now, now))
+        self.con.execute("INSERT INTO areas (uid, layer, name, attrs, geom, created_at, updated_at, device_uid) "
+                         "VALUES ('record', 'land', ' upper ', '{}', NULL, ?, ?, 'x')", (now, now))
+        book.add(self.con, "soil_tests", {"day": "2019-08-08", "area_uid": "record", "ph": 5.4, "oc_pct": 1.4})
+        a = cropfit.advice(self.con, TODAY)
+        by = {p["uid"]: p for p in a["areas"]}
+        self.assertEqual(by["plot"]["soil"]["source"], "test")
+        self.assertEqual(by["plot"]["soil"]["values"]["ph"]["value"], 5.4)
+        # One "Upper" in the picker: the shapeless record whose test the plot takes is not offered again
+        self.assertNotIn("record", by)
+        self.assertEqual(by["plot"]["label"], "Upper")
+        self.assertEqual(by["plot"]["soil"]["same_name"], "the upper land record")
+        self.assertIn("filed under the upper land record", by["plot"]["soil"]["words"])
+        self.assertTrue(a["areas"][0]["soil"]["partial"])
+        self.assertEqual(a["areas"][0]["soil"]["tested_parts"], ["Upper"])
+        self.assertEqual(a["areas"][0]["tested_areas"], ["Upper"])
+        self.assertEqual(by["plot"]["trust"], "partly")
+
+    def test_a_shapeless_record_with_no_drawn_namesake_stays_listed(self):
+        now = "2026-12-10T00:00:00Z"
+        self.con.execute("INSERT INTO areas (uid, layer, name, attrs, geom, created_at, updated_at, device_uid) "
+                         "VALUES ('rec', 'land', 'Survey 12', '{}', NULL, ?, ?, 'x')", (now, now))
+        book.add(self.con, "soil_tests", {"day": "2019-08-08", "area_uid": "rec", "ph": 5.4})
+        by = {p["uid"]: p for p in cropfit.advice(self.con, TODAY)["areas"]}
+        self.assertEqual(by["rec"]["soil"]["source"], "test")
+        self.assertEqual(by["rec"]["label"], "Survey 12")
+
+    def test_every_crop_has_a_life_and_a_form(self):
+        """For the page's Annuals / Perennials and Trees / Shrubs / Climbers / Herbs & grasses chips."""
+        for c in cropfit.crops():
+            self.assertIn(c["life"], ("annual", "biennial", "perennial"), c["name"])
+            self.assertIn(c["form"], ("tree", "palm", "shrub", "climber", "herb", "grass", "ground cover"), c["name"])
+            self.assertEqual(c["stays"], "years" if c["season"] == "perennial" else "season", c["name"])
+            self.assertIn(c["form"] if c["form"] != "palm" else "canopy", planner.LAYERS + ["tree", "grass", "canopy"])
+        f = self.fit(cropfit.advice(self.con, TODAY)["areas"][0], "Black pepper")
+        self.assertEqual((f["form"], f["life"], f["stays"]), ("climber", "perennial", "years"))
+
     def test_feeding_and_water_close_the_loop(self):
         a1 = self.areas[0][0]
         book.add(self.con, "soil_tests", {"day": "2026-03-01", "area_uid": a1, "ph": 6.0, "oc_pct": 0.3,

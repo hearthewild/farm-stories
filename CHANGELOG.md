@@ -1,5 +1,19 @@
 # What changed
 
+## 0.9.1 (beta)
+
+**What to grow**, much improved:
+
+- **Your own soil tests are used where they belong.** A test filed under an area is used for that area, and for the
+  areas drawn inside it. A test kept on a land record with no shape on the map reaches the drawn area of the same name.
+- **A partly tested farm says so.** When only some areas have a test, the whole farm doesn't borrow one area's numbers:
+  it says which parts are tested and uses the public soil map for the rest.
+- **One entry per place** in the area menu, saying where its numbers come from.
+- **Compare with the public soil map** from any area, also ones with your own test.
+- **New filters:** annuals or perennials, and trees, shrubs, climbers, palms, herbs and grasses. Every crop now knows
+  its life span and form.
+- **A new look:** the page is now cards with pictures, like the rest of the app.
+
 ## 0.9.0 (beta) — first public release
 
 The first version shared beyond one farm. Everything is new to you, so here is what is in it:

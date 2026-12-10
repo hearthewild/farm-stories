@@ -5,110 +5,217 @@ import { fetchSoilEstimate, getSoilAdvice, type Settings } from './farm'
 import { niceDay, RecordForm, removeRecord, today, useBook, usePlaces, useWork, type Field } from './Register'
 import { Gauge, range, val, type Value } from './Soil'
 
-type Src = 'test' | 'farm_test' | 'estimate' | 'station' | 'nasa' | 'water_test' | null
+type Src = 'test' | 'farm_test' | 'area_test' | 'estimate' | 'station' | 'nasa' | 'water_test' | null
 type Factor = { key: string; label: string; status: 'suits' | 'care' | 'poor'; said: string; source: Src; fix: string }
-type Fit = { name: string; sci: string; group: string; season: string; status: 'good' | 'care' | 'poor'; sow: string | null; factors: Factor[]
+type Fit = { name: string; sci: string; group: string; icon: string; season: string
+  life?: string; form?: string; stays?: 'season' | 'years'; life_note?: string | null; status: 'good' | 'care' | 'poor'; sow: string | null; factors: Factor[]
   note: string; legume: boolean; shade: string; unknown: string[] }
 type SoilVal = { label: string; unit: string; value: number; status?: string; range90?: [number, number]; square?: [number, number] }
 type Soil = { source: Src; words: string; line?: string; nutrients_line?: string; credit?: string; day?: string; fetched_at?: string
-  values: Record<string, SoilVal>; texture: string | null; texture_source?: string }
-type Place = { uid: string | null; name: string; kind: string | null; soil: Soil; water: { day: string; source: string | null; ec: number | null; ph: number | null } | null
+  values: Record<string, SoilVal>; texture: string | null; texture_source?: string; of_area?: string | null; inside?: string; same_name?: string
+  partial?: boolean; tested_parts?: string[]; untested_parts?: string[] }
+type Place = { uid: string | null; name: string; label: string; kind: string | null; soil: Soil; water: { day: string; source: string | null; ec: number | null; ph: number | null } | null
   fed: { day: string; what: string; qty: number | null; unit: string | null }[]; fed_words: string; trust: 'own' | 'partly' | 'estimate'; fits: Fit[]
-  counts: { good: number; care: number; poor: number } }
+  counts: { good: number; care: number; poor: number }; tested_areas: string[] }
 type Advice = { areas: Place[]; climate: { source: Src; words: string; line: string; rain_mm: number[] | null; temp_c: number[] | null }
-  estimate: boolean; estimate_credit: string; ground_rule: string; next: string[]; crops: number; fed_days: number }
+  estimate: boolean; estimate_credit: string; ground_rule: string
+  compare: { values: Record<string, SoilVal>; texture: string | null; fetched_at?: string; words: string } | null; next: string[]; crops: number; fed_days: number }
 
-const SHORT: Record<string, string> = { test: 'your soil test', farm_test: 'your farm soil test', estimate: 'estimate', station: 'your station',
-  nasa: 'NASA average', water_test: 'your water test' }
+const SHORT: Record<string, string> = { test: 'your soil test', farm_test: 'your farm soil test', area_test: 'your soil test', estimate: 'estimate',
+  station: 'your station', nasa: 'NASA average', water_test: 'your water test' }
 const MON = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
-const TRUST = { own: 'From your own records', partly: 'Partly from your records, partly estimated', estimate: 'Estimated from public maps' }
-const STATUS = { good: 'Good fit', care: 'Could work with care', poor: 'Not a good fit' }
-const MARK = { suits: '✓', care: '~', poor: '✗' }
+const TRUST = { own: 'From your own records', partly: 'Partly your records, partly estimated', estimate: 'Estimated from public maps' }
+const STATUS = { good: 'Good fit', care: 'With care', poor: 'Not suited' }
+const ICON: Record<string, string> = { ph: '🧪', texture: '🪨', rain: '🌧️', warmth: '🌡️', cold: '❄️', salt: '🧂', water: '💧', feed: '🌿' }
+const isEst = (s: Src) => s === 'estimate' || s === 'nasa'
+const AREA_KEY = 'fs.growArea'
 
-/** Where a number came from, as a small badge: the farm's own (green) or an estimate (dashed). */
-function From({ s }: { s: Src }) {
+/** Where a number came from: a quiet dot (green: the farm's own; hollow ochre: an estimate), named on hover and for
+ *  screen readers. */
+function From({ s, word }: { s: Src; word?: boolean }) {
   if (!s) return null
-  return <span className={`src-badge ${s === 'estimate' || s === 'nasa' ? 'est' : 'own'}`}>{SHORT[s] ?? s}</span>
+  return <span className={`src ${isEst(s) ? 'est' : 'own'}`} title={`From ${SHORT[s] ?? s}`}>
+    <i aria-hidden />{word ? SHORT[s] ?? s : <span className="sr">from {SHORT[s] ?? s}</span>}</span>
+}
+
+/** A tile in the My farm style: an icon, the number, what it is, and where it came from. */
+function GTile({ icon, value, label, sub, src, tone, i }: { icon: string; value: string; label: string; sub?: string; src?: Src; tone: string; i: number }) {
+  return <div className={`g-tile ${tone} ${isEst(src ?? null) ? 'is-est' : ''}`} style={{ ['--i' as string]: i }}>
+    <span className="g-ico" aria-hidden>{icon}</span><b>{value}</b><span>{label}</span>{sub && <em>{sub}</em>}<From s={src ?? null} word /></div>
+}
+
+/** Twelve months of rain as small bars, with warmth under them. */
+function Months({ rain, temp }: { rain: number[]; temp: number[] }) {
+  const max = Math.max(1, ...rain)
+  return <div className="g-months" aria-label="Rain and warmth by month">
+    {rain.map((r, i) => <div key={i} title={`${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][i]}: ${r} mm, ${temp[i]} °C`}>
+      <span className="bar"><i style={{ height: `${Math.max(3, (100 * r) / max)}%`, ['--i' as string]: i }} /></span><small>{MON[i]}</small></div>)}
+  </div>
+}
+
+function tone(v: SoilVal | undefined): string {
+  return v?.status === 'low' || v?.status === 'high' ? 'warm' : 'earth'
+}
+
+/** A crop as a card: its picture, a fit meter, one short row per thing that matters, and what would help. */
+const FORM_ICON: Record<string, string> = { tree: '🌳', palm: '🌴', shrub: '🪴', climber: '🧗', herb: '🌿', grass: '🌾', 'ground cover': '🍃' }
+/** The page's plant-form chips: palms go with trees, grasses and ground cover with herbs. */
+const FORMS = [['tree', '🌳 Trees & palms', ['tree', 'palm']], ['shrub', '🪴 Shrubs', ['shrub']], ['climber', '🧗 Climbers', ['climber']],
+  ['herb', '🌾 Herbs & grasses', ['herb', 'grass', 'ground cover']]] as const
+const SPANS = [['season', '🌱 Annuals', 'one season in the ground'], ['years', '🌳 Perennials', 'stays for years']] as const
+const LIFE_KEY = 'fs.growLife'
+const FORM_KEY = 'fs.growForm'
+
+function CropCard({ f, i }: { f: Fit; i: number }) {
+  const [open, setOpen] = useState(false)
+  const n = f.factors.length || 1
+  const pct = Math.round((100 * (f.factors.filter((x) => x.status === 'suits').length + 0.5 * f.factors.filter((x) => x.status === 'care').length)) / n)
+  const fixes = f.factors.filter((x) => x.fix)
+  const est = f.factors.filter((x) => isEst(x.source)).length
+  return (
+    <li className={`crop-card c-${f.status}`} style={{ ['--i' as string]: Math.min(i, 12) }}>
+      <div className="cc-top">
+        <span className={`cc-pic g-${f.group.replace(/\s+/g, '-')}`} aria-hidden>{f.icon}</span>
+        <div className="cc-name"><b>{f.name}</b><i>{f.sci}</i></div>
+        <span className="cc-meter" title={`${pct}% of what it needs is here`}><svg viewBox="0 0 36 36" aria-hidden>
+          <circle className="bg" cx="18" cy="18" r="15.5" /><circle className="fg" cx="18" cy="18" r="15.5" style={{ ['--p' as string]: pct }} /></svg>
+          <small>{pct}</small></span>
+      </div>
+      <div className="cc-tags">
+        {f.sow && <span className="cc-tag">📅 sow ~{f.sow}</span>}{f.form && <span className="cc-tag" title={f.life_note ?? undefined}>{FORM_ICON[f.form] ?? '🌿'} {f.form}{f.life ? ` · ${f.life}` : ''}</span>}
+        {f.legume && <span className="cc-tag feeds">🌱 feeds the soil</span>}{f.shade === 'shade' && <span className="cc-tag">⛅ likes shade</span>}
+      </div>
+      <ul className="cc-rows">{f.factors.filter((x) => x.key !== 'feed' || x.status !== 'suits').map((x) => (
+        <li key={x.key} className={`r-${x.status}`} title={x.said}>
+          <span className="r-ico" aria-hidden>{ICON[x.key] ?? '•'}</span><span className="r-lab">{x.label}</span>
+          <span className="r-said">{x.said.split(';')[0]}</span><From s={x.source} /></li>))}</ul>
+      {fixes.length > 0 && (open || f.status !== 'good'
+        ? <ul className="cc-fix">{fixes.map((x) => <li key={x.key}>→ {x.fix}</li>)}</ul> : null)}
+      <p className="cc-note">{f.note}</p>
+      <div className="cc-foot">
+        {est > 0 && <span className="cc-est">{est === f.factors.length ? 'All from estimates' : `${est} of ${f.factors.length} from estimates`}</span>}
+        {fixes.length > 0 && f.status === 'good' && <button className="linkish" onClick={() => setOpen(!open)}>{open ? 'Less' : 'What would help'}</button>}
+      </div>
+    </li>
+  )
+}
+
+/** Your test beside the public map, for comparing only: the map never replaces the test. */
+function Compare({ own, map }: { own: Soil; map: NonNullable<Advice['compare']> }) {
+  const rows: [string, string, string][] = [['ph', '🧪', 'pH'], ['oc_pct', '🍂', 'Organic carbon'], ['n_total', '🌿', 'Total nitrogen'],
+    ['cec', '🧲', 'Holds nutrients (CEC)'], ['clay', '🟫', 'Clay'], ['sand', '⏳', 'Sand']]
+  const show = (v?: SoilVal) => v ? `${val(v.value)}${v.unit && v.unit !== '' ? (v.unit === '%' ? '%' : ' ' + v.unit) : ''}` : '—'
+  return (
+    <div className="g-compare">
+      <p className="hint">{map.words}</p>
+      <table><thead><tr><th></th><th>Your test</th><th>Public map</th></tr></thead>
+        <tbody>
+          {rows.filter(([key]) => own.values[key] || map.values[key]).map(([key, icon, label]) => {
+            const a = own.values[key]; const b = map.values[key]
+            const far = a && b && b.range90 && (a.value < b.range90[0] || a.value > b.range90[1])
+            return <tr key={key}><th scope="row">{icon} {label}</th><td><b>{show(a)}</b></td>
+              <td>{show(b)}{b?.range90 && <small> (likely {val(b.range90[0])}–{val(b.range90[1])})</small>}{far && <small className="far"> · yours is outside it</small>}</td></tr>
+          })}
+          <tr><th scope="row">🪨 Texture</th><td><b>{own.texture_source === 'estimate' ? '—' : own.texture ?? '—'}</b></td><td>{map.texture ?? '—'}</td></tr>
+        </tbody></table>
+    </div>
+  )
 }
 
 export function WhatToGrow({ settings }: { settings: Settings }) {
   const [A, setA] = useState<Advice | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [at, setAt] = useState(0)
-  const [showPoor, setShowPoor] = useState(false)
+  const [areaUid, setAreaUid] = useState<string>(() => localStorage.getItem(AREA_KEY) ?? '')
+  const [show, setShow] = useState<'good' | 'care' | 'poor'>('good')
+  const [span, setSpan] = useState<string>(() => localStorage.getItem(LIFE_KEY) ?? '')
+  const [form, setForm] = useState<string>(() => localStorage.getItem(FORM_KEY) ?? '')
+  const pickSpan = (v: string) => { const n = span === v ? '' : v; setSpan(n); localStorage.setItem(LIFE_KEY, n) }
+  const pickForm = (v: string) => { const n = form === v ? '' : v; setForm(n); localStorage.setItem(FORM_KEY, n) }
+  const [about, setAbout] = useState(false)
+  const [cmp, setCmp] = useState(false)
   useEffect(() => { getSoilAdvice<Advice>(settings).then(setA).catch((e: Error) => setErr(e.message)) }, [settings])
-  const fetchMap = () => {
+  const fetchMap = (then?: () => void) => {
     setBusy(true); setErr('')
-    fetchSoilEstimate<Advice>(settings).then(setA).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false))
+    fetchSoilEstimate<Advice>(settings).then((a) => { setA(a); then?.() }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false))
   }
+  const pickArea = (u: string) => { setAreaUid(u); localStorage.setItem(AREA_KEY, u) }
   if (!A) return <p className="hint">{err || 'Working out what suits each area…'}</p>
-  const P = A.areas[Math.min(at, A.areas.length - 1)]
-  const farm = A.areas[0]
-  const sameAsFarm = at > 0 && P.soil.source === farm.soil.source && P.soil.source !== 'test' && !P.fed.length
-  const groups = (['good', 'care', 'poor'] as const).map((k) => [k, P.fits.filter((f) => f.status === k)] as const)
-  const sv = Object.entries(P.soil.values)
+  const P = A.areas.find((a) => (a.uid ?? '') === areaUid) ?? A.areas[0]
+  const sv = P.soil.values
+  const inForm = (f: Fit, v: string) => !v || ((FORMS.find((x) => x[0] === v)?.[2] ?? []) as readonly string[]).includes(f.form ?? '')
+  const inSpan = (f: Fit, v: string) => !v || f.stays === v
+  const kept = P.fits.filter((f) => inSpan(f, span) && inForm(f, form))
+  const fits = kept.filter((f) => f.status === show)
+  const inTab = P.fits.filter((f) => f.status === show)
+  const cl = A.climate
+  const yearRain = cl.rain_mm ? cl.rain_mm.reduce((a, b) => a + b, 0) : null
+  const meanT = cl.temp_c ? cl.temp_c.reduce((a, b) => a + b, 0) / 12 : null
+  const tested = P.tested_areas.map((n) => A.areas.find((a) => (a.label ?? a.name) === n)).filter(Boolean) as Place[]
+  const byLabel = (n: string) => A.areas.find((a) => (a.label ?? a.name) === n)
+  const links = (ns: string[]) => ns.map((n, j) => { const t = byLabel(n); return <span key={n}>{j ? ', ' : ''}
+    {t ? <button className="linkish" onClick={() => pickArea(t.uid ?? '')}>{n}</button> : n}</span> })
+  let k = 0
   return (
     <div className="grow">
-      <section className="fcard grow-head">
-        <div className="grow-pick">
-          <label>Area <select value={at} onChange={(e) => setAt(Number(e.target.value))}>
-            {A.areas.map((a, i) => <option key={a.uid ?? 'farm'} value={i}>{a.name}{a.soil.source === 'test' ? ' · own test' : ''}</option>)}</select></label>
-          <span className={`trust trust-${P.trust}`}>{TRUST[P.trust]}</span>
+      <section className="g-hero">
+        <div className="g-pick">
+          <label><span className="eyebrow">Area</span>
+            <select value={P.uid ?? ''} onChange={(e) => pickArea(e.target.value)}>
+              {A.areas.map((a) => <option key={a.uid ?? 'farm'} value={a.uid ?? ''}>{a.label ?? a.name}{a.soil.source === 'test' && !a.soil.inside && !a.soil.same_name ? '  · own soil test' : ''}</option>)}</select></label>
+          <span className={`trust trust-${P.trust}`}>{P.trust === 'own' ? '✅' : '🗺️'} {TRUST[P.trust]}</span>
         </div>
-        <div className="grow-facts">
-          <div>
-            <h3>Soil <From s={P.soil.source} /></h3>
-            {sv.length === 0 ? <p className="hint">{P.soil.line}</p> : <ul className="grow-vals">
-              {sv.filter(([k]) => ['ph', 'oc_pct', 'ec', 'n', 'p', 'k', 'n_total', 'clay', 'sand', 'cec'].includes(k)).map(([k, v]) => (
-                <li key={k} className={v.status ? `s-${v.status}` : ''}><span>{v.label}</span> <b>{val(v.value)}</b>{v.unit ? ` ${v.unit === 'kg/acre' ? 'kg/acre' : v.unit}` : ''}
-                  {v.range90 && <small className="hint"> (likely {val(v.range90[0])}–{val(v.range90[1])})</small>}</li>))}
-              {P.soil.texture && <li><span>Texture</span> <b>{P.soil.texture}</b>{P.soil.texture_source === 'estimate' && <> <From s="estimate" /></>}</li>}
-            </ul>}
-            {P.soil.day && <p className="hint">Tested {niceDay(P.soil.day)}{P.soil.source === 'farm_test' && at > 0 ? ': a sample of the whole farm, not of this area' : ''}.</p>}
-            {P.soil.source === 'estimate' && <><p className="est-line">{P.soil.line}</p><p className="hint">{P.soil.nutrients_line}</p></>}
-            {sameAsFarm && <p className="hint">This area has no soil test of its own, so it gets the same soil numbers as the whole farm.</p>}
-            <div className="row no-print">
-              {!A.estimate && <button className="ghost small" disabled={busy} onClick={fetchMap}>{busy ? 'Asking SoilGrids… (up to a minute)' : 'Fetch an estimate from the public soil map'}</button>}
-              {A.estimate && P.soil.source === 'estimate' && <button className="ghost small" disabled={busy} onClick={fetchMap}>{busy ? 'Asking SoilGrids…' : 'Fetch it again'}</button>}
-            </div>
-          </div>
-          <div>
-            <h3>Rain and warmth <From s={A.climate.source} /></h3>
-            {A.climate.rain_mm && A.climate.temp_c ? <div className="grow-months-wrap"><table className="grow-months"><tbody>
-              <tr><th>mm</th>{A.climate.rain_mm.map((r, i) => <td key={i}>{r}</td>)}</tr>
-              <tr><th>°C</th>{A.climate.temp_c.map((t, i) => <td key={i}>{Math.round(t)}</td>)}</tr>
-              <tr className="hint"><th />{MON.map((m, i) => <td key={i}>{m}</td>)}</tr></tbody></table></div> : null}
-            <p className="hint">{A.climate.line}</p>
-          </div>
-          <div>
-            <h3>Water {P.water && <From s="water_test" />}</h3>
-            {P.water ? <p>{P.water.source ? `${P.water.source}: ` : ''}{P.water.ec != null ? `salts ${val(P.water.ec)} dS/m` : ''}{P.water.ph != null ? `, pH ${val(P.water.ph)}` : ''} <small className="hint">({niceDay(P.water.day)})</small></p>
-              : <p className="hint">No water test yet. Add one under Water tests to check salt-shy crops.</p>}
-            <h3>Fed this year</h3>
-            <p className={P.fed_words ? '' : 'hint'}>{P.fed_words || 'Nothing recorded in the last year. Add compost, manure or bird droppings under Feeding the soil.'}</p>
-          </div>
+        {P.soil.same_name && <p className="g-note ok">🧪 Your soil test for this area is filed under <b>{P.soil.same_name}</b> (it has no shape on the map), so its numbers are used here.</p>}
+        {P.soil.partial && <p className="g-note">🧩 <b>Only part of the farm has a soil test:</b> {links(P.soil.tested_parts ?? [])}.
+          {(P.soil.untested_parts ?? []).length > 0 && <> No test yet for {links(P.soil.untested_parts ?? [])}.</>} One part's soil
+          can be very different from another's, so the whole farm {A.estimate ? <>is shown from the public soil map (an estimate), and each tested part keeps its own numbers: pick it above.</> : <>has no numbers yet. Fetch an estimate from the public soil map for the rest, or pick a tested part above.</>}</p>}
+        {P.soil.inside && <p className="g-note ok">🧪 This area lies in <b>{P.soil.inside}</b>, so {P.soil.inside}'s soil test is used here.</p>}
+        {P.soil.source === 'area_test' && <p className="g-note">🧪 The whole farm has no soil test of its own, so it is shown from <b>{P.soil.of_area}</b>'s test.</p>}
+        {(P.soil.source === 'estimate' || P.soil.source === null) && !P.soil.partial && tested.length > 0 && <p className="g-note">🧪 {tested.map((t, j) => <span key={t.uid}>{j ? ', ' : ''}
+          <button className="linkish" onClick={() => pickArea(t.uid ?? '')}>{t.label ?? t.name}</button></span>)} {tested.length === 1 ? 'has' : 'have'} a soil test of {tested.length === 1 ? 'its' : 'their'} own. This area has none, so it uses the public map.</p>}
+        <div className="g-tiles">
+          {sv.ph && <GTile i={k++} icon="🧪" value={val(sv.ph.value)} label="soil pH" sub={sv.ph.range90 ? `likely ${val(sv.ph.range90[0])}–${val(sv.ph.range90[1])}` : sv.ph.status === 'low' ? 'acid' : sv.ph.status === 'high' ? 'alkaline' : 'in range'} src={P.soil.source} tone={tone(sv.ph)} />}
+          {sv.oc_pct && <GTile i={k++} icon="🍂" value={`${val(sv.oc_pct.value)}%`} label="organic carbon" sub={sv.oc_pct.status === 'low' ? 'low: feed it' : 'good'} src={P.soil.source} tone={sv.oc_pct.status === 'low' ? 'warm' : 'leaf'} />}
+          {P.soil.texture && <GTile i={k++} icon="🪨" value={P.soil.texture} label="texture" src={P.soil.texture_source === 'estimate' ? 'estimate' : P.soil.source} tone="earth" />}
+          {(sv.n || sv.p || sv.k) && <GTile i={k++} icon="🌿" value={['n', 'p', 'k'].map((x) => sv[x] ? (sv[x].status === 'low' ? '↓' : sv[x].status === 'high' ? '↑' : '✓') : '–').join(' ')} label="N · P · K" sub={['n', 'p', 'k'].filter((x) => sv[x]?.status === 'low').map((x) => x.toUpperCase()).join(', ') ? `low in ${['n', 'p', 'k'].filter((x) => sv[x]?.status === 'low').map((x) => x.toUpperCase()).join(', ')}` : 'enough'} src={P.soil.source} tone="leaf" />}
+          {sv.n_total && <GTile i={k++} icon="🌿" value={`${val(sv.n_total.value)} g/kg`} label="total nitrogen" sub="not the labs' available N" src={P.soil.source} tone="leaf" />}
+          {sv.cec && <GTile i={k++} icon="🧲" value={val(sv.cec.value)} label="holds nutrients (CEC)" src={P.soil.source} tone="earth" />}
+          {yearRain != null && <GTile i={k++} icon="🌧️" value={`${Math.round(yearRain).toLocaleString()} mm`} label="rain in a year" src={cl.source} tone="sky" />}
+          {meanT != null && <GTile i={k++} icon="🌡️" value={`${meanT.toFixed(1)} °C`} label="average warmth" sub={cl.temp_c ? `${Math.min(...cl.temp_c).toFixed(0)}–${Math.max(...cl.temp_c).toFixed(0)} °C through the year` : ''} src={cl.source} tone="sun" />}
+          <GTile i={k++} icon="💧" value={P.water?.ec != null ? `${val(P.water.ec)} dS/m` : 'no test'} label={P.water ? `salt in the ${P.water.source ?? ''} water`.replace('  ', ' ') : 'water'} sub={P.water ? (P.water.ec != null && P.water.ec > 0.7 ? 'salty for some crops' : 'fine for crops') : 'add one under Water tests'} src={P.water ? 'water_test' : null} tone="sky" />
+          <GTile i={k++} icon="🐦" value={P.fed.length ? `${P.fed.length}×` : 'none'} label="fed this year" sub={P.fed_words || 'compost, manure, droppings…'} tone="leaf" />
         </div>
+        {cl.rain_mm && cl.temp_c && <Months rain={cl.rain_mm} temp={cl.temp_c} />}
+        <div className="g-hero-foot">
+          {P.soil.day && <span className="hint">🧪 Soil tested {niceDay(P.soil.day)}{P.soil.source === 'farm_test' && P.uid ? ' (a sample of the whole farm)' : ''}</span>}
+          {P.soil.source === 'estimate' && <button className="linkish" onClick={() => setAbout(!about)}>ⓘ About this estimate</button>}
+          {P.soil.source !== 'estimate' && P.soil.source !== null && <button className="linkish" aria-expanded={cmp} disabled={busy}
+            onClick={() => A.compare ? setCmp(!cmp) : fetchMap(() => setCmp(true))}>⚖️ {busy && !A.compare ? 'Asking SoilGrids…' : cmp ? 'Hide the comparison' : 'Compare with the public soil map'}</button>}
+          {!A.estimate && <button className="ghost small" disabled={busy} onClick={() => fetchMap()}>{busy ? 'Asking SoilGrids… (up to a minute)' : '🗺️ Fetch an estimate from the public soil map'}</button>}
+          {A.estimate && P.soil.source === 'estimate' && <button className="ghost small" disabled={busy} onClick={() => fetchMap()}>{busy ? 'Asking SoilGrids…' : 'Fetch it again'}</button>}
+        </div>
+        {cmp && A.compare && P.soil.source !== 'estimate' && P.soil.source !== null && <Compare own={P.soil} map={A.compare} />}
+        {(about || P.soil.source === null) && <div className="g-about">{P.soil.line && <p>{P.soil.line}</p>}{P.soil.nutrients_line && <p className="hint">{P.soil.nutrients_line}</p>}
+          <p className="hint">{cl.line}</p></div>}
       </section>
       {err && <p className="err">{err}</p>}
-      {groups.map(([k, fits]) => fits.length === 0 ? null : (k === 'poor' && !showPoor)
-        ? <p key={k} className="no-print"><button className="ghost small" onClick={() => setShowPoor(true)}>Show the {fits.length} that do not suit</button></p>
-        : <section key={k} className={`fcard grow-group g-${k}`}>
-          <h2 className="serif">{STATUS[k]} <small>· {fits.length}</small></h2>
-          <ul className="grow-fits">{fits.map((f) => (
-            <li key={f.name}>
-              <div className="fit-head"><b>{f.name}</b> <i className="hint">{f.sci}</i>{f.legume && <span title="Adds nitrogen: feeds the next crop"> 🌱</span>}
-                {f.shade === 'shade' && <span title="Grows under trees"> 🌳</span>}
-                {f.sow && <span className="tag">sow around {f.sow}</span>}{f.season === 'perennial' && <span className="tag">perennial</span>}</div>
-              <ul className="fit-factors">{f.factors.map((x) => (
-                <li key={x.key} className={`f-${x.status}`}><span className="mark">{MARK[x.status]}</span> {x.label}: {x.said}
-                  <From s={x.source} />{x.fix && <span className="fix"> → {x.fix}</span>}</li>))}</ul>
-              {f.unknown.length > 0 && <p className="hint">Not known yet: {f.unknown.join(', ')}.</p>}
-              <p className="hint">{f.note}</p>
-            </li>))}</ul>
-        </section>)}
-      <section className="fcard">
-        <h2 className="serif">For better advice</h2>
+      <div className="g-bar">
+        <div className="seg" role="tablist">{(['good', 'care', 'poor'] as const).map((s) => <button key={s} role="tab" aria-selected={show === s} className={show === s ? 'on' : ''} onClick={() => setShow(s)}>
+          {s === 'good' ? '🌟' : s === 'care' ? '🛠️' : '🚫'} {STATUS[s]} <small>{kept.filter((f) => f.status === s).length}</small></button>)}</div>
+        <span className="g-legend"><From s="test" word /> <From s="estimate" word /></span>
+      </div>
+      <div className="g-chips" role="group" aria-label="Show only">
+        {SPANS.map(([v, label, hint]) => <button key={v} className={`chip${span === v ? ' on' : ''}`} aria-pressed={span === v} title={hint}
+          onClick={() => pickSpan(v)}>{label} <small>{inTab.filter((f) => inSpan(f, v) && inForm(f, form)).length}</small></button>)}
+        <span className="g-chips-gap" aria-hidden />
+        {FORMS.map(([v, label]) => <button key={v} className={`chip${form === v ? ' on' : ''}`} aria-pressed={form === v}
+          onClick={() => pickForm(v)}>{label} <small>{inTab.filter((f) => inForm(f, v) && inSpan(f, span)).length}</small></button>)}
+        {(span || form) && <button className="linkish" onClick={() => { pickSpan(span); pickForm(form) }}>Show all</button>}
+      </div>
+      {fits.length === 0 ? <p className="hint">{span || form ? 'None of these here: try another filter or tab.' : 'None here.'}</p>
+        : <ul className="crop-grid" key={`${P.uid}-${show}-${span}-${form}`}>{fits.map((f, i) => <CropCard key={f.name} f={f} i={i} />)}</ul>}
+      <section className="fcard g-next">
+        <h2 className="serif">🌱 For better advice</h2>
         <ul>{A.next.map((n) => <li key={n}>{n}</li>)}</ul>
         <p className="hint">{A.ground_rule} {A.crops} crops are in the list. {A.estimate ? A.estimate_credit + '.' : ''} Weather without a station: NASA POWER (public domain).</p>
       </section>

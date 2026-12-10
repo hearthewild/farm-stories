@@ -1,5 +1,5 @@
 {
- "about": "What common farm crops need: soil pH, rain, warmth, texture, drainage and salt. Written for Farm Stories from general farming knowledge (no outside list copied). Ranges are wide on purpose: [too little, best from, best to, too much]. Rain is a year's rain for perennials and the rain of the four-month growing season for seasonal crops. A farm's own experience always wins over this table.",
+ "about": "What common farm crops need: soil pH, rain, warmth, texture, drainage and salt. Written for Farm Stories from general farming knowledge (no outside list copied). Ranges are wide on purpose: [too little, best from, best to, too much]. Rain is a year's rain for perennials and the rain of the four-month growing season for seasonal crops. Each crop has an emoji to show it by. A farm's own experience always wins over this table. Life (annual, biennial, perennial) and form (tree, palm, shrub, climber, herb, grass, ground cover) follow the plants' botanical descriptions, as in Plants of the World Online (Royal Botanic Gardens, Kew); the form words are the planner's layer words. \"stays\" says how long the crop stays in the ground on a farm: one season, or years.",
  "crops": [
   {
    "name": "Rice",
@@ -33,7 +33,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Needs standing water or very wet ground; clay holds it."
+   "note": "Needs standing water or very wet ground; clay holds it.",
+   "icon": "🌾",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Finger millet (ragi)",
@@ -68,7 +72,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "Hardy; does well on poor red soils with little rain."
+   "note": "Hardy; does well on poor red soils with little rain.",
+   "icon": "🌾",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Sorghum (jowar)",
@@ -103,7 +111,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Stands drought and some salt."
+   "note": "Stands drought and some salt.",
+   "icon": "🌾",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Pearl millet (bajra)",
@@ -137,7 +149,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "The driest, hottest places; dislikes heavy wet clay."
+   "note": "The driest, hottest places; dislikes heavy wet clay.",
+   "icon": "🌾",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Maize",
@@ -171,7 +187,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Hungry for nitrogen; follow a legume or add manure."
+   "note": "Hungry for nitrogen; follow a legume or add manure.",
+   "icon": "🌽",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Wheat",
@@ -205,7 +225,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "A cool-season crop; usually watered."
+   "note": "A cool-season crop; usually watered.",
+   "icon": "🌾",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Foxtail millet",
@@ -239,7 +263,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "Quick and drought-hardy."
+   "note": "Quick and drought-hardy.",
+   "icon": "🌾",
+   "life": "annual",
+   "form": "grass",
+   "stays": "season"
   },
   {
    "name": "Pigeon pea (tur)",
@@ -274,7 +302,12 @@
    "shade": "some",
    "legume": true,
    "feeder": "light",
-   "note": "Deep roots; feeds the soil with nitrogen; hates waterlogging."
+   "note": "Deep roots; feeds the soil with nitrogen; hates waterlogging.",
+   "icon": "🫛",
+   "life": "perennial",
+   "form": "shrub",
+   "stays": "season",
+   "life_note": "a short-lived perennial shrub, mostly grown for one season"
   },
   {
    "name": "Green gram (moong)",
@@ -308,7 +341,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Short crop that adds nitrogen."
+   "note": "Short crop that adds nitrogen.",
+   "icon": "🫛",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Black gram (urad)",
@@ -342,7 +379,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Adds nitrogen; holds on in clay."
+   "note": "Adds nitrogen; holds on in clay.",
+   "icon": "🫘",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Horse gram (huruli)",
@@ -376,7 +417,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Grows where little else will: poor, dry, stony soil."
+   "note": "Grows where little else will: poor, dry, stony soil.",
+   "icon": "🫘",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Cowpea",
@@ -411,7 +456,11 @@
    "shade": "some",
    "legume": true,
    "feeder": "light",
-   "note": "Food, fodder and green manure; adds nitrogen."
+   "note": "Food, fodder and green manure; adds nitrogen.",
+   "icon": "🫛",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Chickpea",
@@ -445,7 +494,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Grows on stored soil water after the rains."
+   "note": "Grows on stored soil water after the rains.",
+   "icon": "🫘",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Groundnut",
@@ -479,7 +532,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "medium",
-   "note": "Pods need loose, light soil; wants calcium (gypsum)."
+   "note": "Pods need loose, light soil; wants calcium (gypsum).",
+   "icon": "🥜",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Sesame",
@@ -513,7 +570,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "Dislikes wet feet."
+   "note": "Dislikes wet feet.",
+   "icon": "🌼",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Sunflower",
@@ -547,7 +608,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Flowers feed bees."
+   "note": "Flowers feed bees.",
+   "icon": "🌻",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Tomato",
@@ -581,7 +646,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Rots in long wet spells; best after the monsoon, watered."
+   "note": "Rots in long wet spells; best after the monsoon, watered.",
+   "icon": "🍅",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a perennial in the tropics, grown as an annual"
   },
   {
    "name": "Brinjal",
@@ -616,7 +686,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Feeds hard; give compost."
+   "note": "Feeds hard; give compost.",
+   "icon": "🍆",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a perennial in the tropics, grown as an annual"
   },
   {
    "name": "Chilli",
@@ -650,7 +725,12 @@
    "shade": "some",
    "legume": false,
    "feeder": "medium",
-   "note": "Wilts in waterlogged ground."
+   "note": "Wilts in waterlogged ground.",
+   "icon": "🌶️",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a perennial in the tropics, grown as an annual"
   },
   {
    "name": "Okra (bhindi)",
@@ -685,7 +765,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Likes heat."
+   "note": "Likes heat.",
+   "icon": "🫛",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Onion",
@@ -719,7 +803,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Watered; salt-shy."
+   "note": "Watered; salt-shy.",
+   "icon": "🧅",
+   "life": "biennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a biennial, harvested in its first year"
   },
   {
    "name": "Cabbage",
@@ -753,7 +842,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "A cool-season crop; in the tropics best in the hills or the cool months."
+   "note": "A cool-season crop; in the tropics best in the hills or the cool months.",
+   "icon": "🥬",
+   "life": "biennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a biennial, harvested in its first year"
   },
   {
    "name": "Carrot",
@@ -787,7 +881,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Needs deep, loose, stone-free soil."
+   "note": "Needs deep, loose, stone-free soil.",
+   "icon": "🥕",
+   "life": "biennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a biennial, harvested in its first year"
   },
   {
    "name": "Leafy greens (amaranth)",
@@ -822,7 +921,11 @@
    "shade": "some",
    "legume": false,
    "feeder": "medium",
-   "note": "Quick; easy almost anywhere."
+   "note": "Quick; easy almost anywhere.",
+   "icon": "🥬",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Gourds (bottle, ridge, bitter)",
@@ -856,7 +959,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Climb on a trellis; plenty of compost."
+   "note": "Climb on a trellis; plenty of compost.",
+   "icon": "🥒",
+   "life": "annual",
+   "form": "climber",
+   "stays": "season"
   },
   {
    "name": "Pumpkin",
@@ -891,7 +998,12 @@
    "shade": "some",
    "legume": false,
    "feeder": "heavy",
-   "note": "Sprawls; good on a compost heap's edge."
+   "note": "Sprawls; good on a compost heap's edge.",
+   "icon": "🎃",
+   "life": "annual",
+   "form": "ground cover",
+   "stays": "season",
+   "life_note": "a trailing vine"
   },
   {
    "name": "Sweet potato",
@@ -925,7 +1037,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "Loose soil for the roots; covers the ground."
+   "note": "Loose soil for the roots; covers the ground.",
+   "icon": "🍠",
+   "life": "perennial",
+   "form": "ground cover",
+   "stays": "season",
+   "life_note": "a perennial trailing vine, grown as an annual"
   },
   {
    "name": "Cassava (tapioca)",
@@ -960,7 +1077,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Hardy on acid, poor soil; takes a lot out of it."
+   "note": "Hardy on acid, poor soil; takes a lot out of it.",
+   "icon": "🍠",
+   "life": "perennial",
+   "form": "shrub",
+   "stays": "years",
+   "life_note": "harvested 8 to 18 months after planting"
   },
   {
    "name": "Elephant foot yam",
@@ -993,7 +1115,12 @@
    "shade": "shade",
    "legume": false,
    "feeder": "heavy",
-   "note": "Grows well under light shade between trees."
+   "note": "Grows well under light shade between trees.",
+   "icon": "🥔",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a perennial tuber, lifted after one season"
   },
   {
    "name": "Turmeric",
@@ -1028,7 +1155,12 @@
    "shade": "shade",
    "legume": false,
    "feeder": "heavy",
-   "note": "Likes partial shade, mulch and plenty of compost."
+   "note": "Likes partial shade, mulch and plenty of compost.",
+   "icon": "🫚",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a perennial rhizome, lifted after one season"
   },
   {
    "name": "Ginger",
@@ -1062,7 +1194,12 @@
    "shade": "shade",
    "legume": false,
    "feeder": "heavy",
-   "note": "Rots in standing water; raised beds and mulch."
+   "note": "Rots in standing water; raised beds and mulch.",
+   "icon": "🫚",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "season",
+   "life_note": "a perennial rhizome, lifted after one season"
   },
   {
    "name": "Banana",
@@ -1096,7 +1233,12 @@
    "shade": "some",
    "legume": false,
    "feeder": "heavy",
-   "note": "Thirsty and hungry; a good mulch plant beside young trees."
+   "note": "Thirsty and hungry; a good mulch plant beside young trees.",
+   "icon": "🍌",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "years",
+   "life_note": "a giant herb, not a tree: each stem fruits once and new suckers follow"
   },
   {
    "name": "Papaya",
@@ -1130,7 +1272,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Dies in waterlogged soil; quick fruit."
+   "note": "Dies in waterlogged soil; quick fruit.",
+   "icon": "🍈",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years",
+   "life_note": "a short-lived tree"
   },
   {
    "name": "Mango",
@@ -1165,7 +1312,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Needs a dry spell to flower; long rains at flowering cut the crop."
+   "note": "Needs a dry spell to flower; long rains at flowering cut the crop.",
+   "icon": "🥭",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years"
   },
   {
    "name": "Jackfruit",
@@ -1199,7 +1350,11 @@
    "shade": "some",
    "legume": false,
    "feeder": "medium",
-   "note": "Hates waterlogging; a long-lived canopy tree."
+   "note": "Hates waterlogging; a long-lived canopy tree.",
+   "icon": "🍈",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years"
   },
   {
    "name": "Guava",
@@ -1234,7 +1389,12 @@
    "shade": "some",
    "legume": false,
    "feeder": "medium",
-   "note": "Hardy almost anywhere."
+   "note": "Hardy almost anywhere.",
+   "icon": "🍐",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years",
+   "life_note": "a small tree"
   },
   {
    "name": "Sapota (chikoo)",
@@ -1269,7 +1429,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Stands some salt."
+   "note": "Stands some salt.",
+   "icon": "🥝",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years"
   },
   {
    "name": "Lemon and lime",
@@ -1303,7 +1467,12 @@
    "shade": "some",
    "legume": false,
    "feeder": "medium",
-   "note": "Root rot in wet soil; salt-shy."
+   "note": "Root rot in wet soil; salt-shy.",
+   "icon": "🍋",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years",
+   "life_note": "a small tree"
   },
   {
    "name": "Pomegranate",
@@ -1338,7 +1507,12 @@
    "shade": "none",
    "legume": false,
    "feeder": "medium",
-   "note": "Dry places; fruit splits and spots with too much rain."
+   "note": "Dry places; fruit splits and spots with too much rain.",
+   "icon": "🍎",
+   "life": "perennial",
+   "form": "shrub",
+   "stays": "years",
+   "life_note": "a shrub or small tree"
   },
   {
    "name": "Coconut",
@@ -1372,7 +1546,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "heavy",
-   "note": "Warm and moist; tolerates salty, sandy coasts."
+   "note": "Warm and moist; tolerates salty, sandy coasts.",
+   "icon": "🥥",
+   "life": "perennial",
+   "form": "palm",
+   "stays": "years"
   },
   {
    "name": "Arecanut",
@@ -1406,7 +1584,11 @@
    "shade": "some",
    "legume": false,
    "feeder": "heavy",
-   "note": "Needs water all year and good drainage."
+   "note": "Needs water all year and good drainage.",
+   "icon": "🌴",
+   "life": "perennial",
+   "form": "palm",
+   "stays": "years"
   },
   {
    "name": "Coffee (robusta)",
@@ -1440,7 +1622,12 @@
    "shade": "shade",
    "legume": false,
    "feeder": "medium",
-   "note": "Under mixed native shade; acid soil suits it."
+   "note": "Under mixed native shade; acid soil suits it.",
+   "icon": "☕",
+   "life": "perennial",
+   "form": "shrub",
+   "stays": "years",
+   "life_note": "a shrub or small tree"
   },
   {
    "name": "Coffee (arabica)",
@@ -1474,7 +1661,11 @@
    "shade": "shade",
    "legume": false,
    "feeder": "medium",
-   "note": "Cooler hills; under shade."
+   "note": "Cooler hills; under shade.",
+   "icon": "☕",
+   "life": "perennial",
+   "form": "shrub",
+   "stays": "years"
   },
   {
    "name": "Black pepper",
@@ -1508,7 +1699,12 @@
    "shade": "shade",
    "legume": false,
    "feeder": "medium",
-   "note": "Climbs a living support tree; foot rot in waterlogged ground."
+   "note": "Climbs a living support tree; foot rot in waterlogged ground.",
+   "icon": "🌿",
+   "life": "perennial",
+   "form": "climber",
+   "stays": "years",
+   "life_note": "a woody climber, grown up a support tree"
   },
   {
    "name": "Cardamom",
@@ -1541,7 +1737,12 @@
    "shade": "shade",
    "legume": false,
    "feeder": "medium",
-   "note": "Cool, wet, shaded hills."
+   "note": "Cool, wet, shaded hills.",
+   "icon": "🌿",
+   "life": "perennial",
+   "form": "herb",
+   "stays": "years",
+   "life_note": "a perennial herb of the ginger family"
   },
   {
    "name": "Cashew",
@@ -1575,7 +1776,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "Poor, sandy or lateritic soil is fine."
+   "note": "Poor, sandy or lateritic soil is fine.",
+   "icon": "🥜",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years"
   },
   {
    "name": "Moringa (drumstick)",
@@ -1609,7 +1814,11 @@
    "shade": "none",
    "legume": false,
    "feeder": "light",
-   "note": "Fast; dislikes wet feet."
+   "note": "Fast; dislikes wet feet.",
+   "icon": "🌿",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years"
   },
   {
    "name": "Napier grass (fodder)",
@@ -1644,7 +1853,11 @@
    "shade": "some",
    "legume": false,
    "feeder": "heavy",
-   "note": "Cut-and-carry fodder; feed it manure."
+   "note": "Cut-and-carry fodder; feed it manure.",
+   "icon": "🌾",
+   "life": "perennial",
+   "form": "grass",
+   "stays": "years"
   },
   {
    "name": "Sunn hemp (green manure)",
@@ -1679,7 +1892,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Cut and turned in at flowering: nitrogen and organic matter."
+   "note": "Cut and turned in at flowering: nitrogen and organic matter.",
+   "icon": "🌼",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Dhaincha (green manure)",
@@ -1713,7 +1930,11 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Grows in wet and salty ground; turned in for nitrogen."
+   "note": "Grows in wet and salty ground; turned in for nitrogen.",
+   "icon": "🌱",
+   "life": "annual",
+   "form": "herb",
+   "stays": "season"
   },
   {
    "name": "Glyricidia (support and green leaf)",
@@ -1748,7 +1969,12 @@
    "shade": "none",
    "legume": true,
    "feeder": "light",
-   "note": "Living support for pepper; loppings feed the soil."
+   "note": "Living support for pepper; loppings feed the soil.",
+   "icon": "🌳",
+   "life": "perennial",
+   "form": "tree",
+   "stays": "years",
+   "life_note": "a small tree"
   }
  ]
 }
