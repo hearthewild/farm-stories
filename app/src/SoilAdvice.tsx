@@ -24,6 +24,7 @@ type Advice = { areas: Place[]; climate: { source: Src; words: string; line: str
 const SHORT: Record<string, string> = { test: 'your soil test', farm_test: 'your farm soil test', area_test: 'your soil test', estimate: 'estimate',
   station: 'your station', nasa: 'NASA average', water_test: 'your water test' }
 const MON = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const TRUST = { own: 'From your own records', partly: 'Partly your records, partly estimated', estimate: 'Estimated from public maps',
   none: 'No soil or weather numbers yet' }
 const TRUST_ICON = { own: '✅', partly: '🗺️', estimate: '🗺️', none: '❔' }
@@ -48,13 +49,18 @@ function GTile({ icon, value, label, sub, src, tone, i }: { icon: string; value:
     <span className="g-ico" aria-hidden>{icon}</span><b>{value}</b><span>{label}</span>{sub && <em>{sub}</em>}<From s={src ?? null} word /></div>
 }
 
-/** Twelve months of rain as small bars, with warmth under them. */
+/** Twelve months of rain as small bars, with a caption, and the numbers as a list for screen readers. */
 function Months({ rain, temp }: { rain: number[]; temp: number[] }) {
   const max = Math.max(1, ...rain)
-  return <div className="g-months" aria-label="Rain and warmth by month">
-    {rain.map((r, i) => <div key={i} title={`${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][i]}: ${r} mm, ${temp[i]} °C`}>
-      <span className="bar"><i style={{ height: `${Math.max(3, (100 * r) / max)}%`, ['--i' as string]: i }} /></span><small>{MON[i]}</small></div>)}
-  </div>
+  const said = (i: number) => `${MONTH[i]}: ${val(rain[i])} mm of rain, ${val(temp[i])} °C`
+  return <figure className="g-months-fig">
+    <figcaption>Rain each month (mm)</figcaption>
+    <div className="g-months" aria-hidden>
+      {rain.map((r, i) => <div key={i} title={said(i)}>
+        <span className="bar"><i style={{ height: `${Math.max(3, (100 * r) / max)}%`, ['--i' as string]: i }} /></span><small>{MON[i]}</small></div>)}
+    </div>
+    <ul className="sr">{rain.map((_, i) => <li key={i}>{said(i)}</li>)}</ul>
+  </figure>
 }
 
 function tone(v: SoilVal | undefined): string {
