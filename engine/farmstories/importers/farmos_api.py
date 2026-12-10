@@ -20,6 +20,8 @@ import ipaddress
 import json
 import os
 import re
+import shutil
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,11 +29,20 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 
 TIMEOUT = 60
 AGENT = "FarmStories-farmOS-import"
+MAX_PAGE = 32 * 1024 ** 2          # one page of records; farmOS's own are well under 1 MB
+MAX_PAGES = 20000                  # pages of one kind (50 records each: a million records)
+MAX_FILE = 300 * 1024 ** 2         # one photo or document
+ROOM = 1024 ** 3                   # leave at least this much free on the disk
+MAX_TIME = 4 * 3600                # the whole read
 SAFE_EXT = re.compile(r"^\.[a-z0-9]{1,8}$")
 
 
 class FarmOSError(Exception):
     """Something the farmer can act on, in plain words."""
+
+
+class FarmOSStop(FarmOSError):
+    """Stops the whole import (not just one file): out of time, out of room, or farmOS going round in circles."""
 
 
 def _ts(v: Optional[str]) -> int:
@@ -140,6 +151,11 @@ class Client:
         self.url = base_url(url)
         self.token = token
         self.open = opener or _opener(self.url)
+        self.deadline = time.monotonic() + MAX_TIME
+
+    def _in_time(self) -> None:
+        if time.monotonic() > self.deadline:
+            raise FarmOSStop("Reading farmOS has taken more than %d hours, so it stopped." % (MAX_TIME // 3600))
 
     @classmethod
     def sign_in(cls, url: str, username: str, password: str, opener: Optional[Callable[..., Any]] = None) -> "Client":
@@ -189,9 +205,14 @@ class Client:
                                                     "User-Agent": AGENT})
 
     def get(self, path: str) -> Dict[str, Any]:
+        self._in_time()
         try:
             with self.open(self._req(path), timeout=TIMEOUT) as r:
-                return json.load(r)
+                body = r.read(MAX_PAGE + 1)
+            if len(body) > MAX_PAGE:
+                raise FarmOSStop("farmOS sent a page of records far too big to read (over %d MB); stopped."
+                                 % (MAX_PAGE // 1024 ** 2))
+            return json.loads(body)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise FarmOSError("farmOS did not let this account read %s." % path) from None
@@ -202,19 +223,41 @@ class Client:
     def all(self, path: str) -> Iterator[Dict[str, Any]]:
         """Every record of one kind, page after page."""
         nxt: Optional[str] = path + ("&" if "?" in path else "?") + "page%5Blimit%5D=50"
+        seen = set()
         while nxt:
+            if nxt in seen or len(seen) >= MAX_PAGES:
+                raise FarmOSStop("farmOS kept sending more pages of the same records; stopped.")
+            seen.add(nxt)
             d = self.get(nxt)
             yield from d.get("data") or []
             nxt = ((d.get("links") or {}).get("next") or {}).get("href")
 
-    def download(self, url: str, dest: str) -> None:
+    def download(self, url: str, dest: str, size: int = 0) -> None:
+        """One file, no bigger than farmOS said it is (or MAX_FILE), and never filling the disk."""
+        self._in_time()
+        if size > MAX_FILE:
+            raise FarmOSError("it is over %d MB" % (MAX_FILE // 1024 ** 2))
+        if shutil.disk_usage(os.path.dirname(dest) or ".").free < size + ROOM:
+            raise FarmOSStop("There isn't enough room left on this disk for farmOS's photos and documents. "
+                             "Make some room, then run it again.")
+        cap = min(MAX_FILE, size + (1 << 20)) if size > 0 else MAX_FILE
         tmp = dest + ".part"
-        with self.open(self._req(url, "*/*"), timeout=TIMEOUT) as r, open(tmp, "wb") as f:
-            while True:
-                chunk = r.read(1 << 20)
-                if not chunk:
-                    break
-                f.write(chunk)
+        got = 0
+        try:
+            with self.open(self._req(url, "*/*"), timeout=TIMEOUT) as r, open(tmp, "wb") as f:
+                while True:
+                    self._in_time()
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    if got > cap:
+                        raise FarmOSError("it is bigger than farmOS said")
+                    f.write(chunk)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
         os.replace(tmp, dest)
 
 
@@ -298,7 +341,9 @@ def read(c: Client, out: str, say: Callable[[str], None] = lambda s: None) -> Di
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             if uri.get("url"):
                 try:
-                    c.download(uri["url"], dest)
+                    c.download(uri["url"], dest, files[str(fid)]["size"])
+                except FarmOSStop:
+                    raise
                 except (urllib.error.URLError, OSError, FarmOSError) as e:
                     say("could not fetch %s: %s" % (a.get("filename"), e))
         say("%d photos and documents" % len(files))

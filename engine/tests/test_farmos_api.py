@@ -252,6 +252,45 @@ class KeyStaysHomeTest(unittest.TestCase):
                 srv.server_close()
 
 
+class LimitsTest(unittest.TestCase):
+    """What a farmOS sends is limited: no endless pages, no page or file beyond reason, no import without end (#9)."""
+
+    def test_a_next_link_back_to_the_same_page_stops(self):
+        class Loop(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                if "/api/asset/" in req.full_url:
+                    return Resp(json.dumps({"data": [], "links": {"next": {"href": req.full_url}}}).encode())
+                return super().__call__(req, timeout)
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(FarmOSError, "kept sending"):
+                read(Client.sign_in(BASE, "me", "pw", opener=Loop()), d)
+
+    def test_a_page_far_too_big_stops(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch("farmstories.importers.farmos_api.MAX_PAGE", 200):
+            with self.assertRaisesRegex(FarmOSError, "too big"):
+                read(Client.sign_in(BASE, "me", "pw", opener=FakeFarmOS()), d)
+
+    def test_a_file_bigger_than_farmos_said_is_left_out(self):
+        class Big(FakeFarmOS):
+            def __call__(self, req, timeout=None):
+                if "/system/files/" in req.full_url:
+                    return Resp(JPEG * 200000)                       # about 6 MB, said to be a few bytes
+                return super().__call__(req, timeout)
+        with tempfile.TemporaryDirectory() as d:
+            notes = []
+            read(Client.sign_in(BASE, "me", "pw", opener=Big()), d, notes.append)
+            self.assertEqual(os.listdir(os.path.join(d, "files")), [])     # nothing kept, no .part left
+            self.assertTrue(any("bigger than farmOS said" in n for n in notes), notes)
+
+    def test_out_of_time_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = Client.sign_in(BASE, "me", "pw", opener=FakeFarmOS())
+            c.deadline = 0
+            with self.assertRaisesRegex(FarmOSError, "more than"):
+                read(c, d)
+
+
 class FileNamesTest(unittest.TestCase):
     """farmOS chooses its files' names; the import never lets one reach outside its folder (#7)."""
 
