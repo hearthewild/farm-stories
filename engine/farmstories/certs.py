@@ -17,8 +17,9 @@ import datetime as dt
 import json
 import re
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional
+
+from . import ids as _ids
 
 CHECKED = "2026-12-09"
 SOURCES = {
@@ -278,7 +279,7 @@ def mark(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
         con.execute("UPDATE cert_items SET status=?, evidence=?, notes=?, checked_on=?, updated_at=? WHERE uid=?", vals + (row[0],))
     else:
         con.execute("INSERT INTO cert_items (uid, cert_uid, item_key, status, evidence, notes, checked_on, updated_at, created_at, "
-                    "device_uid) VALUES (?,?,?,?,?,?,?,?,?, 'desktop')", (uuid.uuid4().hex, cert, key) + vals + (now,))
+                    "device_uid) VALUES (?,?,?,?,?,?,?,?,?, 'desktop')", (_ids.uuid4().hex, cert, key) + vals + (now,))
     con.commit()
     return overview(con)
 

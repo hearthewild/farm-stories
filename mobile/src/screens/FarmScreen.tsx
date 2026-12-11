@@ -48,9 +48,10 @@ export function FarmScreen() {
   const tick = async (uid: string) => {
     tickTask(uid)
     setTicked((x) => [...x, uid])
+    // shown done at once; sent in the background (now if the farm answers, else with the next quiet sync)
     const p = pairing()
     if (p && isLive()) {
-      try { await call(p.base, `/tasks/${uid}/done`, p.code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); tickSent(uid) } catch { /* sent at the next sync */ }
+      call(p.base, `/tasks/${uid}/done`, p.code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(() => tickSent(uid)).catch(() => { /* sent at the next sync */ })
     }
   }
 

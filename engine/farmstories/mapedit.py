@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from .gpkg import blob_to_geojson, geojson_to_wkb, make_blob, polygon_contains
 from . import shapes as _s
+from . import ids as _ids
 
 Pt = Tuple[float, float]
 EPS = 1e-12
@@ -525,4 +525,4 @@ def set_fields(con: sqlite3.Connection, layer: str, items: List[Dict[str, Any]],
 
 
 def new_uid() -> str:
-    return uuid.uuid4().hex
+    return _ids.uuid4().hex

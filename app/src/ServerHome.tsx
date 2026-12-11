@@ -57,11 +57,18 @@ export function ServerConnect({ host, onDone, onClose }: { host: FarmHost | null
 export function CopyBand({ settings, onOpen }: { settings: Settings; onOpen: (path: string) => void }) {
   const [st, setSt] = useState<CopyState | null>(null)
   const [open, setOpen] = useState(false)
+  const [takeFirst, setTakeFirst] = useState(false)
   const get = useCallback(() => copyState(settings).then(setSt).catch(() => setSt(null)), [settings])
   useEffect(() => {
     get()
     const t = window.setInterval(get, 8e3)
-    return () => window.clearInterval(t)
+    // a save: show "sending" now, then "all sent" a moment later
+    const saved = () => { get(); window.setTimeout(get, 1500); window.setTimeout(get, 5000) }
+    window.addEventListener('farmstories-change', saved)
+    // "Where is my farm" › Make this computer the home: this dialog, at that step
+    const take = () => { setTakeFirst(true); setOpen(true) }
+    window.addEventListener('farmstories-take-home', take)
+    return () => { window.clearInterval(t); window.removeEventListener('farmstories-change', saved); window.removeEventListener('farmstories-take-home', take) }
   }, [get])
   if (!st) return null
   const p = st.progress
@@ -69,26 +76,30 @@ export function CopyBand({ settings, onOpen }: { settings: Settings; onOpen: (pa
   const failed = st.outbox.filter((x) => x.state === 'failed').length
   const tone = st.moved ? 'moved' : !st.online ? 'off' : failed ? 'bad' : st.busy || st.waiting ? 'busy' : 'ok'
   const text = st.moved ? `This computer is now the farm's home (${st.moved.how === 'moved' ? 'moved from the server' : 'taken over from the copy'}).`
-    : !st.online ? (st.has_copy ? `Offline: your copy from ${when(st.copied_at)}. Field notes, journal entries, records, photos and papers you add now go to the farm when it is back.` : "The server can't be reached, and this computer has no copy of the farm yet.")
-    : st.busy ? `Copying the farm to this computer…${copying}`
+    : !st.online ? (st.has_copy ? (st.local_first
+      ? `Offline: working on your copy from ${when(st.copied_at)}.${st.waiting ? ` ${st.waiting} change${st.waiting > 1 ? 's' : ''} will go to the farm when it is back.` : ' Changes you make go to the farm when it is back.'}`
+      : `Offline: your copy from ${when(st.copied_at)}. Field notes, journal entries, records, photos and papers you add now go to the farm when it is back.`)
+      : "The server can't be reached, and this computer has no copy of the farm yet.")
+    : st.busy && !(st.local_first && st.has_copy) ? `Copying the farm to this computer…${copying}`
     : failed ? `${failed} change${failed > 1 ? 's' : ''} from this computer could not be sent. Have a look.`
-    : st.waiting ? `Sending ${st.waiting} change${st.waiting > 1 ? 's' : ''} made offline…`
+    : st.waiting ? `Sending ${st.waiting} change${st.waiting > 1 ? 's' : ''}${st.local_first ? '' : ' made offline'} to the farm…`
     : null
   return (
     <>
       {text
         ? <button type="button" className={`copy-band ${tone}`} onClick={() => setOpen(true)}>{text}{st.moved ? ' Open it.' : ''}</button>
-        : <button type="button" className="copy-band quiet" onClick={() => setOpen(true)} title="This computer's copy of the farm">Copy {ago(st.copied_at)}</button>}
-      {open && createPortal(<CopySheet settings={settings} st={st} onChanged={get} onClose={() => setOpen(false)} onOpen={onOpen} />, document.body)}
+        : <button type="button" className="copy-band quiet" onClick={() => setOpen(true)} title="This computer's copy of the farm">
+          {st.local_first ? (st.busy ? <>All saved · bringing in the farm's latest…</> : <>All saved · sent to the farm · copy {ago(st.copied_at)}</>) : <>Copy {ago(st.copied_at)}</>}</button>}
+      {open && createPortal(<CopySheet settings={settings} st={st} onChanged={get} onClose={() => { setOpen(false); setTakeFirst(false) }} onOpen={onOpen} takeFirst={takeFirst} />, document.body)}
     </>
   )
 }
 
-function CopySheet({ settings, st, onChanged, onClose, onOpen }: { settings: Settings; st: CopyState; onChanged: () => void; onClose: () => void; onOpen: (path: string) => void }) {
+function CopySheet({ settings, st, onChanged, onClose, onOpen, takeFirst }: { settings: Settings; st: CopyState; onChanged: () => void; onClose: () => void; onOpen: (path: string) => void; takeFirst?: boolean }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')
   const [others, setOthers] = useState<FarmDevice[] | null>(null)
-  const [taking, setTaking] = useState(false)
+  const [taking, setTaking] = useState(!!takeFirst)
   useEffect(() => {
     const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', on)
@@ -142,7 +153,9 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen }: { settings: Set
                   }}>Let it go</button>}
                 </li>))}
             </ol>
-            <p className="hint">Offline, this computer takes journal entries, work days, harvests and other new records, new plants on the map, photos, papers and vault papers. Changing or deleting what is already there waits for the server.</p>
+            <p className="hint">{st.local_first
+              ? 'Your everyday changes (records, the map, plants, tasks, money, the journal, undo) are made on this computer at once and sent to the farm behind the scenes, online or offline. Reading papers with AI, imports, settings and backups go to the farm and wait for it.'
+              : 'Offline, this computer takes journal entries, work days, harvests and other new records, new plants on the map, photos, papers and vault papers. Changing or deleting what is already there waits for the server.'}</p>
           </section>
           <section>
             <h3>Make this computer the farm's home</h3>

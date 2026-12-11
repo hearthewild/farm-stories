@@ -153,6 +153,7 @@ the same log twice changes nothing. Events are append-only.
 from __future__ import annotations
 
 import datetime as _dt
+import gzip
 import hashlib
 import hmac
 import importlib
@@ -177,6 +178,8 @@ from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
 from . import homecopy as _hc
+from . import ids as _ids
+from . import __version__ as _version
 from . import harvestwhy as _harvestwhy
 from . import daybook as _daybook
 from . import web as _web
@@ -508,6 +511,18 @@ class FarmSync:
             return out + areas
         finally:
             con.close()
+
+    def stamp(self) -> str:
+        """Changes whenever the farm does: the farm file's and its write-ahead log's size and last write, and the
+        day (some answers count from today). A copy or a phone asks it often, and downloads only when it changed."""
+        parts = [time.strftime("%Y-%m-%d")]
+        for f in (self.farm_path, self.farm_path + "-wal"):
+            try:
+                st = os.stat(f)
+                parts.append("%d:%d" % (st.st_size, st.st_mtime_ns))
+            except OSError:
+                parts.append("-")
+        return hashlib.sha1("|".join(parts).encode()).hexdigest()[:20]
 
     def farm_data(self) -> Dict[str, Any]:
         con = sqlite3.connect(_places.sqlite_uri(self.farm_path), uri=True, timeout=30)
@@ -1224,7 +1239,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if origin in DESKTOP_ORIGINS:
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
-                self.send_header("Access-Control-Expose-Headers", "X-Change, X-Change-Label")
+                self.send_header("Access-Control-Expose-Headers", "X-Change, X-Change-Label, ETag")
 
         def _send(self, status: int, body: Dict[str, Any]) -> None:
             rid = getattr(self, "outbox_id", None)
@@ -1262,6 +1277,33 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             """This computer, or (on a server) one of the farm's computers, by its computer code. Never a phone."""
             return self._here() or (remote and self.is_computer)
 
+        def _send_kept(self, make: Callable[[], Dict[str, Any]]) -> None:
+            """A big answer that a phone keeps: nothing travels when it is the same as the one the phone has (304 for its
+            ETag), and it travels gzipped when the asker takes that."""
+            # the tag is the answer's own fingerprint: exact, whatever changed the farm (a phone, the server's jobs)
+            data = json.dumps(make(), ensure_ascii=False).encode()
+            tag = '"%s"' % hashlib.sha1(data).hexdigest()[:24]
+            if self.headers.get("If-None-Match") == tag:
+                self.send_response(304)
+                self._cors()
+                self.send_header("ETag", tag)
+                self.end_headers()
+                return
+            zipped = "gzip" in (self.headers.get("Accept-Encoding") or "") and len(data) > 1024
+            if zipped:
+                data = gzip.compress(data, 6)
+            self.send_response(200)
+            self._cors()
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def _send_bytes(self, data: bytes, ctype: str) -> None:
             self.send_response(200)
             self._cors()
@@ -1290,7 +1332,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             self.send_response(204)
             self._cors()
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Farm-Code, X-Device, X-Device-Name, X-Device-Kind, X-App-Version, X-Waiting, X-Base-Rev")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Farm-Code, X-Device, X-Device-Name, X-Device-Kind, X-App-Version, X-Waiting, X-Base-Rev, If-None-Match")
             self.send_header("Access-Control-Max-Age", "600")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1364,17 +1406,24 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 self._big = True
             return self.rfile.read(n)
 
+        def parse_request(self) -> bool:
+            ok = super().parse_request()
+            # a computer's copy and the server make the same ids for the same queued change (ids.py)
+            _ids.set_seed(self.headers.get("X-Id-Seed") if ok else None)
+            return ok
+
         def handle_one_request(self) -> None:
             try:
                 super().handle_one_request()
             finally:
+                _ids.set_seed(None)
                 if getattr(self, "_big", False):
                     self._big = False
                     big.release()
 
         def do_GET(self) -> None:
             if self.path == "/sync/hello":
-                return self._send(200, {"app": "Farm Stories", "farm": sync.farm_name()})
+                return self._send(200, {"app": "Farm Stories", "farm": sync.farm_name(), "engine": _version, "same_ids": 1})
             if self.path == "/station/upload/state":
                 if self._station_ok():
                     self._send(200, sync.read(_station.upload_state))
@@ -1399,8 +1448,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(403, {"error": "only on the farm's own computer"})
                 n = (parse_qs(url.query).get("limit") or ["60"])[0]
                 return self._send(200, sync.changes(int(n) if n.isdigit() else 60))
+            if url.path == "/sync/stamp":
+                return self._send(200, {"stamp": sync.stamp()})
             if url.path == "/sync/plants":
-                return self._send(200, {"plants": sync.plants()})
+                return self._send_kept(lambda: {"plants": sync.plants()})
             if url.path == "/sync/names":
                 q = parse_qs(url.query)
                 try:
@@ -1712,7 +1763,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.read(_sight.sightings, lo, hi))
                 return self._send(200, sync.kept(_sight.period, lo, hi))
             if url.path == "/farm/all.json":
-                return self._send(200, sync.farm_data())
+                return self._send_kept(sync.farm_data)
             if url.path.startswith("/farm/media/"):
                 name = url.path[len("/farm/media/"):]
                 m = MEDIA_NAME_RE.match(name)
@@ -1784,12 +1835,22 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except KeyError:
                     return self._send(404, {"error": "no such device"})
             device = str(self.headers.get("X-Device", "desktop"))[:64]
-            m = re.fullmatch(r"/changes(?:/(\d{1,12}))?/(undo|redo)", self.path)
+            m = re.fullmatch(r"/changes(?:/(\d{1,12}|k/[0-9a-f]{32}))?/(undo|redo)", self.path)
             if m:  # undo or redo one change (or the latest): this computer, or a computer using the server
                 if not self._here() and not (remote and self.is_computer):
                     return self._send(403, {"error": "only on the farm's own computer"})
                 try:
-                    return self._send(200, sync.undo_change(int(m.group(1)) if m.group(1) else None, m.group(2), device))
+                    aid: Optional[int] = None
+                    if m.group(1) and m.group(1).startswith("k/"):
+                        # by its key: a computer's copy undid it there first, and its numbers differ from the farm's
+                        r = sync.read(lambda con: con.execute("SELECT id FROM change_actions WHERE key=?",
+                                                              (m.group(1)[2:],)).fetchone())
+                        if not r:
+                            raise KeyError(m.group(1))
+                        aid = int(r[0])
+                    elif m.group(1):
+                        aid = int(m.group(1))
+                    return self._send(200, sync.undo_change(aid, m.group(2), device))
                 except _changes.Conflict as ex:
                     return self._send(409, {"error": str(ex)})
                 except KeyError:

@@ -3393,3 +3393,18 @@ p.where.away { cursor: default; }
 .reg-count { margin: 0; display: flex; gap: 8px; align-items: center; }
 .reg-scroll { max-height: min(70vh, 720px); overflow: auto; margin: 0 -4px; padding: 0 4px; }
 .reg-scroll .reg-table thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+
+/* Where is my farm: the home first, then the copies */
+.where-order { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; counter-reset: wo; }
+.where-order li { counter-increment: wo; display: grid; grid-template-columns: 22px auto 1fr; column-gap: 8px; align-items: baseline;
+  padding: 8px 10px; border-radius: 10px; background: var(--paper); }
+.where-order li::before { content: counter(wo); grid-row: 1 / 3; color: var(--faint); font-variant-numeric: tabular-nums; }
+.where-order li.home { outline: 1.5px solid var(--brand); }
+.where-order li small { grid-column: 2 / 4; color: var(--muted); }
+.where-order .tag.soft { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+
+/* Settings › Backups: the backup being made, beside its button */
+.bk-now { display: grid; gap: 4px; margin: 8px 0 0; max-width: 520px; }
+.bk-now progress { width: 100%; height: 8px; accent-color: var(--brand); }
+.bk-now.ok { color: var(--brand); font-weight: 600; }
+.bk-now.bad { color: var(--warn-ink); font-weight: 600; }

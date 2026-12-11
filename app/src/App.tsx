@@ -452,7 +452,8 @@ export default function App() {
         switcher={<>
           {hasHost() ? <FarmSwitch host={host} farmName={opening ? 'Opening the farm…' : farmName} onOpen={openFarm} onDemo={openDemo} onNew={() => setServerSheet('new')}
             onServer={() => setServerSheet('connect')} onSend={() => setServerSheet('send')} /> : <small>{farmName}</small>}
-          <WhereFarm settings={settings} live={live}
+          <WhereFarm settings={settings} live={live} onServerCopy={hasHost() && host?.path === SERVER && !!host.running}
+            onSendBack={hasHost() && host?.path && host.path !== SERVER ? () => setServerSheet('send') : undefined}
             away={host?.error?.startsWith('This farm is on your server') ? 'Choose "Use the farm on my server" in the farm switcher.' : null} />
           {hasHost() && host?.path === SERVER && host.running && <CopyBand settings={settings} onOpen={(p) => openFarm(p)} />}
         </>}

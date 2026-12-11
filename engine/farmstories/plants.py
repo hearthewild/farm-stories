@@ -12,13 +12,13 @@ from collections import defaultdict
 import json
 import re
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional
 
 from . import changes as _changes
 from . import journal as _j
 from . import plantdb as _db
 from .gpkg import blob_to_geojson
+from . import ids as _ids
 
 STATUSES = ("alive", "planned", "dead", "removed")
 TEXT = {"variety": 120, "source": 300, "notes": 4000, "end_reason": 300}
@@ -294,7 +294,7 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
     def moment(kind: str, at: str, notes: Optional[str], attrs: Dict[str, Any]) -> None:
         con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, "
                     "notes, origin, attrs) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (str(uuid.uuid4()), now, now, device or None, at, kind, "planting", uid, notes, "manual",
+                    (str(_ids.uuid4()), now, now, device or None, at, kind, "planting", uid, notes, "manual",
                      json.dumps(attrs, ensure_ascii=False)))
 
     # Its story keeps every change. A death is a "died" moment, as the phone logs it; the rest one "changed" moment.
@@ -378,7 +378,7 @@ def merge_kinds(con: sqlite3.Connection, keep: str, drop: str, name: Optional[st
             was, now_is = name_of(p["label"], p["number"]), name_of(new_name, num)
             con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, "
                         "subject_uid, notes, origin, attrs) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                        (str(uuid.uuid4()), now, now, device or None, now, "changed", "planting", p["uid"], None,
+                        (str(_ids.uuid4()), now, now, device or None, now, "changed", "planting", p["uid"], None,
                          "manual", json.dumps({"changes": {"kind": [d["common_name"] or d["scientific_name"], new_name],
                                                            "label": [was, now_is]}}, ensure_ascii=False)))
             moved.append({"uid": p["uid"], "was": was, "now": now_is})

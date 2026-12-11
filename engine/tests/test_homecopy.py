@@ -177,8 +177,11 @@ class HomeCopyTest(unittest.TestCase):
     def test_online_through_offline_outbox_and_back(self):
         f, base = self.front()
         f.tick()
+        self.assertTrue(f.local_first)          # this server makes the same ids: changes are made here first
         st, _out, _h = self.req(base, "POST", "/journal", {"text": "Online words"})
         self.assertEqual(st, 200)
+        self.assertIn("Online words", self.journal_texts(f.copy.farm).values())   # at once, on the copy
+        f.tick()                                                                   # behind the scenes
         self.assertIn("Online words", self.journal_texts(self.farm).values())
         self.offline(f)
         # reads come from the copy
@@ -198,6 +201,94 @@ class HomeCopyTest(unittest.TestCase):
         self.online(f)
         self.assertEqual(self.journal_texts(self.farm).get(uid), "Written offline")
         self.assertEqual(f.outbox.waiting(), 0)
+
+    # ------------------------------------------------------------------ local-first (the server makes the same ids)
+    def rows(self, farm, sql):
+        c = sqlite3.connect(farm)
+        try:
+            return sorted(tuple(r) for r in c.execute(sql))
+        finally:
+            c.close()
+
+    def test_local_first_changes_show_at_once_and_reach_the_farm_the_same(self):
+        f, base = self.front()
+        f.tick()
+        self.assertTrue(f.local_first)
+        st, out, hd = self.req(base, "POST", "/map/plant", {"lon": 76.0, "lat": 10.0, "what": "Jackfruit", "planted_on": "2026-12-09"})
+        self.assertEqual((st, hd.get("X-Offline")), (200, "0"))
+        puid = out.get("planting_uid") or out.get("uid")
+        q = "SELECT uid FROM plantings WHERE uid='%s'" % puid
+        self.assertTrue(self.rows(f.copy.farm, q))
+        self.assertFalse(self.rows(self.farm, q))
+        # a change to what is there (not allowed offline before): made here, then on the farm
+        st, _o, _h = self.req(base, "PUT", "/plants/%s" % puid, {"nickname": "Big one"})
+        self.assertEqual(st, 200, _o)
+        q3 = "SELECT uid FROM events WHERE subject_uid='%s'" % puid
+        q4 = "SELECT key, label FROM change_actions"
+        made_here = (self.rows(f.copy.farm, q3), self.rows(f.copy.farm, q4))   # before the farm has them
+        self.assertTrue(made_here[0] and made_here[1])
+        f.tick()
+        self.assertEqual(f.outbox.waiting(), 0)
+        q2 = "SELECT uid, spot_uid, species_uid, nickname FROM plantings WHERE uid='%s'" % puid
+        self.assertEqual(self.rows(f.copy.farm, q2), self.rows(self.farm, q2))
+        self.assertEqual(self.rows(self.farm, q2)[0][3], "Big one")
+        # the event rows made by the engine itself carry the same ids on both
+        self.assertEqual(made_here, (self.rows(self.farm, q3), self.rows(self.farm, q4)))
+
+    def test_undo_on_the_copy_reaches_the_farm_by_key(self):
+        f, base = self.front()
+        f.tick()
+        st, out, hd = self.req(base, "POST", "/journal", {"text": "To be undone"})
+        self.assertEqual(st, 200)
+        cid = {k.lower(): v for k, v in hd.items()}.get("x-change")
+        self.assertTrue(cid and int(cid) >= hc.TOKEN_BASE)   # the app's number, not the copy's
+        f.tick()                                               # sent and copied again: the copy's numbers change
+        self.assertIn("To be undone", self.journal_texts(self.farm).values())
+        st, o, _h = self.req(base, "POST", "/changes/%s/undo" % cid)
+        self.assertEqual(st, 200, o)
+        live = "SELECT text FROM journal WHERE deleted_at IS NULL"
+        self.assertNotIn(("To be undone",), self.rows(f.copy.farm, live))
+        f.tick()
+        self.assertEqual(f.outbox.failed_count(), 0, f.outbox.items())
+        self.assertNotIn(("To be undone",), self.rows(self.farm, live))
+
+    def test_a_change_made_while_copying_is_not_lost(self):
+        f, base = self.front()
+        f.tick()
+        real = f.copy.fetch_farm
+
+        def slow_fetch(remote, seeds):
+            got = real(remote, seeds)
+            self.req(base, "POST", "/journal", {"text": "Made while copying"})   # lands on the old copy
+            return got
+        with mock.patch.object(f.copy, "fetch_farm", slow_fetch):
+            f.refresh()
+        self.assertIn("Made while copying", self.journal_texts(f.copy.farm).values())   # not swapped away
+        f.tick()   # sent, then copied again
+        self.assertIn("Made while copying", self.journal_texts(self.farm).values())
+        self.assertIn("Made while copying", self.journal_texts(f.copy.farm).values())
+
+    def test_a_phone_entry_on_the_farm_reaches_the_copy(self):
+        f, base = self.front()
+        f.tick()
+        self.server_req("POST", "/journal", {"text": "From the phone"})
+        f.tick()   # the stamp moved: copy again
+        self.assertIn("From the phone", self.journal_texts(f.copy.farm).values())
+
+    def test_an_older_server_is_used_as_before(self):
+        f, base = self.front()
+        real = f.remote.json
+
+        def old_hello(method, path, *a, **k):
+            if path == "/sync/hello":
+                return 200, {"app": "Farm Stories", "farm": "x"}
+            return real(method, path, *a, **k)
+        with mock.patch.object(f.remote, "json", old_hello):
+            f.tick()
+            self.assertFalse(f.local_first)
+            st, _o, _h = self.req(base, "POST", "/journal", {"text": "Straight to the farm"})
+            self.assertEqual(st, 200)
+            self.assertIn("Straight to the farm", self.journal_texts(self.farm).values())
 
     def test_outbox_id_is_answered_once(self):
         h = {"X-Outbox-Id": "0f0f0f0f-1111-2222-3333-444444444444"}

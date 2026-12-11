@@ -13,8 +13,9 @@ Kept in farm_meta "certplan:<cert uid>:<step key>"."""
 import datetime as dt
 import json
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional
+
+from . import ids as _ids
 
 PLANT_CHECKED = "2026-12-09"
 
@@ -194,7 +195,7 @@ def on_done(con: sqlite3.Connection, task: Dict[str, Any], undo: bool) -> None:
             con.execute("UPDATE events SET deleted_at=?, updated_at=? WHERE uid=?", (now, now, rec))
             con.execute("UPDATE tasks SET attrs=? WHERE uid=?", (json.dumps({k: v for k, v in task["attrs"].items() if k != "record_uid"}), task["uid"]))
     else:
-        uid = str(uuid.uuid4())
+        uid = str(_ids.uuid4())
         at = now[:10] + "T12:00:00Z"
         what = (cp or {}).get("option_title")
         con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, notes, origin, attrs) "
@@ -260,7 +261,7 @@ def ideas(con: sqlite3.Connection, cert: str, key: str, use: str = "auto", ask: 
         out = ask(system, user)
     p = _get(con, cert, key)
     for o in (out.get("options") or [])[:3]:
-        p["ideas"].append({"key": "ai-" + uuid.uuid4().hex[:8], "title": str(o.get("title", ""))[:120], "why": str(o.get("why", ""))[:800],
+        p["ideas"].append({"key": "ai-" + _ids.uuid4().hex[:8], "title": str(o.get("title", ""))[:120], "why": str(o.get("why", ""))[:800],
                            "plants": [{k: (pl.get(k) if k == "native" else str(pl.get(k, ""))[:300]) for k in ("name", "sci", "row", "why", "native")}
                                       for pl in (o.get("plants") or [])[:8]],
                            "steps": [[str(s.get("title", ""))[:200], max(-365, min(365, int(s.get("days_from_rains") or 0)))]

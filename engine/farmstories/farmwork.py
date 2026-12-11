@@ -9,10 +9,10 @@ import datetime as dt
 import json
 import math
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import book as _book
+from . import ids as _ids
 
 # kW of a pump by its horsepower, and the pump power a run used when no figure is kept.
 HP_KW = 0.746
@@ -362,7 +362,7 @@ def plant_out(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: s
     if not body.get("area_uid") and not body.get("spot_uid"):
         raise ValueError("say which block or spot they went to")
     now = _book._now()
-    puid = uuid.uuid4().hex
+    puid = _ids.uuid4().hex
     con.execute("INSERT INTO plantings (uid, created_at, updated_at, device_uid, spot_uid, area_uid, species_uid, label, variety, "
                 "source, count, planted_on, status, mother_uid, notes, attrs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'alive',?,?,?)",
                 (puid, now, now, device or None, body.get("spot_uid"), body.get("area_uid"), b.get("species_uid"), b["crop"],
@@ -677,7 +677,7 @@ def add_pipe(con: sqlite3.Connection, body: Dict[str, Any], device: str = "") ->
             "zone": {"type": "Polygon", "coordinates": [[[x, y], [x + dx, y], [x + dx, y + d], [x, y + d], [x, y]]]},
             "valve": {"type": "Point", "coordinates": [x, y]}}[kind]
     table, layer = PLACE_LAYER[kind]
-    uid = uuid.uuid4().hex
+    uid = _ids.uuid4().hex
     _shp.save_shape(con, {"uid": uid, "table": table, "layer": layer, "name": name, "geometry": geom, "how": "placeholder"}, device, commit=False)
     a = json.loads(con.execute("SELECT attrs FROM %s WHERE uid=?" % table, (uid,)).fetchone()[0] or "{}")
     a["placeholder"] = True

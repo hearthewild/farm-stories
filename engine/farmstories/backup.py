@@ -50,6 +50,8 @@ VIDEO = {"mp4", "mov", "m4v", "webm", "3gp", "avi", "mkv"}
 KINDS = ("photos", "videos", "docs", "vault")
 DEFAULTS = {"folder": None, "every": "daily", "keep": 10, "photos": True, "videos": True, "docs": True, "vault": True}
 _running = threading.Lock()
+# the backup being made now, for Settings to show: {stage, done, total} in bytes (empty when none is running)
+PROGRESS: Dict[str, Any] = {}
 
 
 class BackupError(ValueError):
@@ -91,6 +93,11 @@ def settings(con: sqlite3.Connection, farm_path: str, home: Optional[str] = None
     s = dict(DEFAULTS, **json.loads(_meta(con, "backup") or "{}"))
     s["password_set"] = _load_key(farm_path, home) is not None
     s["status"] = json.loads(_meta(con, "backup_status") or "{}")
+    if _running.locked():
+        s["status"]["running"] = True
+        s["status"]["progress"] = dict(PROGRESS)
+    elif s["status"].get("running"):
+        s["status"]["running"] = False   # a backup cut off (the app closed): not running any more
     s["sizes"] = sizes(farm_path)
     s["suggested"] = cloud_folders(home)
     s["backups"] = listing(s.get("folder"))
@@ -359,6 +366,8 @@ def run(farm_path: str, home: Optional[str] = None, now: Optional[dt.datetime] =
         status = json.loads(_meta(con, "backup_status") or "{}")
         status.update(last_try=now.isoformat(timespec="minutes"), running=True, error=None)
         _put(con, "backup_status", status)
+        PROGRESS.clear()
+        PROGRESS.update(stage="starting", done=0, total=0)
         try:
             out = _make(farm_path, s, home, now)
             status.update(last_ok=now.isoformat(timespec="minutes"), file=out["file"], bytes=out["bytes"],
@@ -368,6 +377,7 @@ def run(farm_path: str, home: Optional[str] = None, now: Optional[dt.datetime] =
             raise
         finally:
             status["running"] = False
+            PROGRESS.clear()
             _put(con, "backup_status", status)
         return out
     finally:
@@ -383,6 +393,7 @@ def _make(farm_path: str, s: Dict[str, Any], home: Optional[str], now: dt.dateti
     if not k:
         raise BackupError("set a backup password first")
     key, salt, sc = k
+    PROGRESS["stage"] = "checking the drive"
     drive_ready(folder)
     os.makedirs(folder, exist_ok=True)
     has = ["farm"] + [x for x in KINDS if s.get(x)]
@@ -394,6 +405,7 @@ def _make(farm_path: str, s: Dict[str, Any], home: Optional[str], now: dt.dateti
     part = os.path.join(folder, "." + name + ".part")
     try:
         snap = os.path.join(tmp_dir, "farm.gpkg")
+        PROGRESS["stage"] = "copying the farm file"
         src = sqlite3.connect(farm_path, timeout=30)
         dst = sqlite3.connect(snap)
         try:
@@ -401,18 +413,24 @@ def _make(farm_path: str, s: Dict[str, Any], home: Optional[str], now: dt.dateti
         finally:
             dst.close()
             src.close()
+        todo = [(kind, full, arc) for kind, full, arc in _files(farm_path) if kind in has]
+        sz = lambda f: os.path.getsize(f) if os.path.exists(f) else 0  # noqa: E731
+        PROGRESS.update(total=sz(snap) + sum(sz(f) for _k, f, _a in todo), done=0)
         with open(part, "wb") as raw:
             raw.write(MAGIC + struct.pack(">I", len(head)) + head)
             sealer = _Sealer(raw, key, head)
             with zipfile.ZipFile(sealer, "w", allowZip64=True) as z:  # type: ignore[arg-type]
                 z.writestr("manifest.json", json.dumps({"farm_file": os.path.basename(farm_path), "made": now.isoformat(),
                                                         "has": has}), zipfile.ZIP_DEFLATED)
+                PROGRESS["stage"] = "the farm file"
                 z.write(snap, "farm.gpkg", zipfile.ZIP_DEFLATED)
                 counts["farm"] = 1
-                for kind, full, arc in _files(farm_path):
-                    if kind in has:
-                        z.write(full, arc, zipfile.ZIP_STORED if kind in ("photos", "videos", "vault") else zipfile.ZIP_DEFLATED)
-                        counts[kind] += 1
+                PROGRESS["done"] = sz(snap)
+                for kind, full, arc in todo:
+                    PROGRESS["stage"] = kind
+                    z.write(full, arc, zipfile.ZIP_STORED if kind in ("photos", "videos", "vault") else zipfile.ZIP_DEFLATED)
+                    counts[kind] += 1
+                    PROGRESS["done"] = PROGRESS.get("done", 0) + sz(full)
             sealer.close()
         os.replace(part, os.path.join(folder, name))
     finally:

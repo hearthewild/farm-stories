@@ -18,11 +18,11 @@ import math
 import re
 import sqlite3
 import struct
-import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .gpkg import blob_to_geojson, make_blob
 from . import journal as _journal
+from . import ids as _ids
 
 GOALS = {
     "pollinators": "More pollinators and flowers through the year",
@@ -320,7 +320,7 @@ def draft(con: sqlite3.Connection, goals: List[str], note: str = "", ask: Option
 
 
 def _store(con, grid, ctx, goals, note, out, by) -> Dict[str, Any]:
-    plan_uid = uuid.uuid4().hex
+    plan_uid = _ids.uuid4().hex
     now = _now()
     size = ctx["layout"]["size_m"]
     names = {a["name"].lower(): a for a in ctx["layout"]["areas"]}
@@ -336,7 +336,7 @@ def _store(con, grid, ctx, goals, note, out, by) -> Dict[str, Any]:
         con.execute(
             "INSERT INTO plan_items (uid, plan_uid, status, what, count, where_json, season, why, goal, attrs, "
             "created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (uuid.uuid4().hex, plan_uid, "draft", str(it["what"])[:200], int(it.get("count") or len(pts) or 1),
+            (_ids.uuid4().hex, plan_uid, "draft", str(it["what"])[:200], int(it.get("count") or len(pts) or 1),
              json.dumps(where), it.get("season"), it.get("why"), it.get("goal"),
              json.dumps({"layer": it.get("layer"), "guild": it.get("guild"), "order": i}), now, now, "planner"))
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", ("plan:" + plan_uid, json.dumps(
@@ -397,7 +397,7 @@ def decide(con: sqlite3.Connection, item_uid: str, status: str, device: str = "d
         area = con.execute("SELECT uid FROM areas WHERE lower(name)=lower(?) AND deleted_at IS NULL",
                            (w.get("area") or "",)).fetchone()
         for lon, lat in w.get("map") or []:
-            spot, pl = uuid.uuid4().hex, uuid.uuid4().hex
+            spot, pl = _ids.uuid4().hex, _ids.uuid4().hex
             con.execute("INSERT INTO spots (uid, layer, name, area_uid, attrs, geom, created_at, updated_at, device_uid) "
                         "VALUES (?,?,?,?,?,?,?,?,?)", (spot, "plant_spot", name, area[0] if area else None,
                                                        json.dumps({"from": "plan", "plan_item": item_uid}),
@@ -449,13 +449,13 @@ def copy(con: sqlite3.Connection, plan_uid: str, name: str = "") -> Dict[str, An
     """A copy to try another version: the same lines, all to decide again (lines left out stay left out). The copy
     adds no plants until its lines are added; the plants the first plan added stay with it."""
     h = _head(con, plan_uid)
-    new, now = uuid.uuid4().hex, _now()
+    new, now = _ids.uuid4().hex, _now()
     for r in con.execute("SELECT status, what, count, where_json, season, why, goal, attrs FROM plan_items "
                          "WHERE plan_uid=? AND deleted_at IS NULL ORDER BY fid", (plan_uid,)).fetchall():
         a = {k: v for k, v in json.loads(r[7] or "{}").items() if k != "task_uid"}
         con.execute("INSERT INTO plan_items (uid, plan_uid, status, what, count, where_json, season, why, goal, attrs, "
                     "created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (uuid.uuid4().hex, new, "declined" if r[0] == "declined" else "draft", r[1], r[2], r[3], r[4],
+                    (_ids.uuid4().hex, new, "declined" if r[0] == "declined" else "draft", r[1], r[2], r[3], r[4],
                      r[5], r[6], json.dumps(a), now, now, "desktop"))
     base = h.get("name") or _default_name(h.get("goals") or [])
     h2 = dict(h, at=now, name=(str(name or "").strip()[:80] or "%s (copy)" % base)[:80], copied_from=plan_uid)

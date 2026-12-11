@@ -13,11 +13,11 @@ import datetime as dt
 import json
 import math
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from .gpkg import blob_to_geojson, geojson_to_wkb, make_blob, polygon_contains
 from . import journal as _j
+from . import ids as _ids
 
 # What each map table holds, and the kinds offered for it. Any other word is kept as the owner typed it.
 KINDS: Dict[str, List[Tuple[str, str]]] = {
@@ -133,7 +133,7 @@ def _keep_version(con: sqlite3.Connection, table: str, old: Dict[str, Any], why:
     g = old.get("geometry")
     con.execute("INSERT INTO shape_versions (uid, created_at, updated_at, device_uid, shape_table, shape_uid, at, why, layer, "
                 "name, parent_uid, notes, attrs, was_deleted, geom) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (uuid.uuid4().hex, now, now, device or None, table, old["uid"], now, why, old.get("layer"), old.get("name"),
+                (_ids.uuid4().hex, now, now, device or None, table, old["uid"], now, why, old.get("layer"), old.get("name"),
                  old.get("parent_uid") if table == "areas" else old.get("area_uid"), old.get("notes"),
                  json.dumps(old.get("attrs") or {}), old.get("deleted_at"), make_blob(geojson_to_wkb(g)) if g else None))
 
@@ -224,7 +224,7 @@ def _table_for(body: Dict[str, Any]) -> str:
 def save_shape(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", commit: bool = True) -> Dict[str, Any]:
     """Adds a shape, or changes the one with this uid. Unknown fields are ignored."""
     table = _table_for(body)
-    uid = str(body.get("uid") or uuid.uuid4().hex)[:64]
+    uid = str(body.get("uid") or _ids.uuid4().hex)[:64]
     old = _row(con, table, uid)
     if old and old.get("deleted_at"):
         return old  # removed on the computer: a phone's late copy doesn't bring it back
@@ -354,7 +354,7 @@ def _details(attrs: Dict[str, Any], body: Dict[str, Any]) -> None:
 def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", commit: bool = True) -> Dict[str, Any]:
     """A plant at a GPS point: a new plant spot and a planting on it ('Planted' with its day). Repeating with the
     same planting uid changes nothing."""
-    puid = str(body.get("planting_uid") or uuid.uuid4().hex)[:64]
+    puid = str(body.get("planting_uid") or _ids.uuid4().hex)[:64]
     if con.execute("SELECT 1 FROM plantings WHERE uid=?", (puid,)).fetchone():
         return {"planting_uid": puid, "repeat": True}
     what = str(body.get("species") or body.get("what") or "").strip()
@@ -398,11 +398,11 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
         m = {k: v for k, v in (("height_m", height), ("health_status", health)) if v}
         con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, origin, attrs) "
                     "VALUES (?,?,?,?,?,?,'planting',?, 'manual', ?)",
-                    (uuid.uuid4().hex, now, now, device or None, day + "T12:00:00Z", "measured" if height else "observation",
+                    (_ids.uuid4().hex, now, now, device or None, day + "T12:00:00Z", "measured" if height else "observation",
                      puid, json.dumps(m)))
     con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, notes, origin, attrs) "
                 "VALUES (?,?,?,?,?,'planted','planting',?,?, 'manual', ?)",
-                (uuid.uuid4().hex, now, now, device or None, day, puid, body.get("notes") or None, json.dumps({"how": how})))
+                (_ids.uuid4().hex, now, now, device or None, day, puid, body.get("notes") or None, json.dumps({"how": how})))
     if commit:
         con.commit()
     number = con.execute("SELECT number FROM plantings WHERE uid=?", (puid,)).fetchone()[0]

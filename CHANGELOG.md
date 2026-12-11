@@ -2,6 +2,19 @@
 
 ## Next (not released yet)
 
+**No waiting when the farm is on your server.** The desktop now makes your changes on its own copy at once (the map,
+registers, plants, tasks, money, the journal, undo) and sends them to the server behind the scenes; the farm's news
+(a phone's entries) comes back within a minute. The sidebar says where it stands: all saved, sending, offline, or a
+change the farm didn't take. The phone sends what you keep within about ten seconds and brings in the farm's news
+every couple of minutes, downloading only what changed. Needs the farm server updated to this version.
+
+**Where the farm lives, in order** (Settings › Where is my farm): the home that is in charge first, then this
+computer and each phone. "Make this computer the home…" when the server gives trouble, and "Make the server the home
+again…" later.
+
+**Back up now shows what it is doing:** a bar with how far it is, then "Backed up just now" or why it didn't work. An
+older failed try no longer looks like the answer.
+
 **Home opens faster.** The nature score, "What nature saved you", the web of life and a period's figures are worked
 out once and kept until the farm changes, so opening Home again is instant.
 

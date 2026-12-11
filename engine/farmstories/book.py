@@ -19,8 +19,9 @@ import datetime as dt
 import json
 import re
 import sqlite3
-import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from . import ids as _ids
 
 ASSET_KINDS = ("land", "house", "building", "fence", "pump", "solar panels", "inverter", "battery", "water heater",
                "irrigation", "machine", "tool", "vehicle", "sensor", "other")
@@ -550,7 +551,7 @@ CLIENT_UID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def add(con: sqlite3.Connection, kind: str, body: Dict[str, Any], device: str = "") -> Dict[str, Any]:
-    uid = body.get("uid") or uuid.uuid4().hex
+    uid = body.get("uid") or _ids.uuid4().hex
     if not CLIENT_UID.match(str(uid)):
         raise ValueError("a record's id is letters, numbers, - and _")
     _table(kind)
@@ -627,7 +628,7 @@ def add_media(con: sqlite3.Connection, media_dir: str, kind: str, uid: str, name
                         (uid, sha)).fetchone()
     if again:   # the same file sent again (a phone that never heard the first answer): kept once
         return {"uid": again[0], "name": again[1], "kind": again[2], "caption": again[3]}
-    muid = uuid.uuid4().hex
+    muid = _ids.uuid4().hex
     fname = "%s.%s" % (muid, ext)
     os.makedirs(media_dir, exist_ok=True)
     dest = os.path.join(media_dir, fname)

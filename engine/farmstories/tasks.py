@@ -9,8 +9,9 @@ import datetime as dt
 import json
 import re
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+from . import ids as _ids
 
 DEFAULT_LISTS = (("Farm work", "#3f7d4e"), ("Planting", "#6a9a3a"), ("Errands", "#b0873a"), ("Certification", "#5b7fa6"))
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -149,7 +150,7 @@ def lists(con: sqlite3.Connection) -> List[Dict[str, Any]]:
         now = _now()
         for i, (n, c) in enumerate(DEFAULT_LISTS):
             con.execute("INSERT INTO task_lists (uid, name, colour, sort, created_at, updated_at, device_uid) "
-                        "VALUES (?,?,?,?,?,?,'desktop')", (str(uuid.uuid4()), n, c, i, now, now))
+                        "VALUES (?,?,?,?,?,?,'desktop')", (str(_ids.uuid4()), n, c, i, now, now))
         con.commit()
         return lists(con)
     counts = dict(con.execute("SELECT list_uid, count(*) FROM tasks WHERE status='open' AND deleted_at IS NULL GROUP BY 1"))
@@ -171,7 +172,7 @@ def save_list(con: sqlite3.Connection, body: Dict[str, Any]) -> List[Dict[str, A
             raise ValueError("name the list")
         n = con.execute("SELECT COALESCE(max(sort),0)+1 FROM task_lists").fetchone()[0]
         con.execute("INSERT INTO task_lists (uid, name, colour, sort, created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,'desktop')",
-                    (str(uuid.uuid4()), name, body.get("colour") or "#6b7a6f", n, now, now))
+                    (str(_ids.uuid4()), name, body.get("colour") or "#6b7a6f", n, now, now))
     con.commit()
     return lists(con)
 
@@ -218,7 +219,7 @@ def add(con: sqlite3.Connection, body: Dict[str, Any], today: Optional[dt.date] 
     src = body.get("source") or "user"
     if src not in ("user", "system", "ai"):
         raise ValueError("source is user, system or ai")
-    uid, now = str(uuid.uuid4()), _now()
+    uid, now = str(_ids.uuid4()), _now()
     attrs = dict(body.get("attrs") or {})
     if body.get("steps"):
         attrs["steps"] = [{"text": str(s.get("text") if isinstance(s, dict) else s)[:200], "done": bool(isinstance(s, dict) and s.get("done"))}

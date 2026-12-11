@@ -26,7 +26,7 @@ function backupTone(st: FarmStatus | null): 'none' | 'ok' | 'old' | 'bad' {
   return Date.now() - new Date(b.at).getTime() > DAY ? 'old' : 'ok'
 }
 
-export function WhereFarm({ settings, live, away }: { settings: Settings; live: boolean; away?: string | null }) {
+export function WhereFarm({ settings, live, away, onServerCopy, onSendBack }: { settings: Settings; live: boolean; away?: string | null; onServerCopy?: boolean; onSendBack?: () => void }) {
   const [st, setSt] = useState<FarmStatus | null>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -52,12 +52,12 @@ export function WhereFarm({ settings, live, away }: { settings: Settings; live: 
           {tone === 'bad' ? ' · backup failed' : tone === 'old' ? ' · backup old' : ''}
         </small>
       </button>
-      {open && <WhereSheet settings={settings} st={st} onClose={() => setOpen(false)} onChanged={() => farmStatus(settings).then(setSt).catch(() => {})} />}
+      {open && <WhereSheet settings={settings} st={st} onClose={() => setOpen(false)} onChanged={() => farmStatus(settings).then(setSt).catch(() => {})} onServerCopy={onServerCopy} onSendBack={onSendBack} />}
     </>
   )
 }
 
-function WhereSheet({ settings, st, onClose, onChanged }: { settings: Settings; st: FarmStatus; onClose: () => void; onChanged: () => void }) {
+function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack }: { settings: Settings; st: FarmStatus; onClose: () => void; onChanged: () => void; onServerCopy?: boolean; onSendBack?: () => void }) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', on)
@@ -81,13 +81,31 @@ function WhereSheet({ settings, st, onClose, onChanged }: { settings: Settings; 
         <h2>Where is my farm</h2>
         {err && <p className="err">{err}</p>}
         <section>
-          <h3>{st.where === 'server' ? 'On your server' : 'On this computer'}</h3>
-          <p className="hint">
-            {st.where === 'server'
-              ? <>The server has the farm{st.handed_at ? ` since ${when(st.handed_at)}` : ''}. Phones and browsers sync with it; the copy on your computer is locked until you bring it home (<code>scripts/farm-server.sh back</code>).</>
-              : <>This computer has the farm{st.back_at ? `, home since ${when(st.back_at)}` : ''}. Phones sync with it here{st.server_url ? ', or through your server while it stands in' : ''}.</>}
-          </p>
-          {st.server_url && <p className="hint">Server: <code>{st.server_url}</code>{st.handed_at && <> · last sent {when(st.handed_at)}</>}{st.back_at && <> · last brought home {when(st.back_at)}</>}</p>}
+          <h3>Where the farm lives, in order</h3>
+          <ol className="where-order">
+            <li className="home">
+              <b>{st.where === 'server' ? 'Your server' : 'This computer'}</b> <span className="tag">the home: in charge</span>
+              <small>{st.where === 'server'
+                ? <>Has the farm{st.handed_at ? ` since ${when(st.handed_at)}` : ''}{st.server_url ? <> · <code>{st.server_url}</code></> : null}. Every copy sends its changes here.</>
+                : <>Has the farm{st.back_at ? `, home since ${when(st.back_at)}` : ''}. Phones sync with it here{st.server_url ? ', or through your server while it stands in' : ''}.</>}</small>
+            </li>
+            {st.where === 'server' && onServerCopy && <li>
+              <b>This computer</b> <span className="tag soft">a copy</span>
+              <small>You work on it at once; changes go to the server behind the scenes. Offline, it keeps working and sends them when the server is back.</small>
+            </li>}
+            {st.devices.map((d) => <li key={d.uid}>
+              <b>{d.name ?? (d.kind === 'phone' ? 'A phone' : 'A computer')}</b> <span className="tag soft">a copy</span>
+              <small>last synced {ago(d.last_sync ?? d.last_seen)}{d.waiting ? ` · ${d.waiting} change${d.waiting > 1 ? 's' : ''} still on it` : ''}</small>
+            </li>)}
+          </ol>
+          {st.where === 'server' && onServerCopy && <>
+            <p className="hint">If the server is giving trouble, make this computer the home: the farm comes here, and the server stops taking changes. You can send it back to the server later.</p>
+            <button type="button" className="ghost" onClick={() => { onClose(); window.dispatchEvent(new Event('farmstories-take-home')) }}>Make this computer the home…</button>
+          </>}
+          {st.where === 'computer' && onSendBack && <>
+            <p className="hint">{st.server_url ? 'Send the farm back to your server and make it the home again: this computer then keeps a copy and works on it.' : 'Put the farm on your own server and make that the home: this computer then keeps a copy and works on it.'}</p>
+            <button type="button" className="ghost" onClick={() => { onClose(); onSendBack() }}>{st.server_url ? 'Make the server the home again…' : 'Send the farm to my server…'}</button>
+          </>}
         </section>
         <section>
           <h3>Backups</h3>

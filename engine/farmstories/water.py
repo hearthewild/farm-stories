@@ -21,13 +21,13 @@ import math
 import os
 import re
 import sqlite3
-import uuid
 import zipfile
 from xml.etree.ElementTree import ParseError as ET_ParseError
 from typing import Any, Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
 from .gpkg import blob_to_geojson, geojson_to_wkb, make_blob
+from . import ids as _ids
 
 # kind -> (table, layer, geometry, label)
 KINDS: Dict[str, Tuple[str, str, str, str]] = {
@@ -329,7 +329,7 @@ def save_work(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
         con.execute("UPDATE %s SET %s WHERE uid=?" % (table, ", ".join(sets)), vals + [body["uid"]])
         uid = body["uid"]
     else:
-        uid = str(uuid.uuid4())
+        uid = str(_ids.uuid4())
         a.setdefault("water_state", "planned")
         con.execute("INSERT INTO %s (layer, name, notes, attrs, geom, uid, created_at, updated_at, device_uid) "
                     "VALUES (?,?,?,?,?,?,?,?,'desktop')" % table,
@@ -365,7 +365,7 @@ def add_reading(con: sqlite3.Connection, uid: str, body: Dict[str, Any]) -> Dict
     now = _now()
     con.execute("INSERT INTO readings (source_uid, at, metric, value, unit, attrs, uid, created_at, updated_at, device_uid) "
                 "VALUES (?,?,?,?,?,'{}',?,?,?,'desktop')", (uid, at, metric, v, "L/h" if metric.endswith("lph") else "m",
-                                                          str(uuid.uuid4()), now, now))
+                                                          str(_ids.uuid4()), now, now))
     con.commit()
     return {"readings": [{"at": a, "metric": m, "value": x} for a, m, x in con.execute(
         "SELECT at, metric, value FROM readings WHERE source_uid=? AND deleted_at IS NULL ORDER BY at", (uid,))]}

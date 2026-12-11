@@ -15,6 +15,35 @@ const KINDS: [BackupKind, string, string][] = [
 ]
 const WORD: Record<string, string> = { farm: 'farm file', photos: 'photos', videos: 'videos', docs: 'documents', vault: 'vault papers' }
 
+/** Has the try started at `pressed` (ms) finished? Its last_try is at or after the press (minutes), and it isn't running. */
+function tryDone(b: BackupSettings | null, pressed: number): boolean {
+  const t = b?.status.last_try ? new Date(b.status.last_try).getTime() : 0
+  return !!b && !b.status.running && t >= Math.floor(pressed / 6e4) * 6e4
+}
+
+const STAGE: Record<string, string> = { starting: 'Starting', 'checking the drive': 'Checking the drive', 'copying the farm file': 'Copying the farm file',
+  'the farm file': 'Packing the farm file', photos: 'Packing photos', videos: 'Packing videos', docs: 'Packing documents', vault: 'Packing vault papers' }
+
+/** Beside the button: the backup being made (how far it is), or how the one just asked for went. */
+function BackupNow({ b, pressed }: { b: BackupSettings; pressed: number | null }) {
+  const st = b.status
+  if (st.running) {
+    const p = st.progress ?? {}
+    const pct = p.total ? Math.min(100, Math.round(100 * (p.done ?? 0) / p.total)) : 0
+    return (
+      <div className="bk-now" role="status">
+        <span>{STAGE[p.stage ?? ''] ?? 'Backing up'}…{p.total ? ` ${pct}% · ${mb(p.done)} of ${mb(p.total)}` : ''}</span>
+        <progress max={100} value={p.total ? pct : undefined} />
+        <small className="hint">You can keep working; it carries on by itself.</small>
+      </div>)
+  }
+  if (!pressed) return null
+  if (!tryDone(b, pressed)) return <div className="bk-now" role="status"><span>Starting the backup…</span><progress /></div>
+  return st.error
+    ? <p className="bk-now bad" role="alert">This backup didn't work: {st.error}</p>
+    : <p className="bk-now ok" role="status">Backed up just now · {mb(st.bytes)} · {st.file}</p>
+}
+
 export function BackupBox({ settings }: { settings: Settings }) {
   const [b, setB] = useState<BackupSettings | null>(null)
   const [pw, setPw] = useState('')
@@ -22,13 +51,15 @@ export function BackupBox({ settings }: { settings: Settings }) {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState('')
   const [open, setOpen] = useState<{ file: string; pw: string } | null>(null)
+  // "Back up now" pressed: when (to tell this try's result from an older one), until its result is shown
+  const [pressed, setPressed] = useState<number | null>(null)
   const load = useCallback(() => getBackup(settings).then(setB).catch((e: Error) => setMsg(e.message)), [settings])
   useEffect(() => { void load() }, [load])
-  useEffect(() => {                                  // while a backup is being made, look again every few seconds
-    if (!b?.status.running) return
-    const t = window.setTimeout(() => void load(), 3000)
+  useEffect(() => {                                  // while a backup is being made, look again every second
+    if (!b?.status.running && !(pressed && Date.now() - pressed < 15e3 && !tryDone(b, pressed))) return
+    const t = window.setTimeout(() => void load(), 1000)
     return () => window.clearTimeout(t)
-  }, [b, load])
+  }, [b, load, pressed])
   if (!b) return msg ? <p className="err">{msg}</p> : null
   const save = async (patch: Partial<BackupSettings> & { password?: string }, said = 'Saved.') => {
     setBusy('save'); setMsg('')
@@ -46,7 +77,7 @@ export function BackupBox({ settings }: { settings: Settings }) {
 
       <div className="bk-status">
         {st.running ? <span className="tag">Making a backup now…</span>
-          : st.error ? <span className="tag warn">Last try {when(st.last_try)} failed: {st.error}</span>
+          : st.error ? <span className="tag warn">{st.last_ok ? `Last backup ${when(st.last_ok)}. ` : 'No backup made yet. '}The try at {when(st.last_try)} didn't work: {st.error}</span>
           : st.last_ok ? <span className="tag ok">Last backup {when(st.last_ok)} · {mb(st.bytes)} · {(st.has ?? []).map((k) => WORD[k]).join(', ')}</span>
           : <span className="tag">No backup yet</span>}
         {b.next && !st.running && <span className="hint">Next: {b.next === 'now' ? 'within 20 minutes' : when(b.next)}</span>}
@@ -92,8 +123,10 @@ export function BackupBox({ settings }: { settings: Settings }) {
         <button type="button" className="ghost" disabled={!pw || pw !== pw2 || busy !== ''} onClick={() => void save({ password: pw }, 'Backup password saved.').then(() => { setPw(''); setPw2('') })}>
           {pw && pw2 && pw !== pw2 ? "The two don't match" : 'Save the password'}</button>
         <button type="button" className="primary" disabled={!b.folder || !b.password_set || !!st.running}
-          onClick={() => { setMsg(''); void runBackup(settings).then(() => window.setTimeout(() => void load(), 800)).catch((e: Error) => setMsg(e.message)) }}>Back up now</button>
+          onClick={() => { setMsg(''); setPressed(Date.now()); void runBackup(settings).then(() => load()).catch((e: Error) => { setPressed(null); setMsg(e.message) }) }}>
+          {st.running ? 'Backing up…' : 'Back up now'}</button>
       </div>
+      <BackupNow b={b} pressed={pressed} />
       {msg && <p className="hint">{msg}</p>}
 
       {b.backups.length > 0 && <>

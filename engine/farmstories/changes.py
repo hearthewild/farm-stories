@@ -20,8 +20,9 @@ import datetime as dt
 import json
 import sqlite3
 import threading
-import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+from . import ids as _ids
 
 BLOB = "\x01b:"
 SKIP = {"change_actions", "change_rows", "import_runs"}
@@ -116,7 +117,7 @@ _local = threading.local()
 
 def start(device: str, route: str, kind: str = "do", undoes: Optional[int] = None, label: Optional[str] = None) -> str:
     """Begin recording for this thread (one request). Returns its key."""
-    _local.ctx = {"key": uuid.uuid4().hex, "device": device or None, "route": route, "kind": kind, "undoes": undoes,
+    _local.ctx = {"key": _ids.uuid4().hex, "device": device or None, "route": route, "kind": kind, "undoes": undoes,
                   "label": label, "done": None}
     return _local.ctx["key"]
 

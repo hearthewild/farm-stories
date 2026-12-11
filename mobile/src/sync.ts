@@ -8,7 +8,7 @@ import { fetchGlance, keepGlance } from './lib/glance'
 import {
   Plant, cacheDiary, cacheFarmMap, cachePlants, dayString, diaryPhotoSent, diarySent, localPlants, localShapes, markMapSynced, deviceUid,
   markEventsSynced, markMediaSynced, recordPhotoSent, recordRefused, recordSent, rehomeDiary, unsentRecords, unsentTicks, tickSent, unsentDiary, unsentDiaryPhotos, unsyncedEntries, unsyncedMedia,
-  pendingCount, mapPending, diaryPending, setSetting,
+  pendingCount, mapPending, diaryPending, setSetting, getSetting, plantCount,
 } from './db'
 
 /** A photo or video kept by this app, found again if iOS moved the app's folder: an update or a reinstall (a free
@@ -63,6 +63,33 @@ export async function call<T>(base: string, path: string, code: string | null, i
     }
     if (r.status === 401) throw new Error('The pairing code is not right. Check it on the computer.')
     if (!r.ok) throw Object.assign(new Error(body.error || `Computer said ${r.status}`), { status: r.status, home: body.home })
+    return body as T
+  } catch (e) {
+    if (ctrl.signal.aborted || (e as Error).name === 'AbortError') throw new Error(`The computer took too long to answer (over ${Math.round(wait / 1000)} s). Check it is on and try again.`)
+    if (e instanceof TypeError) throw new Error('Could not reach the computer. Check the address and that sync is running.')
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** A whole-farm answer (the map, the plant list) asked for with the tag of the copy the phone has: null when the
+ *  farm says nothing changed (304), so nothing is downloaded. A farm on an older engine just answers in full. */
+export async function callKept<T>(base: string, path: string, code: string, wait: number): Promise<T | null> {
+  const key = `etag:${path}`
+  const tag = getSetting(key)
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), wait)
+  try {
+    const r = await fetch(base + path, { headers: { 'X-Farm-Code': code, ...who(), ...(tag ? { 'If-None-Match': tag } : {}) }, signal: ctrl.signal })
+    if (r.status === 304) return null
+    if (r.status === 401) throw new Error('The pairing code is not right. Check it on the computer.')
+    const text = await r.text()
+    let body: any
+    try { body = JSON.parse(text) } catch { throw new Error('The answer from the computer was cut short. Try Sync again.') }
+    if (!r.ok) throw Object.assign(new Error(body.error || `Computer said ${r.status}`), { status: r.status, home: body.home })
+    const et = r.headers.get('ETag')
+    setSetting(key, et ?? '')
     return body as T
   } catch (e) {
     if (ctrl.signal.aborted || (e as Error).name === 'AbortError') throw new Error(`The computer took too long to answer (over ${Math.round(wait / 1000)} s). Check it is on and try again.`)
@@ -225,19 +252,21 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   const records = await syncRecords(base, code, onStep, refused)
 
   onStep('Getting the plant list and the farm map…')
-  const plants = await call<{ plants: Plant[] }>(base, '/sync/plants', code, {}, 90000)
-  cachePlants(plants.plants)
-  const all = await call<Record<string, unknown>>(base, '/farm/all.json', code, {}, 120000)
-  if (!all['spots.geojson'] || !all['areas.geojson']) throw new Error('The farm map came back empty. Try Sync again.')
+  // another farm than last time: never keep its tags (the copies on the phone are of the old one)
+  if (getSetting('synced_farm') && getSetting('synced_farm') !== hello.farm) { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }
+  const plants = await callKept<{ plants: Plant[] }>(base, '/sync/plants', code, 90000)
+  if (plants) cachePlants(plants.plants)
+  const all = await callKept<Record<string, unknown>>(base, '/farm/all.json', code, 120000)
+  if (all && (!all['spots.geojson'] || !all['areas.geojson'])) { setSetting('etag:/farm/all.json', ''); throw new Error('The farm map came back empty. Try Sync again.') }
   // the lists the phone's forms pick from: people, crops, blocks, plants, money kinds
   const places = await call<Record<string, unknown>>(base, '/work/places', code).catch(() => null)
   if (places) cacheFarmMap({ places })
   onStep('Getting the farm at a glance…')
   keepGlance(await fetchGlance((path) => call(base, path, code)))
   // the map, and every plant's story, to read in the field with no signal
-  cacheFarmMap({ areas: all['areas.geojson'], lines: all['lines.geojson'], spots: all['spots.geojson'], plantings: all['plantings.json'] ?? {}, farm: all.farm ?? hello.farm })
+  if (all) cacheFarmMap({ areas: all['areas.geojson'], lines: all['lines.geojson'], spots: all['spots.geojson'], plantings: all['plantings.json'] ?? {}, farm: all.farm ?? hello.farm })
   setSetting('synced_farm', hello.farm)   // the farm this phone syncs with: a quiet sync goes only to it
-  return { farm: hello.farm, sent, media: uploaded, plants: plants.plants.length, mapped, refused, diary, records }
+  return { farm: hello.farm, sent, media: uploaded, plants: plants ? plants.plants.length : plantCount(), mapped, refused, diary, records }
 }
 
 const NAMES: Record<string, string> = { harvest_lots: 'harvest', work_days: 'work day', expenses: 'expense' }

@@ -13,12 +13,12 @@ import io
 import json
 import re
 import sqlite3
-import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from . import docs as _docs
 from . import journal as _journal
 from . import planner as _planner
+from . import ids as _ids
 
 READABLE = ("soil_report", "certificate", "land_paper", "contour_map", "survey_map", "site")
 NEVER = ("community",)
@@ -241,7 +241,7 @@ def accept(con: sqlite3.Connection, uid: str, data: Dict[str, Any], vault_dir: O
                      "npk_unit": s.get("units") or data.get("npk_unit")}
             con.execute("INSERT INTO soil_tests (uid, day, doc_uid, sample, area_uid, ph, ec, oc_pct, n, p, k, attrs, "
                         "created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'desktop')",
-                        (str(uuid.uuid4()), day, uid, s.get("sample"), where.get(s.get("sample") or ""),
+                        (str(_ids.uuid4()), day, uid, s.get("sample"), where.get(s.get("sample") or ""),
                          f.get("ph"), f.get("ec"), f.get("oc_pct"),
                          f.get("n"), f.get("p"), f.get("k"), json.dumps({k: v for k, v in attrs.items() if v}), now, now))
             n += 1
@@ -259,7 +259,7 @@ def accept(con: sqlite3.Connection, uid: str, data: Dict[str, Any], vault_dir: O
         con.execute("UPDATE land_parcels SET deleted_at=? WHERE doc_uid=? AND deleted_at IS NULL", (now, uid))
         n = 0
         for p in data.get("parcels") or []:
-            pid = str(uuid.uuid4())
+            pid = str(_ids.uuid4())
             ha = _num(p.get("extent_ha"))
             if ha is None and _num(p.get("extent_acres")) is not None:
                 ha = round(_num(p.get("extent_acres")) / 2.4711, 4)

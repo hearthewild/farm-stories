@@ -25,9 +25,9 @@ import datetime as _dt
 import json
 import re
 import sqlite3
-import uuid
 
 from . import plantdb as _plantdb
+from . import ids as _ids
 from typing import Any, Dict, List, Optional, Tuple
 
 MODELS = {
@@ -46,7 +46,7 @@ def _now() -> str:
 
 
 def _uid() -> str:
-    return str(uuid.uuid4())
+    return str(_ids.uuid4())
 
 
 def get_model(con: sqlite3.Connection) -> str:
@@ -801,7 +801,7 @@ def add_media(con: sqlite3.Connection, media_dir: str, uid: str, name: str, data
                        (uid, sha)).fetchone()
     if same:
         return {"uid": same[0], "name": same[1], "kind": same[2], "caption": same[3], "taken_at": same[4]}
-    muid = uuid.uuid4().hex
+    muid = _ids.uuid4().hex
     fname = "%s.%s" % (muid, ext)
     os.makedirs(media_dir, exist_ok=True)
     dest = os.path.join(media_dir, fname)

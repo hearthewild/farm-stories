@@ -8,8 +8,9 @@ import json
 import os
 import re
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional
+
+from . import ids as _ids
 
 KINDS = {
     "certificate": "Certificate",
@@ -147,7 +148,7 @@ def add(con: sqlite3.Connection, media_dir: str, meta: Dict[str, Any], name: str
             _move(con, d, kind, media_dir, vault_dir)
             return dict(one(con, d["uid"], vault_dir), duplicate=True, moved_to_vault=True)
         return dict(d, duplicate=True)
-    uid, now = str(uuid.uuid4()), _now()
+    uid, now = str(_ids.uuid4()), _now()
     title = str(meta.get("title") or re.sub(r"[_-]+", " ", os.path.splitext(os.path.basename(name))[0])).strip()[:200]
     clean = re.sub(r"[^\w .,()&+-]", "", os.path.basename(name))[:160]
     # The farm's real name stays out of plain titles, file names and tags (it may be in a downloaded folder's names).

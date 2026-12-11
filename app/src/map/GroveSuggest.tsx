@@ -31,7 +31,12 @@ export function GroveSuggest({ settings, map, onDone, onCancel }: {
     suggestGroves(settings, by, sending).then((r) => {
       if (!live) return
       setS(r); setOff(new Set()); setNames({}); setErr('')
-    }).catch((e: Error) => { if (live) setErr(e.message) })
+    }).catch((e: Error) => {
+      // a farm server on an older engine has no grove suggestions yet: say so, not "not found"
+      if (live) setErr(/^not found$|said 404/i.test(e.message)
+        ? 'Your farm server runs an older Farm Stories, which can’t suggest groves yet. It will once the server is updated.'
+        : e.message)
+    })
     return () => { live = false }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, key])

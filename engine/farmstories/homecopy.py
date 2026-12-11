@@ -62,6 +62,8 @@ PIECE = 64 * 1024
 MAX_RUN = 64                      # pieces per request (4 MB)
 REFRESH_EVERY = 15 * 60           # seconds between copies while online
 PROBE_EVERY = 20                  # seconds between "is the server back?" while offline
+LOOK_EVERY = 15                   # local-first: seconds between "has the farm changed?" (its /sync/stamp)
+TOKEN_BASE = 1_000_000_000        # the numbers the app is given for changes made on the copy (Front.remember_change)
 COPY_MIN_AGE = 60                 # the server makes its consistent copy again at most once a minute
 SETS = ("media", "vault")
 _NAME = re.compile(r"^(?:[A-Za-z0-9_][A-Za-z0-9_. ()+,-]{0,160}/)?[A-Za-z0-9_][A-Za-z0-9_. ()+,-]{0,200}$")
@@ -878,8 +880,36 @@ def offline_ok(method: str, path: str) -> bool:
     return any(m == method and rx.match(p) for m, rx in OFFLINE_OK)
 
 
-def give_ids(method: str, path: str, body: bytes) -> Optional[bytes]:
-    """New records get their id here, so the server keeps the same one. None: not a new record (refused offline)."""
+# Local-first (the server makes the same ids for the same change, ids.py): the everyday changes are made on this
+# computer's copy at once and sent behind the scenes, online as well as offline. Anything else (reading papers with
+# AI, imports, fetching from outside, settings, backups, the vault, moving the farm's home) still goes to the farm
+# and waits for it, so it is never done twice.
+_U = r"[0-9a-zA-Z_-]{6,64}"
+LOCAL_FIRST: List[Tuple[str, re.Pattern]] = OFFLINE_OK + [(m, re.compile(p)) for m, p in [
+    ("POST", r"^/map/(split|merge)$"), ("POST", r"^/map/shapes/(areas|spots|lines)/%s/revert$" % _U),
+    ("PUT", r"^/map/shapes/(areas|spots|lines)/%s$" % _U), ("DELETE", r"^/map/shapes/(areas|spots|lines)/%s$" % _U),
+    ("PUT", r"^/plants/%s$" % _U), ("DELETE", r"^/plants/%s$" % _U), ("DELETE", r"^/plants/%s/moments/%s$" % (_U, _U)),
+    ("PUT", r"^/book/[a-z_]+/%s$" % _U), ("DELETE", r"^/book/[a-z_]+/%s$" % _U), ("DELETE", r"^/book/media/%s$" % _U),
+    ("DELETE", r"^/journal/[0-9a-zA-Z-]{8,64}$"),
+    ("POST", r"^/tasks$"), ("PUT", r"^/tasks/%s$" % _U), ("DELETE", r"^/tasks/%s$" % _U),
+    ("POST", r"^/tasks/%s/(done|undo)$" % _U),
+    ("POST", r"^/expenses$"), ("PUT", r"^/expenses/%s$" % _U), ("DELETE", r"^/expenses/%s$" % _U),
+    ("PUT", r"^/expenses/%s/receipt$" % _U), ("DELETE", r"^/expenses/receipt/%s$" % _U),
+    ("POST", r"^/work/nursery/%s/plant$" % _U), ("POST", r"^/work/pipes$"), ("PUT", r"^/work/pipes/%s$" % _U),
+    ("DELETE", r"^/work/pipes/%s$" % _U),
+    ("PUT", r"^/certs/(item|cert)$"), ("POST", r"^/inspection/mark$"),
+    ("POST", r"^/changes(/\d{1,12})?/(undo|redo)$"),
+]]
+
+
+def local_first_ok(method: str, path: str) -> bool:
+    p = path.split("?", 1)[0]
+    return any(m == method and rx.match(p) for m, rx in LOCAL_FIRST)
+
+
+def give_ids(method: str, path: str, body: bytes, same_ids: bool = False) -> Optional[bytes]:
+    """New records get their id here, so the server keeps the same one. None: not a new record (refused offline,
+    unless the server makes the same ids for the same change: then changing what is there is fine too)."""
     p = path.split("?", 1)[0]
     if method != "POST" or p not in ("/journal", "/map/plant", "/map/shapes") and not p.startswith("/book/"):
         return body
@@ -896,7 +926,7 @@ def give_ids(method: str, path: str, body: bytes) -> Optional[bytes]:
         d.setdefault("spot_uid", uuid.uuid4().hex)
     elif p == "/map/shapes":
         if d.get("uid"):
-            return None   # changing a shape that is there: needs the farm
+            return body if same_ids else None   # changing a shape that is there: needs the farm, or the same ids
         d["uid"] = uuid.uuid4().hex
     else:
         d.setdefault("uid", uuid.uuid4().hex)
@@ -919,8 +949,9 @@ class Outbox:
         c.row_factory = sqlite3.Row
         return c
 
-    def add(self, method: str, path: str, headers: Dict[str, str], body: bytes, label: str) -> str:
-        oid = str(uuid.uuid4())
+    def add(self, method: str, path: str, headers: Dict[str, str], body: bytes, label: str,
+            oid: Optional[str] = None) -> str:
+        oid = oid or str(uuid.uuid4())
         c = self._c()
         try:
             c.execute("INSERT INTO outbox (id, at, method, path, headers, body, label) VALUES (?,?,?,?,?,?,?)",
@@ -972,13 +1003,20 @@ class Outbox:
     def waiting(self) -> int:
         return sum(1 for x in self.items() if x["state"] == "waiting")
 
+    def failed_count(self) -> int:
+        return sum(1 for x in self.items() if x["state"] == "failed")
+
 
 def _label(method: str, path: str) -> str:
     p = path.split("?", 1)[0]
     for rx, text in [(r"^/journal", "Journal"), (r"^/book/([a-z_]+)", "A record ({0})"), (r"^/map/plant", "A new plant"),
                      (r"^/map/shapes|^/sync/shapes", "A new shape on the map"), (r"^/docs/upload", "A paper"),
                      (r"^/sync/events", "Field notes"), (r"^/sync/media|/media$", "A photo"),
-                     (r"^/sync/vault", "A vault paper")]:
+                     (r"^/sync/vault", "A vault paper"), (r"^/map/(split|merge)", "Areas split or joined"),
+                     (r"^/map/shapes/\w+/[^/]+/revert", "A shape put back"), (r"^/map/shapes/", "A shape changed"),
+                     (r"^/plants/", "A plant changed"), (r"^/tasks", "A task"), (r"^/expenses", "Money and bills"),
+                     (r"^/work/nursery", "Plants out of the nursery"), (r"^/work/pipes", "Watering and pipes"),
+                     (r"^/certs|^/inspection", "Certification"), (r"^/changes", "Undo or redo")]:
         m = re.match(rx, p)
         if m:
             return text.format(*(g.replace("_", " ") for g in m.groups()))
@@ -1020,7 +1058,7 @@ class _Gate:
 
 
 PASS_HEADERS = ("content-type", "x-device", "x-device-name", "x-device-kind", "x-app-version", "x-base-rev",
-                "x-waiting", "x-outbox-id")
+                "x-waiting", "x-outbox-id", "x-id-seed")
 BACK_HEADERS = ("content-type", "content-disposition", "x-change", "x-change-label", "cache-control")
 
 
@@ -1046,6 +1084,13 @@ class Front:
         self.busy: Optional[str] = None
         self.mu = threading.Lock()   # one refresh / move at a time
         self.moved: Optional[Dict[str, Any]] = None
+        # local-first: the server makes the same ids for the same change (its /sync/hello says same_ids), kept from
+        # the last time it answered so offline changes can go further too
+        self.same_ids = bool(self.copy.state.get("same_ids"))
+        self.writes = 0                         # changes made on the copy: a refresh started before one is dropped
+        # a change made on the copy is shown to the app as TOKEN_BASE + n, tied to its key (the same on the farm): the
+        # copy's own numbers become the farm's at the next copy, so a number kept for "Undo" must not depend on them
+        self.change_keys: Dict[int, str] = {}
         if os.path.isfile(self.copy.farm):
             self.start_inner()
 
@@ -1117,6 +1162,41 @@ class Front:
             return False
 
     # -------------------------------------------------- keeping the copy fresh
+    def remember_change(self, cid: int) -> Optional[int]:
+        """The number the app is given for the copy's change cid: TOKEN_BASE + n, tied to the change's key."""
+        c = sqlite3.connect(self.copy.farm, timeout=30)
+        try:
+            r = c.execute("SELECT key FROM change_actions WHERE id=?", (cid,)).fetchone()
+        finally:
+            c.close()
+        if not r:
+            return None
+        tok = TOKEN_BASE + len(self.change_keys) + 1
+        while tok in self.change_keys:
+            tok += 1
+        self.change_keys[tok] = str(r[0])
+        return tok
+
+    def undo_key(self, cid: Optional[int], want: str) -> Optional[str]:
+        """The key of the change an undo/redo on the copy names (cid) or would take (the latest)."""
+        if cid is not None and cid >= TOKEN_BASE:
+            return self.change_keys.get(cid)
+        from . import changes as _changes
+        c = sqlite3.connect(self.copy.farm, timeout=30)
+        c.row_factory = sqlite3.Row
+        try:
+            if cid is not None:
+                r = c.execute("SELECT key FROM change_actions WHERE id=?", (cid,)).fetchone()
+                return str(r[0]) if r else None
+            a = _changes.next_undo(c) if want == "undo" else _changes.next_redo(c)
+            return str(a["key"]) if a else None
+        finally:
+            c.close()
+
+    @property
+    def local_first(self) -> bool:
+        return self.same_ids and self.inner is not None and not self.moved and not os.environ.get("FARMSTORIES_NO_LOCAL_FIRST")
+
     def state(self) -> Dict[str, Any]:
         s = self.copy.state
         return {"mode": "server", "server": self.remote.url, "online": self.online, "copied_at": s.get("copied_at"),
@@ -1125,7 +1205,8 @@ class Front:
                 "waiting": self.outbox.waiting(), "home": s.get("home"), "moved": self.moved,
                 "computer": self.remote.name, "folder": self.copy.dir, "file": self.copy.farm, "computer_code": self.known_code(),
                 "pairing_code": self.pairing_code(),
-                "code_refused": self.code_refused}
+                "code_refused": self.code_refused, "local_first": self.local_first,
+                "failed": self.outbox.failed_count()}
 
     def keeper(self) -> None:
         while not self.stopping.is_set():
@@ -1134,7 +1215,7 @@ class Front:
             except Exception as ex:  # noqa: BLE001 - the loop goes on
                 self.last_error = str(ex)
                 print("copy: %s" % ex)
-            self.wake.wait(PROBE_EVERY)
+            self.wake.wait(LOOK_EVERY if self.local_first and self.online else PROBE_EVERY)
             self.wake.clear()
 
     def check(self) -> Optional[Dict[str, Any]]:
@@ -1159,6 +1240,15 @@ class Front:
             self.last_error = None if self.inner is not None else "The server answered %d." % st
             return None
         self.last_error = None
+        try:
+            st2, hello = self.remote.json("GET", "/sync/hello", timeout=10)
+            same = st2 == 200 and isinstance(hello, dict) and hello.get("same_ids") == 1
+        except Offline:
+            same = self.same_ids
+        if same != self.same_ids:
+            self.same_ids = same
+            self.copy.state["same_ids"] = same
+            self.copy.save()
         return home
 
     def tick(self) -> None:
@@ -1172,6 +1262,15 @@ class Front:
         self.copy.save()
         self.send_outbox()
         due = time.time() - float(self.copy.state.get("copied_ts") or 0) > REFRESH_EVERY
+        if self.local_first and not due:
+            # has the farm changed since the copy (a phone, the server's own jobs)? Only then copy the changed pieces
+            try:
+                st, got = self.remote.json("GET", "/sync/stamp", timeout=10)
+                if st == 200 and isinstance(got, dict) and got.get("stamp") != self.copy.state.get("stamp"):
+                    due = True
+            except Offline:
+                self.online = False
+                return
         if (due or self.inner is None or self.copy.state.get("want")) and self.outbox.waiting() == 0:
             self.refresh()
 
@@ -1179,8 +1278,19 @@ class Front:
         with self.mu:
             self.busy = "copying"
             try:
+                stamp = None
+                try:
+                    st, got = self.remote.json("GET", "/sync/stamp", timeout=10)
+                    stamp = got.get("stamp") if st == 200 and isinstance(got, dict) else None
+                except Offline:
+                    pass
+                made = self.writes
                 new, info = self.copy.fetch_farm(self.remote, self.seeds)
-                self.swap(new)
+                if not self.swap(new, made):
+                    self.copy.state["want"] = True   # a change was made here meanwhile: send it, then copy again
+                    self.wake.set()
+                    return
+                self.copy.state["stamp"] = stamp
                 media_seeds = [files_root(s.replace(".on-server", ""), "media") for s in self.seeds]
                 vault_seeds = [files_root(s.replace(".on-server", ""), "vault") for s in self.seeds]
                 self.copy.fetch_files(self.remote, "vault", vault_seeds)
@@ -1193,15 +1303,24 @@ class Front:
                 self.busy = None
                 self.copy.progress = {}
 
-    def swap(self, new: str) -> None:
+    def swap(self, new: str, made: Optional[int] = None) -> bool:
+        """Put the fetched copy in place. False (and nothing changed) when a change was made on the copy since the
+        fetch began (made: the count of changes then): it would vanish until the next copy."""
         self.gate.close()
         try:
+            if made is not None and (self.writes != made or self.outbox.waiting()):
+                try:
+                    os.remove(new)
+                except OSError:
+                    pass
+                return False
             self.stop_inner()
             for x in ("-wal", "-shm"):
                 if os.path.exists(self.copy.farm + x):
                     os.remove(self.copy.farm + x)
             os.replace(new, self.copy.farm)
             self.start_inner()
+            return True
         finally:
             self.gate.open()
 
@@ -1442,6 +1561,8 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
                     q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
                     if q.get("kind") in VAULT_KINDS or q.get("vault") in ("1", "true"):
                         return self.vault_paper(body)
+                if front.local_first and (m == "GET" or local_first_ok(m, self.path)):
+                    return self.offline(m, path, body)   # made here at once; the farm gets it behind the scenes
                 if front.online:
                     try:
                         st, hd, data = front.remote.request(m, self.path, body, self.passed(), timeout=600)
@@ -1466,25 +1587,51 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
             return _send_raw(self, st, hd, data)
 
         def offline(self, m: str, path: str, body: Optional[bytes]) -> None:
+            """On the copy: offline, or online when local-first. A change is made here at once and kept in the outbox,
+            sent with the same X-Id-Seed so the farm makes the same rows."""
             if m == "GET":
                 return self.on_copy(m, body)
-            if not offline_ok(m, self.path):
+            same = front.same_ids
+            if not (local_first_ok(m, self.path) if same else offline_ok(m, self.path)):
                 return _js(self, 503, {"error": "Needs the farm: you are offline. This change can be made once the "
                                        "server answers again.", "offline": True}, {"X-Offline": "1"})
-            fixed = give_ids(m, self.path, body or b"")
+            fixed = give_ids(m, self.path, body or b"", same)
             if fixed is None:
                 return _js(self, 503, {"error": "Needs the farm: you are offline. Changing what is already there "
                                        "waits for the server.", "offline": True}, {"X-Offline": "1"})
+            oid = str(uuid.uuid4())
+            send_path = local_path = self.path
+            mu = re.fullmatch(r"/changes(?:/(\d{1,12}))?/(undo|redo)", path)
             front.gate.enter()
             try:
-                st, hd, data = front.local(m, self.path, fixed, dict(self.headers.items()))
+                if mu:
+                    # undo by the change's key: the copy's numbers are not the farm's
+                    key = front.undo_key(int(mu.group(1)) if mu.group(1) else None, mu.group(2))
+                    if key is None:
+                        return _js(self, 409, {"error": "Nothing to undo." if mu.group(2) == "undo" else "Nothing to redo."})
+                    send_path = local_path = "/changes/k/%s/%s" % (key, mu.group(2))
+                hd_in = dict(self.headers.items())
+                if same:
+                    hd_in["X-Id-Seed"] = oid
+                st, hd, data = front.local(m, local_path, fixed, hd_in)
                 if st < 300:
-                    front.outbox.add(m, self.path, self.passed(), fixed, _label(m, self.path))
+                    kept = self.passed()
+                    if same:
+                        kept["X-Id-Seed"] = oid
+                    front.outbox.add(m, send_path, kept, fixed, _label(m, self.path), oid)
+                    front.writes += 1
+                    if same and hd.get("x-change", "").isdigit():
+                        tok = front.remember_change(int(hd["x-change"]))
+                        if tok:
+                            hd["x-change"] = str(tok)
             finally:
                 front.gate.leave()
-            hd.pop("x-change", None)   # undo is for the farm itself, not the copy
+            if not same:
+                hd.pop("x-change", None)   # undo is for the farm itself, not the copy
             hd["X-Waiting-To-Send"] = str(front.outbox.waiting())
-            hd["X-Offline"] = "1"
+            hd["X-Offline"] = "0" if front.online else "1"
+            if front.online:
+                front.wake.set()           # send it now, behind the scenes
             return _send_raw(self, st, hd, data)
 
         def vault(self, m: str, path: str, body: Optional[bytes]) -> None:

@@ -63,24 +63,33 @@ export function onSynced(f: () => void): () => void { synced.add(f); return () =
 export const waiting = () => { const p = pendingCount(); return p.events + p.media + mapPending() + diaryPending() + recordsPending() + unsentTicks().length }
 
 let lastAuto = 0
-/** At home with something waiting: send it without being asked, at most once every ten minutes. */
+const SEND_AFTER = 10000      // something kept on the phone goes to the farm about this long after, by itself
+const LOOK_EVERY = 2 * 60000  // and the farm's news comes in this often (only what changed travels: the farm says 304)
+/** The farm in reach: send what is waiting and bring in what changed, without being asked and without anyone
+ *  waiting for it (the screens show the phone's own copy at once). */
 async function quietSync() {
   const p = pairing()
-  if (!p || syncing || Date.now() - lastAuto < 10 * 60000 || waiting() === 0) return
+  if (!p || syncing) return
+  const since = Date.now() - lastAuto
+  if (!(waiting() > 0 ? since >= SEND_AFTER : since >= LOOK_EVERY)) return
   lastAuto = Date.now()
   try {
     const r = await runSync(getSetting('laptop_address')!, p.code, () => {})
-    setSetting('last_sync', `Synced with ${r.farm} at ${new Date().toLocaleTimeString()} (on its own, at home): ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
+    setSetting('last_sync', `Synced with ${r.farm} at ${new Date().toLocaleTimeString()} (on its own): ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
   } catch { /* tried again later */ }
 }
 
-/** Knock now and then while the app is open (every minute, and on coming back to it); sync quietly when home. */
+/** Knock now and then while the app is open (every minute, and on coming back to it) and sync quietly when the farm
+ *  answers; something newly kept on the phone is looked for every few seconds and sent within about ten. */
 export function startLiveWatch(): () => void {
   const knock = () => { checkLive(true).then((v) => { if (v) quietSync() }) }
   knock()
   const t = setInterval(() => { if (AppState.currentState === 'active') knock() }, 60000)
-  const sub = AppState.addEventListener('change', (st) => { if (st === 'active') knock() })
-  return () => { clearInterval(t); sub.remove() }
+  const soon = setInterval(() => {
+    if (AppState.currentState === 'active' && !syncing && waiting() > 0 && Date.now() - lastAuto >= SEND_AFTER) knock()
+  }, 5000)
+  const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { lastAuto = 0; knock() } })
+  return () => { clearInterval(t); clearInterval(soon); sub.remove() }
 }
 
 /** True while the computer answers; checks when the screen using it opens. */

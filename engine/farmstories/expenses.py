@@ -14,11 +14,11 @@ import json
 import os
 import re
 import sqlite3
-import uuid
 from typing import Any, Dict, List, Optional
 
 from .certs import PROHIBITED
 from . import currency as _cur
+from . import ids as _ids
 
 KINDS = ("expense", "sale")
 CATEGORIES = {
@@ -209,7 +209,7 @@ def _attrs(d: Dict[str, Any], base: str, old: Optional[Dict[str, Any]] = None, b
 
 def add(con: sqlite3.Connection, body: Dict[str, Any], fetch: Optional[_cur.Fetch] = None) -> Dict[str, Any]:
     base = _cur.settings(con)["base"]
-    uid, now = str(body.get("uid") or uuid.uuid4()), _now()
+    uid, now = str(body.get("uid") or _ids.uuid4()), _now()
     if body.get("uid"):
         if not re.match(r"^[A-Za-z0-9_-]{8,64}$", uid):
             raise ValueError("an expense's id is letters, numbers, - and _")
@@ -282,7 +282,7 @@ def add_receipt(con: sqlite3.Connection, media_dir: str, uid: str, name: str, da
                         (uid, sha)).fetchone()
     if again:   # the same file sent again (a phone that never heard the first answer): kept once
         return {"uid": again[0], "name": again[1], "kind": again[2], "caption": again[3]}
-    muid, now = str(uuid.uuid4()), _now()
+    muid, now = str(_ids.uuid4()), _now()
     fname = "%s.%s" % (muid, ext)
     os.makedirs(media_dir, exist_ok=True)
     dest = os.path.join(media_dir, fname)
