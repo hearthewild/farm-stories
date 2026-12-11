@@ -45,6 +45,10 @@ offered for removal; a road or pond zone on the grove layer is only removed if y
 
 The height measure now says on its first screen how it works and what it needs for a good answer.
 
+**"Which blocks" lists each block once.** A land record named like the plot drawn for it ("Upper" in the papers and
+the "Upper" plot) showed twice; the plot is offered now. Two blocks that really share a name say which is the plot
+and which the grove. The Mac's typing suggestion bubble no longer pops up in the block and plant search boxes.
+
 ## 0.9.4 (beta)
 
 **Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts

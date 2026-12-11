@@ -80,6 +80,13 @@ class FarmWorkTest(unittest.TestCase):
         farmwork.plant_out(self.con, b["uid"], {"count": 10, "area_uid": "blockB"})
         self.assertEqual(book.one(self.con, "nursery_batches", b["uid"])["status"], "planted")
 
+    def test_a_land_record_named_like_a_plot_is_offered_once(self):
+        for uid, layer, name in (("land-up", "land", "Upper"), ("plot-up", "plot", "Upper"), ("land-all", "land", "Total")):
+            self.con.execute("INSERT INTO areas (uid, created_at, updated_at, layer, name, attrs, geom) VALUES (?,?,?,?,?,?,?)",
+                             (uid, "x", "x", layer, name, "{}", square(76.02, 10.0, 0.001) if layer == "plot" else None))
+        names = [(a["name"], a["layer"]) for a in farmwork.places(self.con)["areas"] if a["name"] in ("Upper", "Total")]
+        self.assertEqual(sorted(names), [("Total", "land"), ("Upper", "plot")])   # the plot; a land record of its own name stays
+
     def test_work_days_are_labour_in_the_books_and_profit_per_block(self):
         w = book.add(self.con, "workers", {"name": "Helper A", "day_wage": 600})
         d = book.add(self.con, "work_days", {"day": "2026-12-02", "worker_uid": w["uid"], "days": 1.5, "task": "harvest",

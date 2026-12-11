@@ -81,6 +81,10 @@ function Choice({ f, v, set, places, all, setAll }: { f: Field; v: unknown; set:
 /** Which plants: search the farm's living plants (those of the crop first) and pick one or several. Picking the first
  * fills in the crop and the block if they are empty. */
 /** One or several blocks: chips for those picked, and the farm's blocks to pick from as you type (all of them on focus). */
+// search boxes that pick from the farm's own lists: no browser autofill, and none of the Mac's inline typing
+// suggestions (its "Upp" bubble read as a second entry under the box)
+const NO_SUGGEST = { autoComplete: 'off', autoCorrect: 'off', autoCapitalize: 'off', spellCheck: false, writingsuggestions: 'false' } as Record<string, string | boolean>
+
 function AreasPick({ v, set, places }: { v: string[]; set: (v: unknown) => void; places: Places | null }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -89,18 +93,20 @@ function AreasPick({ v, set, places }: { v: string[]; set: (v: unknown) => void;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const shown = areas.filter((a) => !v.includes(a.uid) && words.every((w) => a.name.toLowerCase().includes(w)))
   const pick = (uid: string) => { set([...v, uid]); setQ('') }
+  // two blocks of one name (a plot and a grove both called "Upper") say which is which
+  const twice = new Set(areas.map((a) => a.name.toLowerCase()).filter((n, i, all) => all.indexOf(n) !== i))
   return (
     <div className="pp">
       <div className="pp-box" onClick={() => setOpen(true)}>
         {v.map((u) => <span key={u} className="pp-chip">▦ {byUid.get(u)?.name ?? 'a block no longer on the map'}
           <button type="button" aria-label="Remove" onClick={(e) => { e.stopPropagation(); set(v.filter((x) => x !== u)) }}>×</button></span>)}
-        <input value={q} placeholder={v.length ? 'Add another block' : 'Type or pick a block'}
+        <input {...NO_SUGGEST} value={q} placeholder={v.length ? 'Add another block' : 'Type or pick a block'}
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (shown[0]) pick(shown[0].uid) } if (e.key === 'Backspace' && !q && v.length) set(v.slice(0, -1)) }} />
       </div>
       {open && shown.length > 0 && (
         <ul className="pp-list" role="listbox">
-          {shown.map((a) => <li key={a.uid}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(a.uid) }}>{a.name}{a.ha ? <small> {num(a.ha, 2)} ha</small> : null}</button></li>)}
+          {shown.map((a) => <li key={a.uid}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(a.uid) }}>{a.name}{a.ha || twice.has(a.name.toLowerCase()) ? <small> {[twice.has(a.name.toLowerCase()) ? a.layer : '', a.ha ? `${num(a.ha, 2)} ha` : ''].filter(Boolean).join(' · ')}</small> : null}</button></li>)}
         </ul>
       )}
       {!areas.length && <small>The farm's blocks are still loading.</small>}
@@ -128,7 +134,7 @@ function PlantsPick({ v, set, places, all, setAll }: { v: string[]; set: (v: unk
       <div className="pp-box" onClick={() => setOpen(true)}>
         {v.map((u) => <span key={u} className="pp-chip">🌱 {byUid.get(u)?.name ?? 'a plant no longer on the farm'}
           <button type="button" aria-label="Remove" onClick={(e) => { e.stopPropagation(); set(v.filter((x) => x !== u)) }}>×</button></span>)}
-        <input value={q} placeholder={v.length ? 'Add another' : crop ? `Which ${crop}? Type a number or a name` : 'Type a plant, a number or a name'}
+        <input {...NO_SUGGEST} value={q} placeholder={v.length ? 'Add another' : crop ? `Which ${crop}? Type a number or a name` : 'Type a plant, a number or a name'}
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (shown[0]) pick(shown[0].uid) } if (e.key === 'Backspace' && !q && v.length) set(v.slice(0, -1)) }} />
       </div>

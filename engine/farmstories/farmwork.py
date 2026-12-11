@@ -948,7 +948,11 @@ def places(con: sqlite3.Connection) -> Dict[str, Any]:
         "WHERE p.deleted_at IS NULL AND COALESCE(s.common_name, p.label) IS NOT NULL")} |
                    {r[0] for r in con.execute("SELECT DISTINCT crop FROM harvest_lots WHERE deleted_at IS NULL")})
     p = pipes(con)
-    return {"areas": sorted([a for a in ar.values() if a["layer"] not in ("irrigation_zone", "road")], key=lambda a: (a["layer"], a["name"] or "")),
+    # a land record (the boundary in the papers) often has the name of the plot drawn for it: one "Upper", the plot
+    named = {(a["name"] or "").strip().lower() for a in ar.values() if a["layer"] != "land"}
+    blocks = [a for a in ar.values() if a["layer"] not in ("irrigation_zone", "road")
+              and not (a["layer"] == "land" and (a["name"] or "").strip().lower() in named)]
+    return {"areas": sorted(blocks, key=lambda a: (a["layer"], a["name"] or "")),
             "crops": crops,
             "species": [{"uid": u, "name": n} for u, n in con.execute(
                 "SELECT uid, COALESCE(common_name, scientific_name) FROM species WHERE deleted_at IS NULL ORDER BY 2")],
