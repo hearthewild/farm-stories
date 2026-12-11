@@ -24,6 +24,11 @@ export function keptFile(path: string): File {
   return f
 }
 
+/** Where the farm was reached, for people: "Vrishabs-Mac-Studio" from http://Vrishabs-Mac-Studio.local:8787. */
+export function syncedWhere(address: string): string {
+  const h = address.trim().replace(/^https?:\/\//i, '').split(/[/:]/)[0] ?? ''
+  return h.replace(/\.local$/i, '')
+}
 export type SyncResult = { farm: string; sent: number; media: number; plants: number; mapped: number; refused: string[]; diary: number; records: number }
 
 const ext = (path: string) => (path.split('?')[0].split('.').pop() || 'jpg').toLowerCase()

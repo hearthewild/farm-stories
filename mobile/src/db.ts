@@ -170,7 +170,7 @@ db.execSync(`
 export type Geo = { type: 'Point' | 'LineString' | 'Polygon'; coordinates: any }
 export type Shape = { uid: string; tbl: 'areas' | 'lines' | 'spots'; layer: string; name: string | null; notes: string | null; geometry: Geo; how: string | null; accuracy_m: number | null; at: string; synced: boolean; refused: string | null }
 /** What else the desktop's form asks, kept as JSON (column `extra`) and sent as it is: the computer reads each. */
-export type PlantExtra = { how?: 'gps' | 'tapped'; source?: string; mother_uid?: string; support_uid?: string; support?: 'none'; height_m?: number; health?: 'Healthy' | 'Stressed'; nickname?: string }
+export type PlantExtra = { place?: boolean; how?: 'gps' | 'tapped'; source?: string; mother_uid?: string; support_uid?: string; support?: 'none'; height_m?: number; health?: 'Healthy' | 'Stressed'; nickname?: string }
 export type NewPlant = { planting_uid: string; spot_uid: string; species: string; variety: string | null; count: number; planted_on: string; lat: number; lon: number; accuracy_m: number | null; notes: string | null; extra?: PlantExtra; at: string; synced: boolean; refused: string | null }
 
 export function saveShape(x: Omit<Shape, 'synced' | 'refused' | 'at'>): void {

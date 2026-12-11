@@ -121,7 +121,7 @@ def _keeps_rows(fn):
     return run
 
 @_keeps_rows
-def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = "") -> Dict[str, Any]:
+def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = "", commit: bool = True) -> Dict[str, Any]:
     """Changes any of a plant's details. Only the fields in `body` change. Returns what changed.
 
     Its own: kind, nickname ("" takes the name away), number (among plants of its kind), count, variety, planted_on,
@@ -139,6 +139,16 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
     body = dict(body)
     new: Dict[str, Any] = {}
     changes: Dict[str, list] = {}
+    # A plant with no place on the map yet (often one from farmOS): {"place": {lon, lat, accuracy_m?, how?, spot_uid?}}
+    # puts it there. A plant still to check on the ground is then found: it is there.
+    place = body.get("place")
+    if place is not None and old["spot_uid"]:
+        if isinstance(place, dict) and place.get("spot_uid") == old["spot_uid"]:
+            place = None   # sent again: it is already there
+        else:
+            raise ValueError("it is already on the map: move it there instead")
+    if place is not None and "checked" not in body and "check" in _attrs(old["attrs"]):
+        body["checked"] = "here"
     # A plant to check on the ground (one only farmOS knew of): {"checked": "here"} or {"checked": "gone"}.
     check = body.get("checked")
     if check is not None:
@@ -279,6 +289,23 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
                 kind_new[col] = v
                 changes[k] = [cur, v]
 
+    if place is not None:
+        if not isinstance(place, dict):
+            raise ValueError("place is {lon, lat}")
+        try:
+            lon, lat = float(place["lon"]), float(place["lat"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("place needs lon and lat")
+        from . import shapes as _shapes
+        spot = _shapes.save_shape(con, {"table": "spots", "uid": place.get("spot_uid"), "layer": "plant_spot",
+                                        "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                                        "accuracy_m": place.get("accuracy_m"),
+                                        "how": "tapped" if place.get("how") == "tapped" else "gps"}, device, commit=False)
+        new["spot_uid"] = spot["uid"]
+        if spot.get("area_uid"):
+            new["area_uid"] = spot["area_uid"]
+        changes["place"] = [None, "on the map"]
+
     if not changes and check is None and health is None:
         return {"uid": uid, "changed": []}
 
@@ -311,7 +338,8 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
                {"health_status": health})
     if rest:
         moment("changed", now, None, {"changes": rest})
-    con.commit()
+    if commit:
+        con.commit()
     out = {"uid": uid, "changed": sorted(changes) + (["checked"] if check is not None else [])
            + (["health"] if health is not None else []),
            "label": new.get("label", old["label"]), "number": new.get("number", old["number"])}

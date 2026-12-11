@@ -6,6 +6,7 @@ import { useFocusEffect } from 'expo-router'
 import { usePalette } from '../theme'
 import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, setSetting } from '../db'
 import { runSync } from '../lib/live'
+import { syncedWhere } from '../sync'
 import { appStyles } from '../ui/styles'
 import { Hero, Rise } from '../ui/look'
 import { useKeyboardScroll } from '../ui/keyboard'
@@ -30,7 +31,7 @@ export function SyncScreen() {
     setBusy(true)
     try {
       const r = await runSync(address, code.trim(), setStatus)
-      const msg = `Synced with ${r.farm} at ${new Date().toLocaleTimeString()}: ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent. ${r.plants} plants and places on this phone.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`
+      const msg = `Synced with ${r.farm} on ${syncedWhere(address)} at ${new Date().toLocaleTimeString()}: ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent. ${r.plants} plants and places on this phone.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`
       setStatus(msg)
       setSetting('last_sync', msg)
     } catch (e) {
@@ -53,10 +54,10 @@ export function SyncScreen() {
       </Hero>
       <Rise i={1} style={[s.card, { gap: 8 }]}>
       <Text style={s.label}>Computer address</Text>
-      <TextInput inputAccessoryViewID={DONE} style={s.input} value={address} onChangeText={setAddress} autoCapitalize="none"
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={address} onChangeText={setAddress} onEndEditing={() => { if (address.trim()) setSetting('laptop_address', address.trim()) }} autoCapitalize="none"
         autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.20:8787" />
       <Text style={s.label}>Pairing code</Text>
-      <TextInput inputAccessoryViewID={DONE} style={s.input} value={code} onChangeText={setCode} autoCapitalize="none"
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={code} onChangeText={setCode} onEndEditing={() => { if (code.trim()) setSetting('pairing_code', code.trim()) }} autoCapitalize="none"
         autoCorrect={false} keyboardType="numbers-and-punctuation" placeholder="1234-5678-9012"
         returnKeyType="go" onSubmitEditing={() => { if (!busy) run() }} />
       <Pressable style={({ pressed }) => [s.save, busy && { opacity: 0.6 }, pressed && s.pressed]} onPress={run} disabled={busy}>

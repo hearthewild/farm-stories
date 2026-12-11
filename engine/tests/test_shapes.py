@@ -77,6 +77,21 @@ class ShapesTest(unittest.TestCase):
         self.assertEqual(hows, ["tapped"])
         self.assertEqual(self.con.execute("SELECT json_extract(attrs,'$.height_m') FROM events WHERE subject_uid='p-000000010' AND kind='measured'").fetchone()[0], 0.6)
 
+    def test_phone_puts_a_plant_the_farm_had_with_no_place_on_the_map(self):
+        shapes.take_batch(self.con, {"plants": [{"planting_uid": "p-fig-000001", "spot_uid": "s-fig-000001", "species": "fig",
+                                                  "lat": 10.0, "lon": 76.0, "planted_on": "2021-06-01"}]}, "phone")
+        self.con.execute("UPDATE plantings SET spot_uid=NULL WHERE uid='p-fig-000001'")   # as a farmOS import comes in
+        self.con.commit()
+        put = {"planting_uid": "p-fig-000001", "place": True, "spot_uid": "s-fig-000002", "species": "fig", "lat": 10.001,
+               "lon": 76.001, "how": "tapped", "planted_on": "2026-12-11"}
+        r = shapes.take_batch(self.con, {"plants": [put]}, "phone")
+        self.assertEqual(r["accepted"], ["p-fig-000001"])
+        self.assertEqual(self.con.execute("SELECT spot_uid, planted_on FROM plantings WHERE uid='p-fig-000001'").fetchone(),
+                         ("s-fig-000002", "2021-06-01"))   # placed, its own day kept, nothing new made
+        self.assertEqual(self.con.execute("SELECT count(*) FROM plantings").fetchone()[0], 1)
+        self.assertEqual(shapes.take_batch(self.con, {"plants": [put]}, "phone")["accepted"], ["p-fig-000001"])  # sent again
+        self.assertEqual(self.con.execute("SELECT count(*) FROM spots WHERE layer='plant_spot'").fetchone()[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

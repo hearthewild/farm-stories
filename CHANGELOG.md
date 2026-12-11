@@ -2,6 +2,12 @@
 
 ## Next (not released yet)
 
+**Put a plant the farm already has on the map, from the phone:** Plant here offers the kind's plants that have no
+place on the map yet (often from farmOS), and saving puts that plant there instead of making a new one.
+
+**Phone Settings and Sync:** Settings shows the farm's current address and last sync; Done on the Sync sheet closes
+it; the address is kept once typed; "Synced with <farm> on <computer>".
+
 **Copy buttons** beside the computer address, pairing code and other codes in Settings: selecting them and pressing ⌘C
 didn't work.
 

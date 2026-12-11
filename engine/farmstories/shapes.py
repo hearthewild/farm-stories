@@ -355,6 +355,13 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
     """A plant at a GPS point: a new plant spot and a planting on it ('Planted' with its day). Repeating with the
     same planting uid changes nothing."""
     puid = str(body.get("planting_uid") or _ids.uuid4().hex)[:64]
+    have = con.execute("SELECT spot_uid FROM plantings WHERE uid=? AND deleted_at IS NULL", (puid,)).fetchone()
+    if have and body.get("place") and not have[0]:
+        # A plant the farm already has but not on the map (often one from farmOS): put it here, nothing new made.
+        from . import plants as _pl
+        _pl.edit(con, puid, {"place": {"lon": body.get("lon"), "lat": body.get("lat"), "accuracy_m": body.get("accuracy_m"),
+                                       "how": body.get("how"), "spot_uid": body.get("spot_uid")}}, device, commit=commit)
+        return {"planting_uid": puid, "placed": True}
     if con.execute("SELECT 1 FROM plantings WHERE uid=?", (puid,)).fetchone():
         return {"planting_uid": puid, "repeat": True}
     what = str(body.get("species") or body.get("what") or "").strip()

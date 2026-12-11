@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import { Directory, File, Paths } from 'expo-file-system'
-import { getSetting, savePlant, saveEntry, setSetting, uid, type PlantExtra } from '../db'
+import { getSetting, localPlants, savePlant, saveEntry, setSetting, uid, type PlantExtra } from '../db'
 import { TITLE, type Palette } from '../theme'
 import { useKeyboardScroll } from '../ui/keyboard'
 import { plantName, plantings } from '../lib/story'
@@ -29,6 +29,8 @@ export type Spot = { lon: number; lat: number; acc: number | null }
 export type PlantDraft = {
   where: 'gps' | 'map'; at: Spot | null
   what: string; variety: string; count: string; day: string; from: string; fromText: string; fromWho?: string; mother: string
+  /** a plant the farm already has but not on the map: this spot is where it stands (nothing new is made) */
+  place?: string
   support: string | null    // null: not chosen yet (the nearest free tree is picked); '' no tree
   height: string; look: '' | 'Healthy' | 'Stressed'; name: string; notes: string
   photo: { uid: string; path: string } | null
@@ -90,6 +92,15 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
     return [...kinds.values()].filter((k) => k.name.toLowerCase().includes(t)).sort((a, b) => Number(!a.name.toLowerCase().startsWith(t)) - Number(!b.name.toLowerCase().startsWith(t))).slice(0, 6)
   }, [d.what, known, kinds])
   const climber = !!known && isClimber(known.form, known.layer)
+  // Plants of this kind the farm has but not on the map (often from farmOS): put one here instead of a new plant.
+  const unplaced = useMemo(() => {
+    if (!known) return []
+    const queued = new Set(localPlants(false).map((p) => p.planting_uid))
+    return Object.entries(all).filter(([u, p]) => (p.common_name || p.label || '').toLowerCase() === known.name.toLowerCase()
+      && (p.status === 'alive' || p.status === 'planned') && !p.spot_uid && !p.support_uid && !queued.has(u))
+      .sort((a, b) => (a[1].number ?? 0) - (b[1].number ?? 0))
+  }, [known, all])
+  const placing = d.place ? all[d.place] : undefined
 
   // A climber goes up a tree: living plants within 15 m that don't climb themselves, nearest first.
   const trees = useMemo(() => {
@@ -148,6 +159,14 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
       ...(climber ? (support ? { support_uid: support } : { support: 'none' as const }) : {}),
       height_m, health: d.look || undefined, nickname: d.name.trim() || undefined,
     }
+    if (placing && d.place) {   // the farm's own plant, put on the map: only the spot travels
+      savePlant({ planting_uid: d.place, spot_uid: uid(), species: what, variety: null, count: 1, planted_on: placing.planted_on ?? d.day,
+        lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, notes: null, extra: { place: true, how: d.where === 'map' ? 'tapped' : 'gps' } })
+      if (d.photo)
+        saveEntry({ uid: uid(), at: new Date().toISOString(), kind: 'observation', subject_label: plantName(placing), subject_uid: d.place,
+          notes: 'Put on the map', lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, media: [{ uid: d.photo.uid, kind: 'photo', path: d.photo.path }] })
+      return onSave(plantName(placing), [d.at.lon, d.at.lat])
+    }
     const planting_uid = uid()
     savePlant({ planting_uid, spot_uid: uid(), species: what, variety: d.variety.trim() || null, count: Math.max(1, parseInt(d.count, 10) || 1),
       planted_on: d.day, lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, notes: d.notes.trim() || null, extra })
@@ -177,10 +196,21 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
         </Text>
       </View>
 
-      <Field c={c} label="What is it?" value={d.what} onChangeText={(t) => set({ what: t, support: null, mother: '' })} placeholder="Black pepper, coffee, silver oak…" onFocus={kb.focus} returnKeyType="next" />
+      <Field c={c} label="What is it?" value={d.what} onChangeText={(t) => set({ what: t, support: null, mother: '', place: undefined })} placeholder="Black pepper, coffee, silver oak…" onFocus={kb.focus} returnKeyType="next" />
       {hints.length > 0 && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -4 }}>
           {hints.map((k) => <Chip key={k.name} c={c} on={false} label={k.name} onPress={() => set({ what: k.name, support: null, mother: '' })} />)}
+        </View>)}
+      {unplaced.length > 0 && (
+        <View style={{ gap: 6, padding: 10, borderRadius: 12, backgroundColor: c.wash }}>
+          <Text style={{ color: c.ink, fontSize: 14 }}>
+            {unplaced.length === 1 ? 'The farm has this one but not on the map. Is this it?' : `The farm has ${unplaced.length} of these not on the map. Is it one of them?`}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {unplaced.map(([u, p]) => <Chip key={u} c={c} on={d.place === u} label={`📍 ${plantName(p)}`} onPress={() => set({ place: d.place === u ? undefined : u })} />)}
+            <Chip c={c} on={!d.place} label="No, a new plant" onPress={() => set({ place: undefined })} />
+          </View>
+          {placing && <Text style={{ color: c.muted, fontSize: 13 }}>Saving puts {plantName(placing)} on the map here. Its day, where it came from and its story stay as the farm has them.</Text>}
         </View>)}
       {d.what.trim() !== '' && !known && hints.length === 0 && <Text style={{ color: c.muted, fontSize: 13, marginTop: -4 }}>New to the farm: the computer adds it to the plant list.</Text>}
 

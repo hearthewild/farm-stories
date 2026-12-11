@@ -5,7 +5,7 @@ import { useFocusEffect } from 'expo-router'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
 import { diaryPending, getSetting, mapPending, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
-import { clean, syncNow, type SyncResult } from '../sync'
+import { clean, syncNow, syncedWhere, type SyncResult } from '../sync'
 
 export type Pairing = { base: string; code: string }
 
@@ -75,7 +75,7 @@ async function quietSync() {
   lastAuto = Date.now()
   try {
     const r = await runSync(getSetting('laptop_address')!, p.code, () => {})
-    setSetting('last_sync', `Synced with ${r.farm} at ${new Date().toLocaleTimeString()} (on its own): ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
+    setSetting('last_sync', `Synced with ${r.farm} on ${syncedWhere(getSetting('laptop_address') ?? '')} at ${new Date().toLocaleTimeString()} (on its own): ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
   } catch { /* tried again later */ }
 }
 

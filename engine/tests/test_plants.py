@@ -71,6 +71,23 @@ class PlantEditTest(unittest.TestCase):
         self.assertEqual(r["changed"], [])
         self.assertEqual(len([e for e in self.story()["events"] if e["kind"] == "changed"]), 1)
 
+    def test_a_plant_with_no_place_is_put_on_the_map(self):
+        c = sqlite3.connect(self.farm)
+        c.execute("UPDATE plantings SET spot_uid=NULL, attrs=? WHERE uid=?", (json.dumps({"check": 1}), self.uid))
+        c.commit(); c.close()
+        st, out = self.req("PUT", "/plants/%s" % self.uid, {"place": {"lon": 75.9, "lat": 12.4, "accuracy_m": 5, "spot_uid": "s-placed-0001"}})
+        self.assertEqual(st, 200, out)
+        self.assertIn("place", out["changed"])
+        self.assertIn("checked", out["changed"])   # one still to check on the ground: found there
+        spot, attrs = self.q("SELECT spot_uid, attrs FROM plantings WHERE uid=?", self.uid)[0]
+        self.assertEqual(spot, "s-placed-0001")
+        self.assertNotIn('"check"', attrs)
+        self.assertEqual(self.q("SELECT layer FROM spots WHERE uid=?", spot)[0][0], "plant_spot")
+        # sent again (a phone's outbox): nothing more; somewhere else: it is already on the map
+        self.assertEqual(self.req("PUT", "/plants/%s" % self.uid, {"place": {"lon": 75.9, "lat": 12.4, "spot_uid": "s-placed-0001"}})[0], 200)
+        self.assertEqual(self.req("PUT", "/plants/%s" % self.uid, {"place": {"lon": 75.8, "lat": 12.3}})[0], 400)
+        self.assertEqual(self.q("SELECT count(*) FROM spots WHERE uid LIKE 's-placed%'")[0][0], 1)
+
     def test_kind_change_relabels(self):
         st, r = self.req("PUT", "/plants/" + self.uid, {"kind": "Banana"})
         self.assertEqual(st, 200)
