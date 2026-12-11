@@ -16,6 +16,13 @@ Everything in the repository is ready: the Store package (`scripts/build_msix.py
 
 ## 1. The Microsoft Store
 
+**Set up (11 Dec 2026):** reserved as *Farm Stories* by *Hear The Wild*, type **MSIX or PWA app**. Store ID
+`9MWPJ9M0JM8R` (<https://apps.microsoft.com/detail/9MWPJ9M0JM8R>, live once certified). Package identity
+`HearTheWild.FarmStories`, publisher `CN=B6997C47-DA1A-4C5A-885D-D1D8BDC37D6F`, display name *Hear The Wild*; family
+name `HearTheWild.FarmStories_1h17v983frtwy`. The three identity values are set as the public repo's variables
+`MSIX_NAME`, `MSIX_PUBLISHER`, `MSIX_PUBLISHER_NAME`. Don't choose "EXE or MSI app": that type needs an installer
+already signed, and links to it instead of taking a file.
+
 1. **Make a developer account.**
    - Go to [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com) and choose **Individual**. It's free.
    - Sign in with a Microsoft account, and verify your identity with an ID document and a selfie, as it asks.
