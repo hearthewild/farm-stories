@@ -7,7 +7,7 @@
 // Everything is saved on the phone at once and goes to the computer with the next sync.
 // Tap a plant to read its story; search finds one by name or number and shows it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { findPlants, plantName } from './lib/story'
@@ -139,7 +139,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     if (at) cam.current?.flyTo({ center: at, zoom: 19.5, duration: 900 })
     else Alert.alert('This plant has no place on the map yet.')
   }
-  const goTo = (planting: string) => { setQ(''); setFound(planting); fly(planting) }
+  const goTo = (planting: string) => { Keyboard.dismiss(); setQ(''); setFound(planting); fly(planting) }   // the keyboard hid the map and the plant
   const [shown, setShown] = useState<string | undefined>()
   if (show !== shown) { setShown(show); if (show) setFound(show) }      // "On the map" from a plant's story
   useEffect(() => { if (show) { fly(show); router.setParams({ show: undefined }) } }, [show])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -220,7 +220,8 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       {!tool && bounds && (
         <View style={s.search}>
           <TextInput value={q} onChangeText={setQ} placeholder="Find a plant: name, kind or number" placeholderTextColor={c.faint}
-            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Find a plant" />
+            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Find a plant"
+            onSubmitEditing={() => (hits.length ? goTo(hits[0][0]) : Keyboard.dismiss())} />
           {hits.map(([u, p]) => (
             <Pressable key={u} onPress={() => goTo(u)} style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
               <Text style={s.hitName} numberOfLines={1}>{plantName(p)}</Text>

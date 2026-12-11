@@ -16,6 +16,9 @@ Signing itself starts once the Store and SignPath accounts are set up ([how](doc
 pictures and privacy answers are written ([how](docs/GOOGLE-PLAY.md)). The app goes on Play once the account is set
 up, first as a test any farmer can join.
 
+**Phone:** picking a plant in the map's search now closes the keyboard, and the keyboard's Search key goes to the
+first plant found.
+
 **Offline AI, set up from the app** ([#42](https://github.com/hearthewild/farm-stories/issues/42)):
 
 - The Journal's settings check whether Ollama is installed and running, and whether a model is there.
