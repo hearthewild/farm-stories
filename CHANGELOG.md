@@ -1,10 +1,14 @@
 # What changed
 
-## Next (not released yet)
+## 0.9.4 (beta)
 
 **Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts
 in the right place. Desktop: "Go to a place" at the top of the farm map. Phone: the map's search box finds plants and,
 when asked, places. Only the words typed go to OpenStreetMap's place search, and only when you press Search.
+
+**Karnataka: a farm's outline from its survey number** (desktop, Map › Survey no.). It asks K-GIS, the state's
+land-map service, only when you press the button, and saves the outline as a farm area. Only whole survey numbers,
+and only in Karnataka for now; [how land records work in other states](docs/LAND-RECORDS.md).
 
 **Phone map on Android, smoother and smaller:**
 - Your position is drawn from the phone's own GPS once a second, with its accuracy circle, instead of the map's

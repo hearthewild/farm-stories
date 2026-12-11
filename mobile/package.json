@@ -1,6 +1,6 @@
 {
   "name": "farm-stories-phone",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "main": "expo-router/entry",
   "dependencies": {
     "@maplibre/maplibre-react-native": "^11.5.2",

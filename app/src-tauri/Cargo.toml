@@ -1,6 +1,6 @@
 [package]
 name = "farm-stories"
-version = "0.9.3"
+version = "0.9.4"
 description = "Farm Stories desktop app"
 authors = ["Hear The Wild"]
 license = "AGPL-3.0-or-later"
