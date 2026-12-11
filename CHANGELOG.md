@@ -1,5 +1,20 @@
 # What changed
 
+## Next (not released yet)
+
+**Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts
+in the right place. Desktop: "Go to a place" at the top of the farm map. Phone: the map's search box finds plants and,
+when asked, places. Only the words typed go to OpenStreetMap's place search, and only when you press Search.
+
+**Phone map on Android, smoother and smaller:**
+- Your position is drawn from the phone's own GPS once a second, with its accuracy circle, instead of the map's
+  slower location engine that jumped about. A fix much rougher than the last good one is skipped.
+- The four actions (Plant here, Point, Walk, Tap points) are one slim row, so the map keeps the screen.
+- In the Plant here form, moving on to the variety, count or note keeps that box above the keyboard; the day is
+  picked with ‹ and › instead of typed.
+- After saving, a note says what was saved and a ring marks it. Tapping a plant saved on the phone but not yet on
+  the computer says so (its story opens after the next sync), and the map redraws right after any sync.
+
 ## 0.9.3 (beta)
 
 **AI is off until you switch it on.** A new farm's journal is kept as written, and no AI reads it until you choose to

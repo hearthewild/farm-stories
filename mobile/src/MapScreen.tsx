@@ -6,15 +6,18 @@
 //   Tap points  - draw a line or an area by tapping the map
 // Everything is saved on the phone at once and goes to the computer with the next sync.
 // Tap a plant to read its story; search finds one by name or number and shows it.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { findPlants, plantName } from './lib/story'
+import { searchPlaces, type Place } from './lib/places'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
 import { farmMap, localPlants, localShapes, saveShape, savePlant, uid, type Geo } from './db'
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
-import { useKeyboardHeight } from './ui/keyboard'
+import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
+import { useRefresh } from './lib/live'
+import { recent, useFix } from './lib/fix'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
@@ -28,7 +31,16 @@ const KINDS = {
 } as const
 
 const empty: FC = { type: 'FeatureCollection', features: [] }
-const today = () => new Date().toISOString().slice(0, 10)
+const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const today = () => dayOf(new Date())   // the phone's own day, not UTC's (before 5:30 in India that is still yesterday)
+const shiftDay = (day: string, n: number) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return dayOf(d) }
+const sayDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+
+/** Map pixels for so many metres at a latitude, at every zoom (MapLibre's 512-pixel tiles). */
+const metresToPx = (m: number, lat: number) => {
+  const at0 = m / (78271.517 * Math.cos((lat * Math.PI) / 180))
+  return ['interpolate', ['exponential', 2], ['zoom'], 0, at0, 24, at0 * 2 ** 24]
+}
 
 function metres(a: [number, number], b: [number, number]): number {
   const kx = 111320 * Math.cos((a[1] * Math.PI) / 180)
@@ -78,14 +90,27 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     try {
       const perm = await Location.requestForegroundPermissionsAsync()
       if (perm.status !== 'granted') return Alert.alert('Location is off for Farm Stories', 'Turn it on in Settings › Farm Stories › Location to see where you are on the map.')
+      setGpsOn((n) => n + 1)
+      const m = me
+      if (m && recent(m, 10000)) return cam.current?.flyTo({ center: [m.lon, m.lat], zoom: 19, duration: 900 })
       const p = (await Location.getLastKnownPositionAsync({ maxAge: 15000 })) ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false }))
       cam.current?.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 19, duration: 900 })
     } catch { Alert.alert('No GPS fix yet. Try again in the open.') } finally { setFinding(false) }
   }
-  const [tick, setTick] = useState(0)
-  // The tab stays open in the background: read the phone's farm map again each time it comes into view, so a sync made
-  // meanwhile (from Today or the Sync sheet) shows without restarting the app.
-  useFocusEffect(useCallback(() => { setTick((n) => n + 1) }, []))
+  // read the phone's farm map again on coming into view and after any sync (the quiet one at home too); saving bumps it
+  const [saves, setTick] = useState(0)
+  const tick = useRefresh() + saves
+
+  // Where the phone is. On Android the map's own location engine updates slowly and jumps, so the dot is drawn here
+  // from the phone's fused GPS, once a second while the map is open; iOS keeps the map's own dot, which is smooth.
+  const [gpsOn, setGpsOn] = useState(0)    // bumped when permission is given, to start watching
+  const me = useFix(gpsOn)
+  const meFC = useMemo(() => (me ? { type: 'Feature', geometry: { type: 'Point', coordinates: [me.lon, me.lat] }, properties: {} } : null), [me])
+
+  // A short note at the top after saving ("Lychee saved here…"), and a ring on what was saved.
+  const [note, setNote] = useState('')
+  const [justAt, setJustAt] = useState<[number, number] | null>(null)
+  useEffect(() => { if (!note) return; const t = setTimeout(() => { setNote(''); setJustAt(null) }, 6000); return () => clearTimeout(t) }, [note])
   const [tool, setTool] = useState<Tool>(null)
   const [pts, setPts] = useState<[number, number][]>([])
   const [worst, setWorst] = useState(0)
@@ -97,6 +122,31 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState<string | null>(null)    // the plant shown by search or "On the map"
   const hits = useMemo(() => (q.trim().length > 0 ? findPlants(q, 6) : []), [q])
+  // places by name (OpenStreetMap), only when asked: the plant list above stays instant and offline
+  const [places, setPlaces] = useState<Place[] | null>(null)
+  const [placeBusy, setPlaceBusy] = useState(false)
+  const [placeErr, setPlaceErr] = useState('')
+  const [placeAt, setPlaceAt] = useState<[number, number] | null>(null)
+  const findPlaces = async () => {
+    if (q.trim().length < 2 || placeBusy) return
+    Keyboard.dismiss(); setPlaceBusy(true); setPlaceErr(''); setPlaces(null)
+    try {
+      const got = await searchPlaces(q)
+      if (got.length === 1) goPlace(got[0]); else setPlaces(got)
+    } catch (e) {
+      setPlaceErr((e as Error).message)
+    } finally {
+      setPlaceBusy(false)
+    }
+  }
+  const goPlace = (p: Place) => {
+    setPlaces(null); setQ(''); setPlaceAt([p.lon, p.lat])
+    const b = p.bbox
+    if (b && b[2] - b[0] < 3 && b[3] - b[1] < 3 && (b[2] - b[0] > 0.0005 || b[3] - b[1] > 0.0005))
+      cam.current?.fitBounds(b, { padding: { top: 90, bottom: panelH + 40, left: 30, right: 30 }, duration: 900 })
+    else cam.current?.flyTo({ center: [p.lon, p.lat], zoom: 15, duration: 900 })
+  }
+  const typing = (t: string) => { setQ(t); setPlaces(null); setPlaceErr('') }
   const { show } = useLocalSearchParams<{ show?: string }>()
   useEffect(() => { pausedRef.current = paused }, [paused])   // read by the GPS callback, not while drawing
 
@@ -109,7 +159,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       const f = (fc?.features ?? []).filter((x) => x.geometry && x.geometry.type === ({ areas: 'Polygon', lines: 'LineString', spots: 'Point' } as Record<string, string>)[tbl])
         .map((x) => ({ ...x, geometry: { ...x.geometry, coordinates: flat(x.geometry.coordinates) } }))
       for (const x of local) if (x.tbl === tbl && !x.synced) f.push({ type: 'Feature', geometry: x.geometry, properties: { uid: x.uid, layer: x.layer, name: x.name, mine: 1 } })
-      if (tbl === 'spots') for (const p of plants) if (!p.synced) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { uid: p.spot_uid, layer: 'plant_spot', status: 'alive', species: p.species, mine: 1 } })
+      if (tbl === 'spots') for (const p of plants) if (!p.synced) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { uid: p.spot_uid, layer: 'plant_spot', status: 'alive', species: p.species, planted_on: p.planted_on, mine: 1 } })
       return { type: 'FeatureCollection', features: f }
     }
     return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots: add(farmMap<FC>('spots'), 'spots') }
@@ -122,7 +172,10 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     if (!cs.length) for (const f of data.spots.features) cs.push(f.geometry.coordinates)
     if (!cs.length) return null
     const xs = cs.map((p) => p[0]), ys = cs.map((p) => p[1])
-    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as [number, number, number, number]
+    // at least ~60 m across: one plant (or a few close together) would otherwise zoom the map in to its limit
+    const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2
+    const hx = Math.max((Math.max(...xs) - Math.min(...xs)) / 2, 0.0003), hy = Math.max((Math.max(...ys) - Math.min(...ys)) / 2, 0.0003)
+    return [mx - hx, my - hy, mx + hx, my + hy] as [number, number, number, number]
   }, [data])
 
   // The first sync brings the farm while the map shows all of Karnataka: fly to it once it is there.
@@ -147,14 +200,21 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   useEffect(() => { if (show) { fly(show); router.setParams({ show: undefined }) } }, [show])   // eslint-disable-line react-hooks/exhaustive-deps
   const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
     if (tool) return
+    // saved on this phone and not on the computer yet: no story to open, so say what it is
+    const mine = e.nativeEvent.features.find((x) => x.properties?.mine)
+    if (mine) {
+      const pr = mine.properties ?? {}
+      return Alert.alert(pr.layer === 'plant_spot' ? String(pr.species ?? 'A plant') : String(pr.name || 'Saved on this phone'),
+        `${pr.planted_on ? `Planted ${sayDay(String(pr.planted_on))}. ` : ''}Saved on this phone. It goes to your computer at the next sync, and then its story opens here.`)
+    }
     const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid || x.properties?.last_planting_uid)
     const u = f?.properties?.planting_uid || f?.properties?.last_planting_uid
     if (u) router.push({ pathname: '/plant/[uid]', params: { uid: String(u) } })
   }
   const foundFC: FC = useMemo(() => {
-    const at = found ? spotOf(found) : null
+    const at = justAt ?? (found ? spotOf(found) : null)
     return at ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: at } as Geo, properties: {} }] } : empty
-  }, [found, data])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [found, data, justAt])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const colour = (prop: string) => ['match', ['get', prop], ...Object.entries(LAYER_COLOURS).flat(), c.brand] as any
 
@@ -168,6 +228,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       const acc = p.coords.accuracy ?? 99
       if (acc > 20) return  // too rough to keep
       const pt: [number, number] = [p.coords.longitude, p.coords.latitude]
+      if (Platform.OS === 'android') cam.current?.flyTo({ center: pt, duration: 600 })   // the map's own follow uses its slow engine
       setWorst((w) => Math.max(w, Math.round(acc)))
       setPts((x) => (x.length && metres(x[x.length - 1], pt) < 2 ? x : [...x, pt]))
     })
@@ -186,7 +247,11 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const plantHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'plant', fix: f }) }
   const pointHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(4); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'point', fix: f }) }
 
-  const saved = () => { setForm(null); setTool(null); setPts([]); stopWalk(); setTick((n) => n + 1); onSaved() }
+  const saved = (what?: string, at?: [number, number]) => {
+    setForm(null); setTool(null); setPts([]); stopWalk(); setTick((n) => n + 1); onSaved()
+    setNote(`✓ ${what ? `${what} saved` : 'Saved'} on this phone. It goes to your computer at the next sync.`)
+    if (at) { setJustAt(at); cam.current?.flyTo({ center: at, duration: 700 }) }
+  }
 
   return (
     <View style={{ flex: 1 }}>
@@ -194,7 +259,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         compassPosition={{ top: 72, right: 14 }} scaleBarPosition={{ top: 78, left: 16 }} attributionPosition={{ bottom: panelH + 20, left: 12 }}
         onPress={(e) => { if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]]) }}>
         <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : { center: [76.5, 12.5], zoom: 6 }}
-          trackUserLocation={tool === 'walk' ? 'course' : undefined} />
+          trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
         <GeoJSONSource id="areas" data={data.areas as any}>
           <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['case', ['==', ['get', 'layer'], 'land'], 0.08, 0.28] }} />
           <Layer id="areas-edge" type="line" paint={{ 'line-color': colour('layer'), 'line-width': ['case', ['==', ['get', 'layer'], 'land'], 3, 1.5] }} />
@@ -216,29 +281,62 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           <Layer id="drawing-line" type="line" paint={{ 'line-color': '#f4a261', 'line-width': 3, 'line-dasharray': [2, 1] }} />
           <Layer id="drawing-pts" type="circle" filter={['==', ['geometry-type'], 'Point']} paint={{ 'circle-radius': 4, 'circle-color': '#f4a261', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 }} />
         </GeoJSONSource>
-        <NativeUserLocation mode="heading" />
+        {placeAt && (
+          <GeoJSONSource id="place" data={{ type: 'Feature', geometry: { type: 'Point', coordinates: placeAt }, properties: {} } as any}>
+            <Layer id="place-pin" type="circle" paint={{ 'circle-radius': 9, 'circle-color': '#c0392b', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 }} />
+          </GeoJSONSource>
+        )}
+        {Platform.OS === 'ios' && <NativeUserLocation mode="heading" />}
+        {Platform.OS === 'android' && meFC && me && (
+          <GeoJSONSource id="me" data={meFC as any}>
+            <Layer id="me-acc" type="circle" paint={{ 'circle-radius': metresToPx(me.acc, me.lat) as any, 'circle-color': 'rgba(66,133,244,0.14)', 'circle-stroke-color': 'rgba(66,133,244,0.35)', 'circle-stroke-width': 1, 'circle-pitch-alignment': 'map' }} />
+            <Layer id="me-dot" type="circle" paint={{ 'circle-radius': 8, 'circle-color': '#4285f4', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 }} />
+          </GeoJSONSource>
+        )}
       </Map>
 
-      {!tool && bounds && (
+      <View style={s.top} pointerEvents="box-none">
+      {!tool && (
         <View style={s.search}>
-          <TextInput value={q} onChangeText={setQ} placeholder="Find a plant: name, kind or number" placeholderTextColor={c.faint}
-            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Find a plant"
-            onSubmitEditing={() => (hits.length ? goTo(hits[0][0]) : Keyboard.dismiss())} />
+          <TextInput value={q} onChangeText={typing} placeholder={bounds ? 'Find a plant or a place' : 'Find a village or town'} placeholderTextColor={c.faint}
+            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Find a plant or a place"
+            onSubmitEditing={() => (hits.length ? goTo(hits[0][0]) : findPlaces())} />
           {hits.map(([u, p]) => (
             <Pressable key={u} onPress={() => goTo(u)} style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
               <Text style={s.hitName} numberOfLines={1}>{plantName(p)}</Text>
               <Text style={s.hitMeta} numberOfLines={1}>{[p.nickname ? p.common_name : null, p.area, p.status !== 'alive' ? p.status : null].filter(Boolean).join(' · ')}</Text>
             </Pressable>
           ))}
-          {q.trim() !== '' && hits.length === 0 && <Text style={[s.hitMeta, { padding: 10 }]}>No plant by that name. Sync to bring the newest ones.</Text>}
+          {bounds && q.trim() !== '' && hits.length === 0 && !places && <Text style={[s.hitMeta, { padding: 10 }]}>No plant by that name. Sync to bring the newest ones.</Text>}
+          {q.trim().length >= 2 && !places && (
+            <Pressable onPress={findPlaces} disabled={placeBusy} accessibilityRole="button" style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
+              <Text style={[s.hitName, { color: c.brand }]} numberOfLines={1}>{placeBusy ? 'Finding places…' : `⌕ Search places for “${q.trim()}”`}</Text>
+              <Text style={s.hitMeta} numberOfLines={1}>Villages and towns on OpenStreetMap. Needs the internet.</Text>
+            </Pressable>
+          )}
+          {places?.map((p, i) => (
+            <Pressable key={i} onPress={() => goPlace(p)} style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
+              <Text style={s.hitName} numberOfLines={1}>{p.name.split(',')[0]}</Text>
+              <Text style={s.hitMeta} numberOfLines={1}>{p.name.split(',').slice(1).join(',').trim()}</Text>
+            </Pressable>
+          ))}
+          {places && !places.length && <Text style={[s.hitMeta, { padding: 10 }]}>No place by that name. Try the nearest town with its district.</Text>}
+          {placeErr !== '' && <Text style={[s.hitMeta, { padding: 10 }]}>{placeErr}</Text>}
+          {places && <Text style={[s.hitMeta, { paddingHorizontal: 10, paddingBottom: 6, fontSize: 11 }]}>Only the words you typed were sent. © OpenStreetMap contributors</Text>}
         </View>
+      )}
+      {note !== '' && (
+        <Pressable onPress={() => setNote('')} style={s.note} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          <Text style={s.noteText}>{note}</Text>
+        </Pressable>
       )}
       {found && !tool && (
         <Pressable style={s.foundBtn} onPress={() => router.push({ pathname: '/plant/[uid]', params: { uid: found } })} accessibilityRole="button">
           <Text style={s.foundText}>Read its story ›</Text>
         </Pressable>
       )}
-      {!bounds && <View style={s.banner}><Text style={s.bannerText}>Sync once with the computer to see your farm here. You can already place plants and walk shapes.</Text></View>}
+      {!bounds && !tool && !q && <View style={s.banner}><Text style={s.bannerText}>Sync once with the computer to see your farm here. You can already place plants and walk shapes.</Text></View>}
+      </View>
 
       {bounds && (
         <Pressable onPress={() => cam.current?.fitBounds(bounds, { padding: { top: 90, bottom: panelH + 40, left: 30, right: 30 }, duration: 900 })}
@@ -266,10 +364,10 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           </>
         ) : (
           <View style={s.grid}>
-            <Btn c={c} big label="Plant here" onPress={plantHere} />
-            <Btn c={c} big ghost label="Add a point" onPress={pointHere} />
-            <Btn c={c} big ghost label="Walk a line or area" onPress={startWalk} />
-            <Btn c={c} big ghost label="Tap points" onPress={() => { setPts([]); setTool('tap') }} />
+            <Action c={c} main icon="🌱" label="Plant here" onPress={plantHere} />
+            <Action c={c} icon="📍" label="Point" onPress={pointHere} />
+            <Action c={c} icon="🚶" label="Walk" onPress={startWalk} />
+            <Action c={c} icon="👆" label="Tap points" onPress={() => { setPts([]); setTool('tap') }} />
           </View>
         )}
       </View>
@@ -300,6 +398,18 @@ function Btn({ c, label, onPress, ghost, big, disabled }: { c: Palette; label: s
   )
 }
 
+/** One of the map's four actions: small, side by side, so the map keeps the screen. */
+function Action({ c, icon, label, onPress, main }: { c: Palette; icon: string; label: string; onPress: () => void; main?: boolean }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+      style={({ pressed }) => [{ flex: 1, alignItems: 'center', gap: 2, paddingVertical: 8, borderRadius: 12, backgroundColor: main ? c.brand : 'transparent',
+        transform: [{ scale: pressed ? 0.95 : 1 }] }, pressed && !main && { backgroundColor: c.wash }]}>
+      <Text style={{ fontSize: 18 }}>{icon}</Text>
+      <Text numberOfLines={1} style={{ color: main ? c.onBrand : c.ink, fontSize: 12.5, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  )
+}
+
 function Field({ c, label, ...p }: { c: Palette; label: string } & React.ComponentProps<typeof TextInput>) {
   return (
     <View style={{ gap: 4 }}>
@@ -309,7 +419,8 @@ function Field({ c, label, ...p }: { c: Palette; label: string } & React.Compone
   )
 }
 
-function PlantForm({ c, fix, onSave, onCancel }: { c: Palette; fix: Fix; onSave: () => void; onCancel: () => void }) {
+function PlantForm({ c, fix, onSave, onCancel }: { c: Palette; fix: Fix; onSave: (what: string, at: [number, number]) => void; onCancel: () => void }) {
+  const kb = useKeyboardScroll()   // the sheet sits above the keyboard; this keeps the box being typed in inside it
   const [what, setWhat] = useState('')
   const [variety, setVariety] = useState('')
   const [count, setCount] = useState('1')
@@ -320,27 +431,38 @@ function PlantForm({ c, fix, onSave, onCancel }: { c: Palette; fix: Fix; onSave:
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return Alert.alert('Write the day as 2026-06-20.')
     savePlant({ planting_uid: uid(), spot_uid: uid(), species: what.trim(), variety: variety.trim() || null, count: Math.max(1, parseInt(count, 10) || 1),
       planted_on: day, lat: fix.lat, lon: fix.lon, accuracy_m: fix.acc, notes: notes.trim() || null })
-    onSave()
+    onSave(what.trim(), [fix.lon, fix.lat])
   }
   return (
-    <ScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+    <ScrollView {...kb.scroll} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
       <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>Plant here</Text>
       <Text style={{ color: c.muted }}>Your spot is fixed to ±{fix.acc} m.</Text>
-      <Field c={c} label="What is it?" value={what} onChangeText={setWhat} placeholder="Black pepper, coffee, silver oak…" autoFocus />
-      <Field c={c} label="Variety (if you know)" value={variety} onChangeText={setVariety} placeholder="Panniyur 1" />
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Field c={c} label="How many" value={count} onChangeText={setCount} keyboardType="number-pad" /></View>
-        <View style={{ flex: 2 }}><Field c={c} label="Planted on" value={day} onChangeText={setDay} /></View>
+      <Field c={c} label="What is it?" value={what} onChangeText={setWhat} placeholder="Black pepper, coffee, silver oak…" autoFocus onFocus={kb.focus} returnKeyType="next" />
+      <Field c={c} label="Variety (if you know)" value={variety} onChangeText={setVariety} placeholder="Panniyur 1" onFocus={kb.focus} />
+      <Field c={c} label="How many" value={count} onChangeText={setCount} keyboardType="number-pad" onFocus={kb.focus} style={{ width: 110 }} />
+      <View style={{ gap: 4 }}>
+        <Text style={{ color: c.muted, fontSize: 13 }}>Planted on</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable onPress={() => setDay(shiftDay(day, -1))} accessibilityRole="button" accessibilityLabel="A day earlier" style={({ pressed }) => [stepper(c), pressed && { backgroundColor: c.wash }]}>
+            <Text style={{ color: c.ink, fontSize: 20 }}>‹</Text>
+          </Pressable>
+          <Text style={{ flex: 1, textAlign: 'center', color: c.ink, fontSize: 16 }}>{day === today() ? `Today, ${sayDay(day)}` : sayDay(day)}</Text>
+          <Pressable onPress={() => setDay(shiftDay(day, 1))} disabled={day >= today()} accessibilityRole="button" accessibilityLabel="A day later" style={({ pressed }) => [stepper(c), day >= today() && { opacity: 0.35 }, pressed && { backgroundColor: c.wash }]}>
+            <Text style={{ color: c.ink, fontSize: 20 }}>›</Text>
+          </Pressable>
+        </View>
+        {day !== today() && <Pressable onPress={() => setDay(today())} accessibilityRole="button"><Text style={{ color: c.brand, fontSize: 14, paddingVertical: 4 }}>Back to today</Text></Pressable>}
       </View>
-      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline placeholder="From the nursery, with compost…" />
+      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline placeholder="From the nursery, with compost…" onFocus={kb.focus} />
       <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label="Cancel" onPress={onCancel} /><Btn c={c} label="Save the plant" onPress={save} /></View>
     </ScrollView>
   )
 }
 
 function ShapeForm({ c, tbl: start, canSwitch, pts, geometry, acc, how, onSave, onCancel }: {
-  c: Palette; tbl: 'areas' | 'lines' | 'spots'; canSwitch?: boolean; pts?: [number, number][]; geometry?: Geo; acc: number | null; how: string; onSave: () => void; onCancel: () => void
+  c: Palette; tbl: 'areas' | 'lines' | 'spots'; canSwitch?: boolean; pts?: [number, number][]; geometry?: Geo; acc: number | null; how: string; onSave: (what: string, at?: [number, number]) => void; onCancel: () => void
 }) {
+  const kb = useKeyboardScroll()
   const [tbl, setTbl] = useState(start)
   const [layer, setLayer] = useState<string>(KINDS[start][0][0])
   const [name, setName] = useState('')
@@ -348,10 +470,11 @@ function ShapeForm({ c, tbl: start, canSwitch, pts, geometry, acc, how, onSave, 
   const save = () => {
     const g: Geo = geometry ?? (tbl === 'areas' ? { type: 'Polygon', coordinates: [[...pts!, pts![0]]] } : { type: 'LineString', coordinates: pts })
     saveShape({ uid: uid(), tbl, layer, name: name.trim() || null, notes: notes.trim() || null, geometry: g, how, accuracy_m: acc })
-    onSave()
+    const kind = (KINDS[tbl] as readonly (readonly [string, string])[]).find(([v]) => v === layer)?.[1] ?? 'It'
+    onSave(name.trim() || kind, g.type === 'Point' ? (g.coordinates as [number, number]) : undefined)
   }
   return (
-    <ScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+    <ScrollView {...kb.scroll} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
       <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>{tbl === 'spots' ? 'What is here?' : tbl === 'areas' ? 'Save the area' : 'Save the line'}</Text>
       {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas')}{acc ? ` · GPS ±${acc} m` : ''}</Text>}
       {canSwitch && (
@@ -361,8 +484,8 @@ function ShapeForm({ c, tbl: start, canSwitch, pts, geometry, acc, how, onSave, 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {KINDS[tbl].map(([v, l]) => <Chip key={v} c={c} on={layer === v} label={l} onPress={() => setLayer(v)} />)}
       </View>
-      <Field c={c} label="Name (optional)" value={name} onChangeText={setName} placeholder={tbl === 'areas' ? 'Upper plot' : tbl === 'lines' ? 'North fence' : 'Sump'} />
-      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline />
+      <Field c={c} label="Name (optional)" value={name} onChangeText={setName} placeholder={tbl === 'areas' ? 'Upper plot' : tbl === 'lines' ? 'North fence' : 'Sump'} onFocus={kb.focus} />
+      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline onFocus={kb.focus} />
       <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label="Back" onPress={onCancel} /><Btn c={c} label="Save" onPress={save} /></View>
     </ScrollView>
   )
@@ -380,21 +503,26 @@ const styles = (c: Palette) => StyleSheet.create({
   meBtn: { position: 'absolute', right: 14, width: 48, height: 48, borderRadius: 24, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, elevation: 5 },
   farmIcon: { fontSize: 26, lineHeight: 30, color: '#2d6a4f', fontWeight: '700' },
   meIcon: { fontSize: 26, lineHeight: 30, color: '#1f7fc4', fontWeight: '700' },
-  panel: { position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: c.card, borderRadius: 20, padding: 14, gap: 8, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, elevation: 6 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  panel: { position: 'absolute', left: 10, right: 10, bottom: 10, backgroundColor: c.card, borderRadius: 18, padding: 8, gap: 8, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, elevation: 6 },
+  grid: { flexDirection: 'row', gap: 6 },
+  note: { backgroundColor: c.brand, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14, elevation: 5, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8 },
+  noteText: { color: c.onBrand, fontSize: 14.5, fontWeight: '600' },
   row: { flexDirection: 'row', gap: 8 },
   panelTitle: { color: c.ink, fontSize: 17, fontWeight: '600' },
   panelSub: { color: c.muted, fontSize: 13 },
   busy: { color: c.ink, fontSize: 16, textAlign: 'center', paddingVertical: 18 },
-  search: { position: 'absolute', top: 10, left: 12, right: 12, backgroundColor: c.card, borderRadius: 16, padding: 6, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, elevation: 4 },
-  searchInput: { fontSize: 16, color: c.ink, paddingHorizontal: 10, paddingVertical: 9 },
+  top: { position: 'absolute', top: 8, left: 12, right: 12, gap: 8 },
+  search: { backgroundColor: c.card, borderRadius: 14, padding: 3, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, elevation: 4 },
+  searchInput: { fontSize: 15, color: c.ink, paddingHorizontal: 10, paddingVertical: 7 },
   hit: { paddingHorizontal: 10, paddingVertical: 9, borderRadius: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line },
   hitName: { fontSize: 16, color: c.ink, fontWeight: '600' },
   hitMeta: { fontSize: 13, color: c.muted },
-  foundBtn: { position: 'absolute', top: 66, alignSelf: 'center', backgroundColor: '#f4a261', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
+  foundBtn: { alignSelf: 'center', backgroundColor: '#f4a261', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
   foundText: { color: '#3b1d08', fontWeight: '700', fontSize: 15 },
-  banner: { position: 'absolute', top: 12, left: 12, right: 12, backgroundColor: c.card, borderRadius: 14, padding: 12 },
+  banner: { backgroundColor: c.card, borderRadius: 14, padding: 12 },
   bannerText: { color: c.ink, fontSize: 14 },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
   sheet: { backgroundColor: c.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36, maxHeight: '88%' },
 })
+
+const stepper = (c: Palette) => ({ width: 48, height: 44, borderRadius: 10, borderWidth: 1, borderColor: c.rule, alignItems: 'center' as const, justifyContent: 'center' as const })

@@ -125,6 +125,7 @@ code. The phone sends that code with every request.
   GET  /story                      the farm's story (kept in the file) and its facts by year
   POST /story/write                {use: auto|claude|local|plain}: write a new version from the records (earlier ones are kept)
   POST /story/pick {at}            show an earlier version again (nothing is written); POST /story/forget {at} deletes one
+  GET  /places/search?q=           find a place by name for the map (OpenStreetMap's Nominatim; only the words go)
   GET  /soil/advice                what to grow, area by area: soil, water, feeding, weather and where each came from
   POST /soil/estimate              fetch ISRIC SoilGrids' soil estimate for the farm's square kilometre (slow; kept)
   GET  /plan                       Plan my farm: drafts, their lines and the goals to choose from
@@ -182,6 +183,7 @@ from . import web as _web
 from . import plants as _plants
 from . import survival as _survival
 from . import plantdb as _plantdb
+from . import placesearch as _placesearch
 from . import changes as _changes
 from . import animals as _animals
 from . import soil as _soil
@@ -212,6 +214,8 @@ from . import location as _location
 from . import book as _book
 from . import farmwork as _fw
 from . import shapes as _shp
+from . import boundary as _boundary
+from . import kgis as _kgis
 from . import mapedit as _medit
 from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
@@ -1636,6 +1640,11 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_story.get))
             if url.path == "/plan":
                 return self._send(200, sync.read(_planner.plans))
+            if url.path == "/places/search":  # find a village or town by name, for the map (sends only the words)
+                try:
+                    return self._send(200, {"places": _placesearch.search((parse_qs(url.query).get("q") or [""])[0])})
+                except _placesearch.PlaceSearchError as ex:
+                    return self._send(400, {"error": str(ex)})
             if url.path == "/soil/advice":  # what to grow, area by area, and where each number came from
                 if sync.read(lambda c: _cropfit.climate(c)["source"]) is None:
                     try:
@@ -1797,6 +1806,37 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 with open(path, "w", encoding="utf-8-sig" if ext == "csv" else "utf-8", newline="") as f:
                     f.write(text)
                 return self._send(200, {"saved": path})
+            if self.path == "/map/kgis":
+                # Karnataka only: a survey number's outline from K-GIS. Sends the farm's place (or the middle of the
+                # map, when given) and the survey number to K-GIS: the app asks only on a button that says so.
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    if body.get("lat") is not None and body.get("lon") is not None:
+                        lat, lon = float(body["lat"]), float(body["lon"])
+                    else:
+                        here = sync.read(_location.get)
+                        if here.get("lat") is None:
+                            return self._send(400, {"error": "the farm's place isn't known yet: set it in Settings › "
+                                                             "Location, or move the map to the farm and use the middle of the map"})
+                        lat, lon = float(here["lat"]), float(here["lon"])
+                    return self._send(200, _kgis.find_parcel(lat, lon, str(body.get("survey") or "")))
+                except _kgis.KgisError as ex:
+                    return self._send(502 if ex.reach else 400, {"error": str(ex)})
+                except (TypeError, ValueError):
+                    return self._send(400, {"error": "that place isn't a latitude and longitude"})
+            m = re.fullmatch(r"/map/outlines\?name=([^&]{1,160})", self.path)
+            if m:
+                # the outlines in a KML, KMZ or GeoJSON file (the file is the body): only read, nothing is kept until
+                # the farmer saves one on the map (/map/shapes)
+                raw = self._body(_boundary.MAX_FILE)
+                if raw is None:
+                    return
+                try:
+                    return self._send(200, _boundary.read_outlines(raw, unquote(m.group(1))))
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
             m = re.fullmatch(r"/map/(split|merge)|/map/shapes/(areas|spots|lines)/([0-9a-zA-Z_-]{6,64})/revert", self.path)
             if m:
                 body = self._json()

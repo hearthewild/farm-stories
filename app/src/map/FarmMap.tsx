@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import * as maplibregl from 'maplibre-gl'
 import { baseStyle, lookOf, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
 import { fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
-import { mapKinds, mapTimeline, mergeAreas, removeShape, revertShape, saveShape, shapeInfo, splitArea,
+import { mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, removeShape, revertShape, saveShape, shapeInfo, splitArea, type FileOutline,
   type Geom, type Kinds, type MapTable, type Settings, type ShapeRef, type TimeSpan } from '../farm'
 import type { FarmData, Feature } from '../types'
 import { BasemapPicker } from './Basemaps'
@@ -18,6 +18,7 @@ import { AreaDrawer } from './AreaDrawer'
 import { CLICKABLE, SOURCE_NAMES, withFarmMap } from './style'
 import { plantIcons } from './plantIcons'
 import { ThreeDHint } from './ThreeDHint'
+import { PlaceSearch } from './PlaceSearch'
 import { NewPlant } from '../plant/NewPlant'
 import { getContours, type ContourSet } from './drone'
 import { contourLabels, contourPaint, contourSummary } from './contourLabels'
@@ -83,6 +84,12 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const [draftSize, setDraftSize] = useState<string>('')
   const [newShape, setNewShape] = useState<{ table: MapTable; geometry: Geom } | null>(null)
   const [newPlant, setNewPlant] = useState<{ lon: number; lat: number } | null>(null)
+  // outlines read from a KML, KMZ or GeoJSON file: a list to pick from, then the one picked, saved like a drawn area
+  const [fileOutlines, setFileOutlines] = useState<{ outlines: FileOutline[]; notes: string[] } | null>(null)
+  const [fromFile, setFromFile] = useState<{ layer: string; name: string; note: string; how: 'imported' | 'kgis' } | null>(null)
+  // Karnataka's survey-number lookup: the form while open (nothing is sent until its button is pressed)
+  const [kgis, setKgis] = useState<{ survey: string; mapMiddle: boolean; busy: boolean } | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [joinSet, setJoinSet] = useState<string[]>([])
   const [kinds, setKinds] = useState<Kinds | null>(null)
   const [rev, setRev] = useState(0)
@@ -355,7 +362,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   // ---- tools
   const stopTool = () => {
     editor.current?.stop()
-    setTool('look'); setToolFor(null); setDraftSize(''); setNewShape(null); setNewPlant(null); setJoinSet([])
+    setTool('look'); setToolFor(null); setDraftSize(''); setNewShape(null); setNewPlant(null); setJoinSet([]); setFileOutlines(null); setFromFile(null); setKgis(null)
     ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
   }
   const snapTo = () => {
@@ -393,6 +400,40 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       changed(`Split in two: ${land(r.kept_m2, u.area)} and ${land(r.new_m2, u.area)}`, [{ table: 'areas', uid, kind: 'changed' }, { table: 'areas', uid: r.new, kind: 'created' }])
       onShape({ table: 'areas', uid })
     } catch (e) { setErr((e as Error).message); start('split') }
+  }
+  // the file's own names are shown on this screen to find one's parcel; a survey number is never saved as a name
+  const outlineName = (o: FileOutline, i: number) => o.name || `Outline ${i + 1}`
+  const [outlineFind, setOutlineFind] = useState('')
+  const pickOutline = (o: FileOutline, only: boolean, kg?: string) => {
+    setFileOutlines(null)
+    ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: o.geometry, properties: {} }] })
+    const b = bounds([o.geometry])
+    if (b && map) map.fitBounds(b, { padding: 140, maxZoom: 19, duration: 500 })
+    setNewShape({ table: 'areas', geometry: o.geometry })
+    setDraftSize(sizeText(o.geometry))
+    const note = [kg ?? (o.survey_like ? 'The file calls it something like a survey number, so that isn’t used as its name: survey numbers stay in Farm papers.' : ''),
+      o.huge ? 'This is far bigger than a farm: is it a village or taluk outline? Pick your own parcel instead.' : ''].filter(Boolean).join(' ')
+    setFromFile({ layer: only && !o.huge ? 'land' : 'plot', name: o.name && !o.survey_like ? o.name : '', note, how: kg ? 'kgis' : 'imported' })
+  }
+  const askKgis = async () => {
+    if (!kgis) return
+    setKgis({ ...kgis, busy: true }); setErr('')
+    try {
+      const c = map?.getCenter()
+      const r = await findSurveyKgis(settings, { survey: kgis.survey, ...(kgis.mapMiddle && c ? { lat: c.lat, lon: c.lng } : {}) })
+      const v = r.village
+      const where = `Survey number ${r.survey}, ${v.village ?? 'a'} village${v.taluk ? ` (${v.taluk} taluk, ${v.district ?? ''})` : ''}. `
+      stopTool()
+      pickOutline(r.outlines[0], true, where + r.notes.map((n) => n.charAt(0).toUpperCase() + n.slice(1) + '.').join(' ') + ' The survey number isn’t kept as its name.')
+    } catch (e) { setErr((e as Error).message); setKgis((k) => k && { ...k, busy: false }) }
+  }
+  const openFile = async (file: File) => {
+    stopTool()
+    try {
+      const r = await readOutlines(settings, file)
+      if (r.outlines.length === 1 && !r.notes.length) pickOutline(r.outlines[0], true)
+      else { setOutlineFind(''); setFileOutlines(r) }
+    } catch (e) { setErr((e as Error).message) }
   }
   const featureOf = (r: ShapeRef): Feature | undefined => {
     const src = r.table === 'areas' ? data['areas.geojson'] : r.table === 'lines' ? data['lines.geojson'] : data['spots.geojson']
@@ -612,6 +653,14 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           {toolBtn('area', 'Area', 'Draw an area: a plot, section, bed, field…', 'M4 7l7-4 9 5-2 11-12 2z')}
           {toolBtn('line', 'Line', 'Draw a line: a fence, path, pipe, swale…', 'M4 19L10 9l4 5 6-10')}
           {toolBtn('point', 'Point', 'Mark a point: a tank, valve, hive, gate…', 'M12 21s-6-6.5-6-11a6 6 0 1112 0c0 4.5-6 11-6 11zM12 12a2 2 0 100-4 2 2 0 000 4z')}
+          <button onClick={() => fileInput.current?.click()} disabled={!live}
+            title="Bring in an outline from a file: KML or KMZ (Google Earth, Bhuvan, Karnataka's village maps) or GeoJSON (QGIS). Read on this farm's own computer; only the outline you save is kept.">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M9 14l3 3 3-3" /></svg><span>File</span></button>
+          <button className={kgis ? 'on' : ''} onClick={() => { if (kgis) stopTool(); else { stopTool(); setKgis({ survey: '', mapMiddle: false, busy: false }) } }} disabled={!live}
+            title="Karnataka only: find a survey number's outline on K-GIS (Government of Karnataka). Nothing is sent until you press its button.">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M4 5h16v14H4zM8 9h3M8 13h8M15 9h1" /></svg><span>Survey no.</span></button>
+          <input ref={fileInput} type="file" hidden accept=".kml,.kmz,.geojson,.json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/geo+json"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void openFile(f) }} />
           {toolBtn('plant', 'Plant', 'Add a plant where you click', 'M12 21V11M12 11c0-4 3-7 7-7 0 4-3 7-7 7zM12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z')}
           {toolBtn('move', 'Move', 'Drag a plant or a point to where it really is', 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3')}
           <span className="fm-sep" />
@@ -639,15 +688,41 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         {msg && <div className="fm-msg" role="status">{msg}</div>}
         {err && <div className="fm-err" role="alert">{err}<button className="mf-drop" onClick={() => setErr('')}>×</button></div>}
 
+        {kgis && (
+          <form className="fm-form" onSubmit={(e) => { e.preventDefault(); void askKgis() }}>
+            <h3>Find by survey number</h3>
+            <p className="hint"><b>Karnataka only</b>, from K-GIS (Government of Karnataka). Other states: bring in a file with <b>File</b>, or draw the boundary.</p>
+            <label>Survey number<input value={kgis.survey} onChange={(e) => setKgis({ ...kgis, survey: e.target.value })} placeholder="e.g. 123 or 123/4A" maxLength={40} autoFocus /></label>
+            <label className="sp-check"><input type="checkbox" checked={kgis.mapMiddle} onChange={(e) => setKgis({ ...kgis, mapMiddle: e.target.checked })} /> Use the middle of the map, not the farm’s place</label>
+            <p className="hint">The button sends {kgis.mapMiddle ? 'the middle of the map' : 'the farm’s place'} (to find the village) and this survey number to K-GIS, over the internet. The outline found is for your records, not for legal use; the survey number isn’t kept with it.</p>
+            <div className="sp-row"><button className="solid" disabled={!/\d/.test(kgis.survey) || kgis.busy} aria-busy={kgis.busy}>{kgis.busy ? 'Asking K-GIS…' : 'Send to K-GIS and find it'}</button><button type="button" className="ghost" onClick={stopTool}>Cancel</button></div>
+          </form>
+        )}
+        {fileOutlines && (
+          <div className="fm-form">
+            <h3>Which outline?</h3>
+            <p className="hint">{fileOutlines.outlines.length === 1 ? 'One outline' : `${fileOutlines.outlines.length} outlines`} in the file, largest first.{fileOutlines.notes.length ? ` (${fileOutlines.notes.join('; ')}.)` : ''}</p>
+            {fileOutlines.outlines.length > 8 && <label>Find yours<input value={outlineFind} onChange={(e) => setOutlineFind(e.target.value)} placeholder="a name or number from the file" autoFocus /></label>}
+            <div className="fm-outlines">
+              {fileOutlines.outlines.map((o, i) => [o, i] as const).filter(([o, i]) => !outlineFind.trim() || outlineName(o, i).toLowerCase().includes(outlineFind.trim().toLowerCase())).slice(0, 100).map(([o, i]) => (
+                <button key={i} className="ghost" onClick={() => pickOutline(o, fileOutlines.outlines.length === 1)}
+                  onMouseEnter={() => (map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: o.geometry, properties: {} }] })}>
+                  <b>{outlineName(o, i)}</b> <span className="hint">{land(o.area_m2, u.area)}{o.huge ? ' · far bigger than a farm' : ''}</span>
+                </button>
+              ))}
+            </div>
+            <div className="sp-row"><button type="button" className="ghost" onClick={stopTool}>Cancel</button></div>
+          </div>
+        )}
         {newShape && (
-          <NewShapeForm table={newShape.table} kinds={kinds} forShape={toolFor} size={draftSize}
+          <NewShapeForm key={fromFile ? 'file' : 'drawn'} table={newShape.table} kinds={kinds} forShape={toolFor} size={draftSize} fromFile={fromFile}
             onCancel={stopTool}
             onSave={async (b) => {
               try {
-                const s = await saveShape(settings, { table: newShape.table, geometry: newShape.geometry, how: 'drawn', ...(toolFor ? { uid: toolFor.uid } : {}), ...b })
+                const s = await saveShape(settings, { table: newShape.table, geometry: newShape.geometry, how: fromFile ? fromFile.how : 'drawn', ...(toolFor ? { uid: toolFor.uid } : {}), ...b })
                 const forUid = toolFor?.uid
                 stopTool()
-                changed(forUid ? 'Outline drawn' : 'Added to the map', [{ table: newShape.table, uid: s.uid, kind: forUid ? 'changed' : 'created' }])
+                changed(forUid ? 'Outline drawn' : fromFile ? (fromFile.how === 'kgis' ? 'Outline brought in from K-GIS' : 'Outline brought in from the file') : 'Added to the map', [{ table: newShape.table, uid: s.uid, kind: forUid ? 'changed' : 'created' }])
                 onPlant(null); onShape({ table: newShape.table, uid: s.uid })
               } catch (e) { setErr((e as Error).message) }
             }} />
@@ -670,6 +745,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         {threeD && <ThreeDHint map={map} />}
 
         <div className="fm-corner">
+          <PlaceSearch map={map} settings={settings} />
           <BasemapPicker value={basemap} onChange={setBasemap} picture={picture} drone={dronePic} flights={flights} flight={flight} onFlight={chooseFlight} />
           <div className="fm-units" title="How land sizes are shown">
             <select value={u.area} onChange={(e) => setUnits({ ...u, area: e.target.value as typeof u.area })} aria-label="Land sizes in">
@@ -723,14 +799,15 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   )
 }
 
-function NewShapeForm({ table, kinds, forShape, size, onSave, onCancel }: {
+function NewShapeForm({ table, kinds, forShape, size, fromFile, onSave, onCancel }: {
   table: MapTable; kinds: Kinds | null; forShape: { uid: string; layer: string; name: string | null } | null; size: string
+  fromFile?: { layer: string; name: string; note: string; how: 'imported' | 'kgis' } | null
   onSave: (b: { layer: string; name: string | null; planned: boolean }) => void; onCancel: () => void
 }) {
   const list = kinds?.[table] ?? []
-  const [layer, setLayer] = useState(forShape?.layer ?? (table === 'areas' ? 'plot' : list[0]?.value ?? ''))
+  const [layer, setLayer] = useState(forShape?.layer ?? fromFile?.layer ?? (table === 'areas' ? 'plot' : list[0]?.value ?? ''))
   const [own, setOwn] = useState('')
-  const [name, setName] = useState(forShape?.name ?? '')
+  const [name, setName] = useState(forShape?.name ?? fromFile?.name ?? '')
   const [planned, setPlanned] = useState(false)
   if (forShape) {
     return (
@@ -743,8 +820,9 @@ function NewShapeForm({ table, kinds, forShape, size, onSave, onCancel }: {
   }
   return (
     <form className="fm-form" onSubmit={(e) => { e.preventDefault(); onSave({ layer: (layer === '_own' ? own : layer).trim().toLowerCase().replace(/\s+/g, '_'), name: name.trim() || null, planned }) }}>
-      <h3>What is it?</h3>
+      <h3>{fromFile ? `From ${fromFile.how === 'kgis' ? 'K-GIS' : 'the file'}: what is it?` : 'What is it?'}</h3>
       {size && <p className="fm-size">{size}</p>}
+      {fromFile?.note && <p className="hint">{fromFile.note}</p>}
       <label>Kind
         <select value={layer} onChange={(e) => setLayer(e.target.value)} autoFocus>
           {table === 'areas' && <option value="section">Section</option>}

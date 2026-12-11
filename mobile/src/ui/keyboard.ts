@@ -21,37 +21,48 @@ export function useKeyboardHeight() {
   return h
 }
 
-type Scroller = { scrollTo?: (o: { y: number; animated?: boolean }) => void; scrollToOffset?: (o: { offset: number; animated?: boolean }) => void }
+type Scroller = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void; scrollTo?: (o: { y: number; animated?: boolean }) => void; scrollToOffset?: (o: { offset: number; animated?: boolean }) => void }
 
-/** For a ScrollView or FlatList holding text boxes: spread `scroll` on it and add `inset` to its bottom padding. */
+/** For a ScrollView or FlatList holding text boxes: spread `scroll` on it and add `inset` to its bottom padding.
+ *  `inset` is for a page that reaches the bottom of the screen; a sheet already lifted above the keyboard leaves it
+ *  out. Give each box `onFocus={focus}`: moving to the next box while the keyboard is up fires no keyboard event. */
 export function useKeyboardScroll() {
   const ref = useRef<Scroller | null>(null)
   const y = useRef(0)
+  const kbTop = useRef<number | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [inset, setInset] = useState(0)
-  useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined
-    const reveal = (top: number) => {
-      // Wait a moment for the new bottom padding, so there is room to scroll into.
-      t = setTimeout(() => {
-        const box = TextInput.State.currentlyFocusedInput()
-        if (!box || !ref.current) return
-        box.measureInWindow((_x, by, _w, bh) => {
-          const over = by + bh + GAP - top
-          if (over <= 0) return
-          const to = y.current + over
-          if (ref.current?.scrollToOffset) ref.current.scrollToOffset({ offset: to, animated: true })
-          else ref.current?.scrollTo?.({ y: to, animated: true })
-        })
-      }, 60)
-    }
-    const show = Keyboard.addListener('keyboardDidShow', (e) => {
-      setInset(e.endCoordinates.height)
-      reveal(e.endCoordinates.screenY)
-    })
-    const hide = Keyboard.addListener('keyboardDidHide', () => setInset(0))
-    return () => { show.remove(); hide.remove(); if (t) clearTimeout(t) }
+  /** Scroll the focused box up until it clears both the keyboard and the scrolling view's own bottom edge. */
+  const reveal = useCallback((delay: number) => {
+    if (timer.current) clearTimeout(timer.current)
+    // Wait a moment for the new bottom padding (or the lifted sheet), so there is room to scroll into.
+    timer.current = setTimeout(() => {
+      const box = TextInput.State.currentlyFocusedInput()
+      const view = ref.current
+      if (!box || !view || kbTop.current == null) return
+      const go = (limit: number) => box.measureInWindow((_x, by, _w, bh) => {
+        const over = by + bh + GAP - limit
+        if (over <= 0) return
+        const to = y.current + over
+        if (view.scrollToOffset) view.scrollToOffset({ offset: to, animated: true })
+        else view.scrollTo?.({ y: to, animated: true })
+      })
+      const top = kbTop.current
+      if (view.measureInWindow) view.measureInWindow((_x, vy, _w, vh) => go(vh > 0 ? Math.min(top, vy + vh) : top))
+      else go(top)
+    }, delay)
   }, [])
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (e) => {
+      kbTop.current = e.endCoordinates.screenY
+      setInset(e.endCoordinates.height)
+      reveal(80)
+    })
+    const hide = Keyboard.addListener('keyboardDidHide', () => { kbTop.current = null; setInset(0) })
+    return () => { show.remove(); hide.remove(); if (timer.current) clearTimeout(timer.current) }
+  }, [reveal])
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => { y.current = e.nativeEvent.contentOffset.y }, [])
   const setRef = useCallback((node: unknown) => { ref.current = node as Scroller | null }, [])
-  return { scroll: { ref: setRef, onScroll, scrollEventThrottle: 32 }, inset }
+  const focus = useCallback(() => reveal(120), [reveal])
+  return { scroll: { ref: setRef, onScroll, scrollEventThrottle: 32 }, inset, focus }
 }

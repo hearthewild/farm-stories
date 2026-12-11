@@ -1,6 +1,7 @@
 // Is the farm's computer within reach (same Wi-Fi, sync running)? A quick knock, kept for everyone to read; a quiet
 // sync when it is and something is waiting; and the photos of plant stories, fetched from it and kept for the field.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useFocusEffect } from 'expo-router'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
 import { diaryPending, getSetting, mapPending, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
@@ -49,8 +50,15 @@ export const isSyncing = () => syncing
 export async function runSync(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
   if (syncing) throw new Error('A sync is already running. Give it a moment.')
   syncing = true
-  try { return await syncNow(address, code, onStep) } finally { syncing = false }
+  try {
+    const r = await syncNow(address, code, onStep)
+    synced.forEach((f) => f())
+    return r
+  } finally { syncing = false }
 }
+// pages showing synced data (the map) redraw after any sync, the quiet one at home included
+const synced = new Set<() => void>()
+export function onSynced(f: () => void): () => void { synced.add(f); return () => { synced.delete(f) } }
 
 export const waiting = () => { const p = pendingCount(); return p.events + p.media + mapPending() + diaryPending() + recordsPending() + unsentTicks().length }
 
@@ -104,4 +112,13 @@ export async function photoUri(path: string): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+/** A number that goes up each time the screen comes into view and after any sync: the tab stays open in the
+ *  background, so a sync made meanwhile (from Today, the Sync sheet or the quiet one at home) shows without a restart. */
+export function useRefresh(): number {
+  const [n, setN] = useState(0)
+  useFocusEffect(useCallback(() => { setN((x) => x + 1) }, []))
+  useEffect(() => onSynced(() => setN((x) => x + 1)), [])
+  return n
 }

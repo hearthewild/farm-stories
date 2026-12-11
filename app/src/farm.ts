@@ -481,6 +481,11 @@ export const getBook = (s: Settings, kind: BookKind, from?: string, to?: string)
 export const addBook = (s: Settings, kind: BookKind, body: Record<string, unknown>) => call<BookRow>(s, `/book/${kind}`, { ...json(body), method: 'POST' })
 export const changeBook = (s: Settings, kind: BookKind, uid: string, body: Record<string, unknown>) => call<BookRow>(s, `/book/${kind}/${uid}`, { ...json(body), method: 'PUT' })
 export const dropBook = (s: Settings, kind: BookKind, uid: string) => call<{ removed: string }>(s, `/book/${kind}/${uid}`, { method: 'DELETE' })
+/** A place found by name for the map (GET /places/search, OpenStreetMap's Nominatim; only the words leave this computer). */
+export type Place = { name: string; lat: number; lon: number; kind: string; bbox?: [number, number, number, number] }
+export const searchPlaces = (s: Settings, q: string) =>
+  call<{ places: Place[] }>(s, '/places/search?' + new URLSearchParams({ q }).toString()).then((r) => r.places)
+
 /** What to grow, area by area (GET /soil/advice), and fetching the public soil map's estimate (POST /soil/estimate). */
 export const getSoilAdvice = <T,>(s: Settings) => call<T>(s, '/soil/advice')
 export const fetchSoilEstimate = <T,>(s: Settings) => call<T>(s, '/soil/estimate', { method: 'POST' })
@@ -676,5 +681,15 @@ export const plantHere = (s: Settings, b: NewPlantBody) =>
 export const getFields = (s: Settings, layer: string) => call<{ fields: FieldDef[] }>(s, `/map/fields/${encodeURIComponent(layer)}`)
 export const setFields = (s: Settings, layer: string, fields: FieldDef[], geometry: string) =>
   call<{ fields: FieldDef[] }>(s, `/map/fields/${encodeURIComponent(layer)}`, { ...json({ fields, geometry }), method: 'PUT' })
+/** An outline found in a KML, KMZ or GeoJSON file. `survey_like`: its name looks like a survey number (private). */
+export type FileOutline = { name: string | null; survey_like: boolean; geometry: Geom; area_m2: number; perimeter_m: number; huge: boolean }
+/** The outlines in a boundary file (the file is the body). Only read: nothing is kept until one is saved with saveShape. */
+export const readOutlines = (s: Settings, f: File) =>
+  call<{ outlines: FileOutline[]; notes: string[] }>(s, `/map/outlines?name=${encodeURIComponent(f.name || 'boundary.kml')}`,
+    { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } })
+/** Karnataka only: a survey number's outline from K-GIS. Sends the farm's place (or lat/lon, the middle of the map)
+ * and the survey number to K-GIS, so it is asked only on a button that says so. */
+export const findSurveyKgis = (s: Settings, b: { survey: string; lat?: number; lon?: number }) =>
+  call<{ outlines: FileOutline[]; notes: string[]; survey: string; village: { village: string | null; hobli: string | null; taluk: string | null; district: string | null } }>(s, '/map/kgis', json(b))
 export const exportMap = (s: Settings, name: string, ext: 'csv' | 'geojson', text: string) =>
   call<{ saved: string }>(s, '/map/export', json({ name, ext, text }))
