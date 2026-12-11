@@ -2,7 +2,7 @@
   "expo": {
     "name": "Farm Stories",
     "slug": "farm-stories",
-    "version": "0.9.2",
+    "version": "0.9.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
         },
         "NSLocalNetworkUsageDescription": "Farm Stories syncs your field records with your own computer over your home Wi-Fi."
       },
-      "buildNumber": "902"
+      "buildNumber": "903"
     },
     "android": {
       "adaptiveIcon": {
@@ -32,7 +32,7 @@
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.ACTIVITY_RECOGNITION"
       ],
-      "versionCode": 902
+      "versionCode": 903
     },
     "web": {
       "favicon": "./assets/favicon.png"

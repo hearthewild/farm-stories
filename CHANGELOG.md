@@ -1,6 +1,6 @@
 # What changed
 
-## 0.9.3 (not released yet)
+## 0.9.3 (beta)
 
 **AI is off until you switch it on.** A new farm's journal is kept as written, and no AI reads it until you choose to
 in the journal's settings. Farms that already use it keep reading.
@@ -12,12 +12,17 @@ in the journal's settings. Farms that already use it keep reading.
 
 Signing itself starts once the Store and SignPath accounts are set up ([how](docs/WINDOWS-SIGNING.md)).
 
-**Getting ready for Google Play:** the Android build also makes the bundle Google Play takes, and the store listing,
-pictures and privacy answers are written ([how](docs/GOOGLE-PLAY.md)). The app goes on Play once the account is set
-up, first as a test any farmer can join.
+**The phone app is on Google Play, as a test any farmer can join:** join the
+[testers group](https://groups.google.com/g/farm-stories-testers), then
+[become a tester on Play](https://play.google.com/apps/testing/org.hearthewild.farmstories). The Play copy and the
+APK from this page are signed alike, so one updates the other and keeps your records
+([how it was set up](docs/GOOGLE-PLAY.md)).
 
-**Phone:** picking a plant in the map's search now closes the keyboard, and the keyboard's Search key goes to the
-first plant found.
+**Phone:**
+- On Android, the keyboard no longer covers the box you are typing in: the pairing code, the Log forms, the map's
+  Plant here sheet and the journal editor now move up above it.
+- Picking a plant in the map's search closes the keyboard, and the keyboard's Search key goes to the first plant
+  found.
 
 **Offline AI, set up from the app** ([#42](https://github.com/hearthewild/farm-stories/issues/42)):
 

@@ -1,0 +1,1 @@
+On Android the keyboard no longer covers the box you are typing in: the pairing code, the Log forms, the map's Plant here sheet and the journal editor move up above it. Picking a plant in the map's search closes the keyboard.
