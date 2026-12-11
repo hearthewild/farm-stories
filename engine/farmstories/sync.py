@@ -368,6 +368,8 @@ class FarmSync:
 
     def __init__(self, farm_path: str):
         self.farm_path = farm_path
+        self._kept: Dict[Any, Any] = {}        # kept(): heavy read-only answers until the farm file changes
+        self._kept_lock = threading.Lock()
         self.stopping = threading.Event()   # set by stop(): the watchers end instead of waking again
         self.watchers: List[threading.Thread] = []
         self.media_dir = os.path.splitext(farm_path)[0] + ".media"
@@ -1012,6 +1014,35 @@ class FarmSync:
         finally:
             con.close()
 
+    def _version(self) -> Tuple[Any, ...]:
+        """Changes whenever the farm file does (a save, a sync, an import), and each new day."""
+        out: List[Any] = [_dt.date.today().isoformat()]
+        for p in (self.farm_path, self.farm_path + "-wal"):
+            try:
+                st = os.stat(p)
+                out += [st.st_mtime_ns, st.st_size]
+            except OSError:
+                out += [None, None]
+        return tuple(out)
+
+    def kept(self, fn, *a) -> Any:
+        """read(), but the answer is kept until the farm file changes (or the day does). For the heavy pages that
+        only read: the nature score, the web of life, a period's figures. Opening Home again is then instant, and on a
+        server reached over the internet the browser's few connections are not held up by sums already done."""
+        key = (fn.__module__, fn.__name__, a)
+        ver = self._version()
+        with self._kept_lock:
+            hit = self._kept.get(key)
+            if hit and hit[0] == ver:
+                return hit[1]
+        val = self.read(fn, *a)
+        if self._version() == ver:       # nothing was saved while it was being worked out
+            with self._kept_lock:
+                self._kept[key] = (ver, val)
+                while len(self._kept) > 64:
+                    self._kept.pop(next(iter(self._kept)))
+        return val
+
     # ------------------------------------------------------------ merge
     def _subject(self, con: sqlite3.Connection, label: Optional[str]) -> Tuple[str, Optional[str]]:
         if not label:
@@ -1655,11 +1686,11 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/harvest/insights":  # what shaped each crop's harvest
                 return self._send(200, sync.read(_harvestwhy.insights))
             if url.path == "/farm/nature":
-                return self._send(200, sync.read(_nature.overview))
+                return self._send(200, sync.kept(_nature.overview))
             if url.path == "/farm/web":
-                return self._send(200, sync.read(_web.web))
+                return self._send(200, sync.kept(_web.web))
             if url.path == "/farm/score":
-                return self._send(200, sync.read(_web.score))
+                return self._send(200, sync.kept(_web.score))
             if url.path == "/farm/biodiversity":
                 q = parse_qs(url.query)
                 lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
@@ -1673,7 +1704,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(400, {"error": "dates look like 2026-12-01"})
                 if url.path == "/farm/sightings":
                     return self._send(200, sync.read(_sight.sightings, lo, hi))
-                return self._send(200, sync.read(_sight.period, lo, hi))
+                return self._send(200, sync.kept(_sight.period, lo, hi))
             if url.path == "/farm/all.json":
                 return self._send(200, sync.farm_data())
             if url.path.startswith("/farm/media/"):

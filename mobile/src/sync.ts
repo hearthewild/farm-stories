@@ -163,6 +163,27 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   onStep('Finding the computer…')
   const hello = await call<{ farm: string }>(base, '/sync/hello', null)
 
+  // New plants go first: a photo or note logged about a plant made on this phone then finds it on the computer.
+  // Plants placed and shapes walked on this phone
+  const shapes = localShapes(true)
+  const newPlants = localPlants(true)
+  let mapped = 0
+  const refused: string[] = []
+  if (shapes.length || newPlants.length) {
+    onStep(`Sending ${shapes.length + newPlants.length} map change${shapes.length + newPlants.length > 1 ? 's' : ''}…`)
+    const r = await call<{ accepted: string[]; refused: Record<string, string> }>(base, '/sync/shapes', code, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_uid: deviceUid(),
+        shapes: shapes.map((x) => ({ uid: x.uid, table: x.tbl, layer: x.layer, name: x.name, notes: x.notes, geometry: x.geometry, how: x.how, accuracy_m: x.accuracy_m })),
+        plants: newPlants.map((p) => ({ ...p.extra, planting_uid: p.planting_uid, spot_uid: p.spot_uid, species: p.species, variety: p.variety, count: p.count, planted_on: p.planted_on, lat: p.lat, lon: p.lon, accuracy_m: p.accuracy_m, notes: p.notes })),
+      }),
+    })
+    markMapSynced(r.accepted, r.refused)
+    mapped = r.accepted.length
+    refused.push(...Object.values(r.refused))
+  }
+
   const entries = unsyncedEntries()
   let sent = 0
   if (entries.length) {
@@ -171,7 +192,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
       device_uid: deviceUid(),
       events: entries.map((e) => ({
         uid: e.uid, at: e.at, kind: e.kind, subject_label: e.subject_label, subject_uid: e.subject_uid ?? undefined, notes: e.notes,
-        lat: e.lat, lon: e.lon, accuracy_m: e.accuracy_m,
+        lat: e.lat, lon: e.lon, accuracy_m: e.accuracy_m, height_m: e.height_m ?? undefined,
         media: e.media.map((m) => ({ uid: m.uid, ext: ext(m.path) })),
       })),
     }
@@ -198,26 +219,6 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
     if (r.status >= 300) throw new Error(`A photo could not be sent (computer said ${r.status}).`)
     markMediaSynced(m.uid)
     uploaded++
-  }
-
-  // Plants placed and shapes walked on this phone
-  const shapes = localShapes(true)
-  const newPlants = localPlants(true)
-  let mapped = 0
-  const refused: string[] = []
-  if (shapes.length || newPlants.length) {
-    onStep(`Sending ${shapes.length + newPlants.length} map change${shapes.length + newPlants.length > 1 ? 's' : ''}…`)
-    const r = await call<{ accepted: string[]; refused: Record<string, string> }>(base, '/sync/shapes', code, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        device_uid: deviceUid(),
-        shapes: shapes.map((x) => ({ uid: x.uid, table: x.tbl, layer: x.layer, name: x.name, notes: x.notes, geometry: x.geometry, how: x.how, accuracy_m: x.accuracy_m })),
-        plants: newPlants.map((p) => ({ planting_uid: p.planting_uid, spot_uid: p.spot_uid, species: p.species, variety: p.variety, count: p.count, planted_on: p.planted_on, lat: p.lat, lon: p.lon, accuracy_m: p.accuracy_m, notes: p.notes })),
-      }),
-    })
-    markMapSynced(r.accepted, r.refused)
-    mapped = r.accepted.length
-    refused.push(...Object.values(r.refused))
   }
 
   const diary = await syncDiary(base, code, onStep)

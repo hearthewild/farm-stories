@@ -1,7 +1,7 @@
 // The working registers' shared pieces: a form for any record kind, a hook that loads a register, the choices the
 // forms offer (blocks, crops, people, pumps), a year picker and a paper viewer. The pages (machines, harvests, work,
 // stock, nursery, watering, budget) are built from these.
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ask } from './lib/ask'
 import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
 import { localDay } from './lib/day'
@@ -149,8 +149,12 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (p: Record<string, unknown>) => setD((x) => ({ ...x, ...p }))
+  // the form opens at the top of its page: Edit pressed far down a register must bring it into view, or it seems to do nothing
+  const box = useRef<HTMLFormElement>(null)
+  const which = String(start.uid ?? '')
+  useEffect(() => { box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [which])
   return (
-    <form className="fcard money-form reg-form" onSubmit={(e) => {
+    <form ref={box} className="fcard money-form reg-form" onSubmit={(e) => {
       e.preventDefault(); setBusy(true); setErr('')
       const body: Record<string, unknown> = {}
       const at: Record<string, unknown> = {}

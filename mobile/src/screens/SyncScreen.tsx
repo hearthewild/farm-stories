@@ -1,4 +1,5 @@
 // Sync: send what the phone holds to the computer over home Wi-Fi, and bring back the farm map and plant list.
+import { DONE, DoneBar } from '../ui/DoneBar'
 import { useCallback, useMemo, useState } from 'react'
 import { Alert, Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-native'
 import { useFocusEffect } from 'expo-router'
@@ -41,6 +42,8 @@ export function SyncScreen() {
   }
 
   return (
+    <>
+    <DoneBar />
     <ScrollView {...kb.scroll}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 16 + kb.inset }} keyboardShouldPersistTaps="handled">
       <Hero eyebrow="Phone ⇄ your farm" title={waitingNow ? `${waitingNow} ${waitingNow === 1 ? 'thing is' : 'things are'} waiting to go to the computer.` : 'Everything on this phone is on the computer.'}>
@@ -50,10 +53,10 @@ export function SyncScreen() {
       </Hero>
       <Rise i={1} style={[s.card, { gap: 8 }]}>
       <Text style={s.label}>Computer address</Text>
-      <TextInput style={s.input} value={address} onChangeText={setAddress} autoCapitalize="none"
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={address} onChangeText={setAddress} autoCapitalize="none"
         autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.20:8787" />
       <Text style={s.label}>Pairing code</Text>
-      <TextInput style={s.input} value={code} onChangeText={setCode} autoCapitalize="none"
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={code} onChangeText={setCode} autoCapitalize="none"
         autoCorrect={false} keyboardType="numbers-and-punctuation" placeholder="1234-5678-9012"
         returnKeyType="go" onSubmitEditing={() => { if (!busy) run() }} />
       <Pressable style={({ pressed }) => [s.save, busy && { opacity: 0.6 }, pressed && s.pressed]} onPress={run} disabled={busy}>
@@ -63,5 +66,6 @@ export function SyncScreen() {
       </Rise>
       <Text style={s.hint}>Waiting on this phone: {pending.events} records, {pending.media} photos/videos, {diaryPending()} journal changes and photos, {mapPending()} map changes, {recordsPending()} harvests, work days and money.</Text>
     </ScrollView>
+    </>
   )
 }

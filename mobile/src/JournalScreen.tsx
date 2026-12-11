@@ -1,6 +1,7 @@
 // The journal on the phone: the farm's diary, read and written offline. Entries go to the computer at the next sync,
 // and the computer's recent entries (the farm's own days too) come back, so the diary reads in the field. Write for any
 // day up to today, add photos, star, change or delete; Markdown and #tags as on the computer.
+import { DONE, DoneBar } from './ui/DoneBar'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
@@ -250,7 +251,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
           {PROMPTS.map(([t, body]) => <Pressable key={t} style={s.chip} onPress={() => setText(body)}><Text style={s.chipText}>{t}</Text></Pressable>)}
         </View>
       )}
-      <TextInput style={s.write} value={text} onChangeText={setText} multiline autoFocus={!entry} textAlignVertical="top"
+      <TextInput inputAccessoryViewID={DONE} style={s.write} value={text} onChangeText={setText} multiline autoFocus={!entry} textAlignVertical="top"
         onSelectionChange={(e) => setSel(e.nativeEvent.selection)} placeholder="What happened on the farm?" placeholderTextColor={c.faint} />
       {(kept.length > 0 || shots.length > 0 || !!entry?.remote?.media.length) && (
         <ScrollView horizontal contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
@@ -326,6 +327,8 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
   if (opened) return <Reader e={opened} computer={computer} c={c} onBack={() => setOpen(null)} onEdit={() => setEdit({ entry: opened, day: opened.day })} onChanged={bump} />
 
   return (
+    <>
+    <DoneBar />
     <FlatList
       data={entries}
       keyExtractor={(e) => e.uid}
@@ -389,6 +392,7 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
         </View>
       }
     />
+    </>
   )
 }
 

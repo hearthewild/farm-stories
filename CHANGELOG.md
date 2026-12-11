@@ -1,5 +1,36 @@
 # What changed
 
+## Next (not released yet)
+
+**Home opens faster.** The nature score, "What nature saved you", the web of life and a period's figures are worked
+out once and kept until the farm changes, so opening Home again is instant.
+
+**Crowns on or off** (desktop map). The circles round each plant are its crown, drawn at about its real size; the new
+Crowns button hides them so only the plant icons show. The map remembers the choice.
+
+**View only** (desktop map). The lock at the top of the map's tools hides drawing, moving and undo, so you can look
+around without moving anything by mistake; measuring, crowns, 3D and Grow still work. The map remembers it.
+
+**Plant here on the phone asks what the desktop asks.** Where it is: where you stand (GPS) or a spot you tap on
+the map, which the GPS never moves; the phone remembers which you use. Then the kind (with the farm's kinds suggested
+as you type), the tree a climber goes up (the nearest free one within 3 m is chosen), a photo (into its story), the
+variety, how many, the day, where it came from (and the mother plant of a cutting), its height, how it looks, its
+own name and a note.
+
+**The keyboard can always be put away on the iPhone:** a Done bar sits above it, and dragging a form down takes it
+away. The number pad has no return key, so "How many" could trap it before.
+
+**A work day's pay is worked out again when Paid is left empty** on the desktop (their day wage × the days, at
+the wage agreed for that day). The desktop sent the empty box as "no pay", so nothing was worked out. To fill in
+days already saved, open one with Edit and press Save changes.
+
+**Edit in a register shows its form.** The form opens at the top of the page; pressed far down the list, Edit
+seemed to do nothing. Now the page scrolls up to it (work days, harvests, stock, nursery and every other register).
+
+**Measure a plant's height with the phone.** Say how far you stand from it (metres, or steps), aim the line on the
+camera at its foot, then its top: the phone's tilt gives the height, offline, on any phone. On a plant's page
+("📐 Measure its height", kept in its story at the next sync) and in Plant here, next to "Height now".
+
 ## 0.9.4 (beta)
 
 **Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts

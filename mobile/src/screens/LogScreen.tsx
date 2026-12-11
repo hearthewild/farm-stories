@@ -1,4 +1,5 @@
 // Log: what happened, about which plant or place, a note and photos or videos; saved on the phone with GPS.
+import { DONE, DoneBar } from '../ui/DoneBar'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
@@ -146,6 +147,8 @@ export function LogScreen() {
   }
 
   return (
+    <>
+    <DoneBar />
     <FlatList<LogEntry | PhoneRecord>
       {...kb.scroll}
       data={mode === 'moment' ? entries : records.filter((r) => r.kind === mode)}
@@ -178,7 +181,7 @@ export function LogScreen() {
             <Text style={s.label}>Which plant or place?</Text>
             <Pressable onPress={nearMe} hitSlop={10}><Text style={s.link}>Near me</Text></Pressable>
           </View>
-          <TextInput style={s.input} value={subject}
+          <TextInput inputAccessoryViewID={DONE} style={s.input} value={subject}
             onChangeText={(t) => { setSubject(t); setPicked(false); setPickedUid(null) }}
             placeholder="e.g. Black Pepper 12, Mango Grove" placeholderTextColor={c.faint} autoCapitalize="words" />
           {[...near.map((p) => ({ p, hint: `${Math.round(p.metres)} m` })), ...suggestions.map((p) => ({ p, hint: p.species ?? '' }))]
@@ -189,7 +192,7 @@ export function LogScreen() {
               </Pressable>
             ))}
           <Text style={s.label}>Note</Text>
-          <TextInput style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline
+          <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline
             placeholder="What did you see or do?" placeholderTextColor={c.faint} />
           <View style={s.row}>
             <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} onPress={() => capture(false)}><Text style={s.btnText}>Photo</Text></Pressable>
@@ -239,5 +242,6 @@ export function LogScreen() {
       ListEmptyComponent={<Text style={s.hint}>Nothing logged yet.</Text>}
       contentContainerStyle={{ padding: 16, paddingBottom: 48 + kb.inset }}
     />
+    </>
   )
 }

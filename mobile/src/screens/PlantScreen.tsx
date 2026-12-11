@@ -2,7 +2,7 @@
 // life, newest first. Read from the last sync, so it works in the field; photos come from the computer when in reach
 // and are kept on the phone after that.
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Pressable, ScrollView, Text, View } from 'react-native'
+import { Alert, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import { usePalette } from '../theme'
@@ -10,6 +10,8 @@ import { appStyles } from '../ui/styles'
 import { Badge, Chip, Rise } from '../ui/look'
 import { age, describe, kindIcon, kindLabel, latestHealth, niceDate, plantName, plantings, type Planting } from '../lib/story'
 import { photoUri, useLive } from '../lib/live'
+import { HeightMeasure } from '../ui/HeightMeasure'
+import { saveEntry, uid as newUid } from '../db'
 
 function Photo({ path, c }: { path: string; c: ReturnType<typeof usePalette> }) {
   const [uri, setUri] = useState<string | null | undefined>(undefined)
@@ -35,6 +37,17 @@ export function PlantScreen({ uid }: { uid: string }) {
   const live = useLive()
   const all = useMemo(() => plantings(), [])
   const p: Planting | undefined = all[uid]
+  const [measuring, setMeasuring] = useState(false)
+  const [measured, setMeasured] = useState<number | null>(null)
+  // a height measured here goes into its story at the next sync, as "Add a height" does on the computer
+  const keepHeight = (m: number) => {
+    setMeasuring(false)
+    if (!p) return
+    saveEntry({ uid: newUid(), at: new Date().toISOString(), kind: 'measured', subject_label: plantName(p), subject_uid: uid,
+      notes: null, lat: null, lon: null, accuracy_m: null, height_m: m, media: [] })
+    setMeasured(m)
+    Alert.alert(`${m} m kept`, 'It goes into its story at the next sync.')
+  }
   const open = (u: string | null) => { if (u && all[u]) router.push({ pathname: '/plant/[uid]', params: { uid: u } }) }
 
   const head = (
@@ -95,6 +108,13 @@ export function PlantScreen({ uid }: { uid: string }) {
           {p.notes ? <Text style={[s.body, { marginTop: 6 }]}>{p.notes}</Text> : null}
         </Rise>
 
+        <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
+          accessibilityLabel="Measure its height with the camera" onPress={() => setMeasuring(true)}>
+          <Text style={s.btnText}>📐 Measure its height{measured != null ? ` · ${measured} m kept` : ''}</Text>
+        </Pressable>
+        <Modal visible={measuring} animationType="slide" onRequestClose={() => setMeasuring(false)}>
+          <HeightMeasure c={c} name={p ? plantName(p) : undefined} onCancel={() => setMeasuring(false)} onDone={keepHeight} />
+        </Modal>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Pressable style={({ pressed }) => [s.save, { flex: 1, marginTop: 0 }, pressed && s.pressed]} accessibilityRole="button"
             onPress={() => { router.back(); router.navigate({ pathname: '/log', params: { plant: uid } }) }}>

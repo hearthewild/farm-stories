@@ -6,6 +6,9 @@
 //   Tap points  - draw a line or an area by tapping the map
 // Everything is saved on the phone at once and goes to the computer with the next sync.
 // Tap a plant to read its story; search finds one by name or number and shows it.
+import { DoneBar } from './ui/DoneBar'
+import { Btn, Chip, Field, metres, sayDay, steadyFix, type Fix } from './ui/formBits'
+import { PlantForm, newDraft, type PlantDraft } from './screens/PlantHere'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
@@ -13,7 +16,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { findPlants, plantName } from './lib/story'
 import { searchPlaces, type Place } from './lib/places'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
-import { farmMap, localPlants, localShapes, saveShape, savePlant, uid, type Geo } from './db'
+import { farmMap, localPlants, localShapes, saveShape, uid, type Geo } from './db'
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
 import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
 import { useRefresh } from './lib/live'
@@ -21,8 +24,7 @@ import { recent, useFix } from './lib/fix'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
-type Fix = { lon: number; lat: number; acc: number }
-type Tool = null | 'walk' | 'tap'
+type Tool = null | 'walk' | 'tap' | 'pick'   // pick: tap the spot for a new plant
 
 const KINDS = {
   areas: [['plot', 'Plot'], ['grove', 'Grove'], ['bed', 'Bed'], ['land', 'Farm boundary'], ['water', 'Pond or water'], ['building', 'Building'], ['compost', 'Compost place'], ['nursery', 'Nursery'], ['wild', 'Left wild']],
@@ -31,20 +33,11 @@ const KINDS = {
 } as const
 
 const empty: FC = { type: 'FeatureCollection', features: [] }
-const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-const today = () => dayOf(new Date())   // the phone's own day, not UTC's (before 5:30 in India that is still yesterday)
-const shiftDay = (day: string, n: number) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return dayOf(d) }
-const sayDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
 /** Map pixels for so many metres at a latitude, at every zoom (MapLibre's 512-pixel tiles). */
 const metresToPx = (m: number, lat: number) => {
   const at0 = m / (78271.517 * Math.cos((lat * Math.PI) / 180))
   return ['interpolate', ['exponential', 2], ['zoom'], 0, at0, 24, at0 * 2 ** 24]
-}
-
-function metres(a: [number, number], b: [number, number]): number {
-  const kx = 111320 * Math.cos((a[1] * Math.PI) / 180)
-  return Math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 110540)
 }
 
 function sizeOf(pts: [number, number][], area: boolean): string {
@@ -61,20 +54,6 @@ function sizeOf(pts: [number, number][], area: boolean): string {
   pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; a += p[0] * kx * q[1] * ky - q[0] * kx * p[1] * ky })
   const m2 = Math.abs(a) / 2
   return m2 > 4000 ? `${(m2 / 4046.86).toFixed(2)} acres (${Math.round(m2)} m²)` : `${Math.round(m2)} m²`
-}
-
-/** A few seconds of GPS, keeping the best fixes: steadier than one reading under trees. */
-async function steadyFix(seconds = 5): Promise<Fix | null> {
-  const perm = await Location.requestForegroundPermissionsAsync()
-  if (!perm.granted) return null
-  const fixes: Fix[] = []
-  const sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 500, distanceInterval: 0 },
-    (p) => fixes.push({ lon: p.coords.longitude, lat: p.coords.latitude, acc: p.coords.accuracy ?? 99 }))
-  await new Promise((r) => setTimeout(r, seconds * 1000))
-  sub.remove()
-  if (!fixes.length) return null
-  const best = [...fixes].sort((a, b) => a.acc - b.acc).slice(0, Math.max(1, Math.ceil(fixes.length / 2)))
-  return { lon: best.reduce((s, f) => s + f.lon, 0) / best.length, lat: best.reduce((s, f) => s + f.lat, 0) / best.length, acc: Math.round(best[best.length - 1].acc) }
 }
 
 export function MapScreen({ onSaved }: { onSaved: () => void }) {
@@ -116,7 +95,10 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const [worst, setWorst] = useState(0)
   const [paused, setPaused] = useState(false)
   const [busy, setBusy] = useState('')
-  const [form, setForm] = useState<null | { kind: 'plant' | 'point' | 'finish'; fix?: Fix }>(null)
+  const [form, setForm] = useState<null | { kind: 'plant' | 'point' | 'finish'; fix?: Fix; draft?: PlantDraft }>(null)
+  // Picking a new plant's spot on the map: the form waits here (with all that was typed) until the spot is tapped.
+  const [pickDraft, setPickDraft] = useState<PlantDraft | null>(null)
+  const [pickAt, setPickAt] = useState<[number, number] | null>(null)
   const walkSub = useRef<Location.LocationSubscription | null>(null)
   const pausedRef = useRef(false)
   const [q, setQ] = useState('')
@@ -244,7 +226,19 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     return { type: 'FeatureCollection', features: f }
   }, [pts])
 
-  const plantHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'plant', fix: f }) }
+  const plantHere = () => setForm({ kind: 'plant', draft: newDraft() })
+  const pickSpot = (d: PlantDraft) => { setPickDraft(d); setPickAt(d.at ? [d.at.lon, d.at.lat] : null); setForm(null); setTool('pick') }
+  const backToForm = (at: [number, number] | null) => {
+    if (!pickDraft) return
+    setForm({ kind: 'plant', draft: at ? { ...pickDraft, where: 'map', at: { lon: at[0], lat: at[1], acc: null } } : pickDraft })
+    setTool(null); setPickDraft(null); setPickAt(null)
+  }
+  // where each living plant stands, for the trees a new climber can go up
+  const where = useMemo(() => {
+    const w: Record<string, [number, number]> = {}
+    for (const f of data.spots.features) { const u = f.properties.planting_uid; if (typeof u === 'string') w[u] = f.geometry.coordinates as [number, number] }
+    return w
+  }, [data])
   const pointHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(4); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'point', fix: f }) }
 
   const saved = (what?: string, at?: [number, number]) => {
@@ -257,7 +251,10 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     <View style={{ flex: 1 }}>
       <Map style={{ flex: 1 }} mapStyle={STYLE} compass scaleBar attribution logo={false}
         compassPosition={{ top: 72, right: 14 }} scaleBarPosition={{ top: 78, left: 16 }} attributionPosition={{ bottom: panelH + 20, left: 12 }}
-        onPress={(e) => { if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]]) }}>
+        onPress={(e) => {
+          if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]])
+          if (tool === 'pick') setPickAt(e.nativeEvent.lngLat as [number, number])
+        }}>
         <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : { center: [76.5, 12.5], zoom: 6 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
         <GeoJSONSource id="areas" data={data.areas as any}>
@@ -268,7 +265,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         <GeoJSONSource id="lines" data={data.lines as any}>
           <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="spots" data={data.spots as any} onPress={openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
+        <GeoJSONSource id="spots" data={data.spots as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
           <Layer id="spots-dot" type="circle" paint={{
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 19, 7],
             'circle-color': ['case', ['==', ['get', 'layer'], 'plant_spot'], ['case', ['==', ['get', 'status'], 'alive'], '#2d6a4f', '#bcb8b1'], '#4895ef'],
@@ -281,6 +278,12 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           <Layer id="drawing-line" type="line" paint={{ 'line-color': '#f4a261', 'line-width': 3, 'line-dasharray': [2, 1] }} />
           <Layer id="drawing-pts" type="circle" filter={['==', ['geometry-type'], 'Point']} paint={{ 'circle-radius': 4, 'circle-color': '#f4a261', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 }} />
         </GeoJSONSource>
+        {tool === 'pick' && pickAt && (
+          <GeoJSONSource id="pick" data={{ type: 'Feature', geometry: { type: 'Point', coordinates: pickAt }, properties: {} } as any}>
+            <Layer id="pick-ring" type="circle" paint={{ 'circle-radius': 14, 'circle-color': 'rgba(45,106,79,0.2)', 'circle-stroke-color': '#2d6a4f', 'circle-stroke-width': 2 }} />
+            <Layer id="pick-dot" type="circle" paint={{ 'circle-radius': 6, 'circle-color': '#2d6a4f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 }} />
+          </GeoJSONSource>
+        )}
         {placeAt && (
           <GeoJSONSource id="place" data={{ type: 'Feature', geometry: { type: 'Point', coordinates: placeAt }, properties: {} } as any}>
             <Layer id="place-pin" type="circle" paint={{ 'circle-radius': 9, 'circle-color': '#c0392b', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 }} />
@@ -351,7 +354,16 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       </Pressable>
 
       <View style={s.panel} onLayout={(e) => setPanelH(Math.round(e.nativeEvent.layout.height))}>
-        {busy ? <Text style={s.busy}>{busy}</Text> : tool ? (
+        {busy ? <Text style={s.busy}>{busy}</Text> : tool === 'pick' ? (
+          <>
+            <Text style={s.panelTitle}>Tap where the plant goes</Text>
+            <Text style={s.panelSub}>{pickAt ? 'Tap again to move it. Zoom in to place it closely.' : 'Zoom in for a close spot. The GPS is not used.'}</Text>
+            <View style={s.row}>
+              <Btn c={c} ghost label="Back" onPress={() => backToForm(null)} />
+              <Btn c={c} label="Use this spot" disabled={!pickAt} onPress={() => backToForm(pickAt)} />
+            </View>
+          </>
+        ) : tool ? (
           <>
             <Text style={s.panelTitle}>{tool === 'walk' ? (paused ? 'Paused' : 'Walking: recording your path') : 'Tap the map to add points'}</Text>
             <Text style={s.panelSub}>{pts.length} points{pts.length > 1 ? ` · ${sizeOf(pts, false)} long` : ''}{pts.length > 2 ? ` · as an area ${sizeOf(pts, true)}` : ''}{tool === 'walk' && worst ? ` · GPS ±${worst} m` : ''}</Text>
@@ -375,7 +387,8 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
         <View style={[s.scrim, { paddingBottom: kbH }]}>
           <View style={s.sheet}>
-            {form?.kind === 'plant' && form.fix && <PlantForm c={c} fix={form.fix} onCancel={() => setForm(null)} onSave={saved} />}
+            <DoneBar />
+            {form?.kind === 'plant' && form.draft && <PlantForm c={c} draft={form.draft} where={where} onCancel={() => setForm(null)} onSave={saved} onPick={pickSpot} />}
             {form?.kind === 'point' && form.fix && <ShapeForm c={c} tbl="spots" geometry={{ type: 'Point', coordinates: [form.fix.lon, form.fix.lat] }} acc={form.fix.acc} how="gps" onCancel={() => setForm(null)} onSave={saved} />}
             {form?.kind === 'finish' && <ShapeForm c={c} tbl={pts.length > 2 ? 'areas' : 'lines'} canSwitch={pts.length > 2} pts={pts} acc={worst || null} how={tool === 'walk' ? 'walked' : 'tapped'} onCancel={() => setForm(null)} onSave={saved} />}
           </View>
@@ -385,20 +398,6 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   )
 }
 
-function Btn({ c, label, onPress, ghost, big, disabled }: { c: Palette; label: string; onPress: () => void; ghost?: boolean; big?: boolean; disabled?: boolean }) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
-      style={({ pressed }) => [{
-        flexGrow: 1, flexBasis: big ? '46%' : undefined, paddingVertical: big ? 16 : 11, paddingHorizontal: 14, borderRadius: 14, alignItems: 'center',
-        backgroundColor: ghost ? 'transparent' : c.brand, borderWidth: ghost ? 1 : 0, borderColor: c.rule,
-        opacity: disabled ? 0.4 : 1, transform: [{ scale: pressed ? 0.96 : 1 }],
-      }, pressed && !ghost && { opacity: 0.85 }, pressed && ghost && { backgroundColor: c.wash }]}>
-      <Text style={{ color: ghost ? c.ink : c.onBrand, fontSize: big ? 16 : 15, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
-  )
-}
-
-/** One of the map's four actions: small, side by side, so the map keeps the screen. */
 function Action({ c, icon, label, onPress, main }: { c: Palette; icon: string; label: string; onPress: () => void; main?: boolean }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
@@ -407,55 +406,6 @@ function Action({ c, icon, label, onPress, main }: { c: Palette; icon: string; l
       <Text style={{ fontSize: 18 }}>{icon}</Text>
       <Text numberOfLines={1} style={{ color: main ? c.onBrand : c.ink, fontSize: 12.5, fontWeight: '600' }}>{label}</Text>
     </Pressable>
-  )
-}
-
-function Field({ c, label, ...p }: { c: Palette; label: string } & React.ComponentProps<typeof TextInput>) {
-  return (
-    <View style={{ gap: 4 }}>
-      <Text style={{ color: c.muted, fontSize: 13 }}>{label}</Text>
-      <TextInput placeholderTextColor={c.faint} {...p} style={[{ borderWidth: 1, borderColor: c.rule, borderRadius: 10, padding: 12, fontSize: 16, color: c.ink, backgroundColor: c.paper }, p.style]} />
-    </View>
-  )
-}
-
-function PlantForm({ c, fix, onSave, onCancel }: { c: Palette; fix: Fix; onSave: (what: string, at: [number, number]) => void; onCancel: () => void }) {
-  const kb = useKeyboardScroll()   // the sheet sits above the keyboard; this keeps the box being typed in inside it
-  const [what, setWhat] = useState('')
-  const [variety, setVariety] = useState('')
-  const [count, setCount] = useState('1')
-  const [day, setDay] = useState(today())
-  const [notes, setNotes] = useState('')
-  const save = () => {
-    if (!what.trim()) return Alert.alert('What did you plant?')
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return Alert.alert('Write the day as 2026-06-20.')
-    savePlant({ planting_uid: uid(), spot_uid: uid(), species: what.trim(), variety: variety.trim() || null, count: Math.max(1, parseInt(count, 10) || 1),
-      planted_on: day, lat: fix.lat, lon: fix.lon, accuracy_m: fix.acc, notes: notes.trim() || null })
-    onSave(what.trim(), [fix.lon, fix.lat])
-  }
-  return (
-    <ScrollView {...kb.scroll} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
-      <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>Plant here</Text>
-      <Text style={{ color: c.muted }}>Your spot is fixed to ±{fix.acc} m.</Text>
-      <Field c={c} label="What is it?" value={what} onChangeText={setWhat} placeholder="Black pepper, coffee, silver oak…" autoFocus onFocus={kb.focus} returnKeyType="next" />
-      <Field c={c} label="Variety (if you know)" value={variety} onChangeText={setVariety} placeholder="Panniyur 1" onFocus={kb.focus} />
-      <Field c={c} label="How many" value={count} onChangeText={setCount} keyboardType="number-pad" onFocus={kb.focus} style={{ width: 110 }} />
-      <View style={{ gap: 4 }}>
-        <Text style={{ color: c.muted, fontSize: 13 }}>Planted on</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => setDay(shiftDay(day, -1))} accessibilityRole="button" accessibilityLabel="A day earlier" style={({ pressed }) => [stepper(c), pressed && { backgroundColor: c.wash }]}>
-            <Text style={{ color: c.ink, fontSize: 20 }}>‹</Text>
-          </Pressable>
-          <Text style={{ flex: 1, textAlign: 'center', color: c.ink, fontSize: 16 }}>{day === today() ? `Today, ${sayDay(day)}` : sayDay(day)}</Text>
-          <Pressable onPress={() => setDay(shiftDay(day, 1))} disabled={day >= today()} accessibilityRole="button" accessibilityLabel="A day later" style={({ pressed }) => [stepper(c), day >= today() && { opacity: 0.35 }, pressed && { backgroundColor: c.wash }]}>
-            <Text style={{ color: c.ink, fontSize: 20 }}>›</Text>
-          </Pressable>
-        </View>
-        {day !== today() && <Pressable onPress={() => setDay(today())} accessibilityRole="button"><Text style={{ color: c.brand, fontSize: 14, paddingVertical: 4 }}>Back to today</Text></Pressable>}
-      </View>
-      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline placeholder="From the nursery, with compost…" onFocus={kb.focus} />
-      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label="Cancel" onPress={onCancel} /><Btn c={c} label="Save the plant" onPress={save} /></View>
-    </ScrollView>
   )
 }
 
@@ -491,14 +441,6 @@ function ShapeForm({ c, tbl: start, canSwitch, pts, geometry, acc, how, onSave, 
   )
 }
 
-function Chip({ c, on, label, onPress }: { c: Palette; on: boolean; label: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: on ? c.brand : c.rule, backgroundColor: on ? c.brand : pressed ? c.wash : 'transparent' })}>
-      <Text style={{ color: on ? c.onBrand : c.ink, fontSize: 14 }}>{label}</Text>
-    </Pressable>
-  )
-}
-
 const styles = (c: Palette) => StyleSheet.create({
   meBtn: { position: 'absolute', right: 14, width: 48, height: 48, borderRadius: 24, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, elevation: 5 },
   farmIcon: { fontSize: 26, lineHeight: 30, color: '#2d6a4f', fontWeight: '700' },
@@ -525,4 +467,3 @@ const styles = (c: Palette) => StyleSheet.create({
   sheet: { backgroundColor: c.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36, maxHeight: '88%' },
 })
 
-const stepper = (c: Palette) => ({ width: 48, height: 44, borderRadius: 10, borderWidth: 1, borderColor: c.rule, alignItems: 'center' as const, justifyContent: 'center' as const })

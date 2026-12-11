@@ -362,7 +362,7 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
         raise ValueError("say what was planted")
     spot = save_shape(con, {"table": "spots", "uid": body.get("spot_uid"), "layer": "plant_spot",
                             "geometry": {"type": "Point", "coordinates": [body.get("lon"), body.get("lat")]},
-                            "accuracy_m": body.get("accuracy_m"), "how": body.get("how") or "gps"}, device, commit=False)
+                            "accuracy_m": body.get("accuracy_m"), "how": "tapped" if body.get("how") == "tapped" else "gps"}, device, commit=False)
     sp = _j._species(con, what, True, device)
     name = con.execute("SELECT common_name FROM species WHERE uid=?", (sp,)).fetchone()[0]
     label = name  # its number among plants of its kind comes from the farm file (schema.NUMBER_TRIGGER)
@@ -373,7 +373,8 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
     except (TypeError, ValueError):
         raise ValueError("how many plants?")
     now = _now()
-    attrs = {"how": "gps"}
+    how = body.get("how") if body.get("how") in ("gps", "tapped") else "gps"   # tapped: put on the map by hand
+    attrs = {"how": how}
     # As QGIS kept them: a climber goes up a tree (the one picked, or the nearest free tree within a few metres), a
     # cutting knows its mother plant, and a height or a look is its first moment.
     from . import plants as _pl
@@ -401,7 +402,7 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
                      puid, json.dumps(m)))
     con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, notes, origin, attrs) "
                 "VALUES (?,?,?,?,?,'planted','planting',?,?, 'manual', ?)",
-                (uuid.uuid4().hex, now, now, device or None, day, puid, body.get("notes") or None, json.dumps({"how": "gps"})))
+                (uuid.uuid4().hex, now, now, device or None, day, puid, body.get("notes") or None, json.dumps({"how": how})))
     if commit:
         con.commit()
     number = con.execute("SELECT number FROM plantings WHERE uid=?", (puid,)).fetchone()[0]
@@ -419,10 +420,14 @@ def take_batch(con: sqlite3.Connection, body: Dict[str, Any], device: str = "") 
         except (ValueError, KeyError, TypeError) as e:
             bad[str(s.get("uid"))] = str(e)
     for p in body.get("plants") or []:
+        con.execute("SAVEPOINT phone_plant")   # all of a plant or none of it: a refused one leaves no spot behind
         try:
             plant_here(con, p, device, commit=False)
+            con.execute("RELEASE phone_plant")
             ok.append(str(p.get("planting_uid")))
         except (ValueError, KeyError, TypeError) as e:
+            con.execute("ROLLBACK TO phone_plant")
+            con.execute("RELEASE phone_plant")
             bad[str(p.get("planting_uid"))] = str(e)
     con.commit()
     return {"accepted": ok, "refused": bad}

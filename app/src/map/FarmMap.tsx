@@ -75,6 +75,11 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const [drawer, setDrawer] = useState(false)
   const [keyOpen, setKeyOpen] = useState(() => localStorage.getItem('farmstories.mapkey') !== 'folded')
   const [threeD, setThreeD] = useState(false)
+  // View only: look around, open stories, measure; nothing on the map can be drawn, moved, reshaped or undone.
+  const [viewOnly, setViewOnlyRaw] = useState(() => localStorage.getItem('farmstories.mapview') === 'only')
+  // Crowns: each plant drawn as a circle of about its canopy's size. Some like them off, to see the ground and the icons.
+  const [crowns, setCrownsRaw] = useState(() => localStorage.getItem('farmstories.crowns') !== 'off')
+  const setCrowns = (on: boolean) => { setCrownsRaw(on); localStorage.setItem('farmstories.crowns', on ? 'on' : 'off') }
   const [timeOn, setTimeOn] = useState(false)
   const [timeAt, setTimeAt] = useState(today())
   const [playing, setPlaying] = useState(false)
@@ -207,12 +212,15 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     const apply = () => {
       if (!map.getLayer('crowns-3d')) return
       for (const id of ['crowns-3d', 'trunks-3d', 'buildings-3d', 'shadows-3d']) map.setLayoutProperty(id, 'visibility', threeD ? 'visible' : 'none')
-      for (const id of ['crowns-fill', 'crowns-rim', 'plants']) map.setLayoutProperty(id, 'visibility', threeD ? 'none' : 'visible')
+      map.setLayoutProperty('plants', 'visibility', threeD ? 'none' : 'visible')
+      for (const id of ['crowns-fill', 'crowns-rim']) map.setLayoutProperty(id, 'visibility', threeD || !crowns ? 'none' : 'visible')
     }
     apply()
     map.on('styledata', apply)
-    map.easeTo({ pitch: threeD ? 58 : 0, bearing: threeD ? -18 : 0, duration: 900 })
     return () => { map.off('styledata', apply) }
+  }, [map, threeD, crowns])
+  useEffect(() => {
+    map?.easeTo({ pitch: threeD ? 58 : 0, bearing: threeD ? -18 : 0, duration: 900 })
   }, [map, threeD])
 
   // ---- what is selected, and the trees to pick from
@@ -379,7 +387,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   }
   const start = (t: Tool) => {
     stopTool()
-    if (!map) return
+    if (!map || (viewOnly && !t.startsWith('measure'))) return
     setTool(t); setErr('')
     const kind: DrawKind | null = t === 'area' || t === 'measure-area' || t === 'drawfor' ? 'polygon' : t === 'line' || t === 'measure' || t === 'split' ? 'linestring' : t === 'point' ? 'point' : null
     if (!kind) return
@@ -456,6 +464,13 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     drawFor: (uid: string, layer: string, name: string | null) => { start('drawfor'); setToolFor({ uid, layer, name }) },
     showKind: (kind: string, insideArea: string) => setFilters({ ...filters, plants: true, kinds: [kind], insideArea }),
     openPlant: (uid: string) => { onShape(null); onPlant(uid) },
+  }
+  const locked = () => setMsg('View only. Click the lock at the top of the tools to change the map.')
+  const lockedActions = { ...actions, reshape: locked, split: locked, join: locked, drawFor: locked }
+  const setViewOnly = (on: boolean) => {
+    if (on) stopTool()
+    setViewOnlyRaw(on); localStorage.setItem('farmstories.mapview', on ? 'only' : 'edit')
+    setMsg(on ? 'View only: look around freely; nothing can be moved or drawn.' : 'Editing: the map can be changed again.')
   }
   const saveReshape = async () => {
     const g = editor.current?.current()
@@ -597,7 +612,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         if (to) { e.preventDefault(); onPlant(to) }
         return
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(!e.shiftKey) }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !viewOnly) { e.preventDefault(); doUndo(!e.shiftKey) }
       if (e.key === 'Enter' && tool === 'reshape') saveReshape()
     }
     window.addEventListener('keydown', key)
@@ -616,7 +631,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     <>
       <div id="map" className={`farm-map${panel ? ' with-panel' : ''}${tool !== 'look' ? ' tooling' : ''}${side ? '' : ' fm-full'}`}>
         <div ref={el} className="fm-gl" />
-        {menu && <PlantMenu data={data} menu={menu} live={live} close={() => setMenu(null)}
+        {menu && <PlantMenu data={data} menu={menu} live={live && !viewOnly} close={() => setMenu(null)}
           open={(uid) => { onShape(null); onPlant(uid) }} act={(uid, a) => onPlantAct?.(uid, a)}
           openShape={(r) => { onPlant(null); onShape({ table: r.table, uid: r.uid }) }}
           zoom={(uid) => {
@@ -650,6 +665,12 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           : <button className="mf-open" onClick={() => { setPanel(true); localStorage.setItem('farmstories.mappanel', 'open') }} title="Choose what the map shows">☰ Show</button>}
 
         <div className="fm-tools" role="toolbar" aria-label="Map tools">
+          <button className={viewOnly ? 'on' : ''} onClick={() => setViewOnly(!viewOnly)} aria-pressed={viewOnly}
+            title={viewOnly ? 'View only: nothing can be moved or drawn. Click to edit the map again.' : 'Look around without moving anything by mistake'}>
+            <svg viewBox="0 0 24 24" aria-hidden>{viewOnly ? <path d="M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 017 0V11" /> : <path d="M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 016.8-1.2" />}</svg>
+            <span>{viewOnly ? 'View only' : 'Editing'}</span></button>
+          <span className="fm-sep" />
+          {!viewOnly && <>
           {toolBtn('area', 'Area', 'Draw an area: a plot, section, bed, field…', 'M4 7l7-4 9 5-2 11-12 2z')}
           {toolBtn('line', 'Line', 'Draw a line: a fence, path, pipe, swale…', 'M4 19L10 9l4 5 6-10')}
           {toolBtn('point', 'Point', 'Mark a point: a tank, valve, hive, gate…', 'M12 21s-6-6.5-6-11a6 6 0 1112 0c0 4.5-6 11-6 11zM12 12a2 2 0 100-4 2 2 0 000 4z')}
@@ -664,12 +685,16 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           {toolBtn('plant', 'Plant', 'Add a plant where you click', 'M12 21V11M12 11c0-4 3-7 7-7 0 4-3 7-7 7zM12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z')}
           {toolBtn('move', 'Move', 'Drag a plant or a point to where it really is', 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3')}
           <span className="fm-sep" />
+          </>}
           {toolBtn('measure', 'Measure', 'Measure a distance (nothing is saved)', 'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2')}
           {toolBtn('measure-area', 'Size', 'Measure an area (nothing is saved)', 'M4 4h16v16H4zM4 9h16M9 4v16')}
           <span className="fm-sep" />
-          <button onClick={() => doUndo(true)} disabled={!undo.length} title={undo.length ? `Undo: ${undo[undo.length - 1].label} (${KEY.mod}Z)` : 'Nothing to undo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg><span>Undo</span></button>
+          {!viewOnly && <><button onClick={() => doUndo(true)} disabled={!undo.length} title={undo.length ? `Undo: ${undo[undo.length - 1].label} (${KEY.mod}Z)` : 'Nothing to undo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg><span>Undo</span></button>
           <button onClick={() => doUndo(false)} disabled={!redo.length} title={redo.length ? `Redo: ${redo[redo.length - 1].label} (${KEY.shiftMod}Z)` : 'Nothing to redo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3" /></svg><span>Redo</span></button>
-          <span className="fm-sep" />
+          <span className="fm-sep" /></>}
+          <button className={crowns ? 'on' : ''} onClick={() => setCrowns(!crowns)} disabled={threeD} aria-pressed={crowns}
+            title={crowns ? 'Hide the circles: each plant\'s crown, drawn at about its real size' : 'Show each plant\'s crown, at about its real size'}>
+            <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="11" r="7" /><path d="M12 18v3" /></svg><span>Crowns</span></button>
           <button className={threeD ? 'on' : ''} onClick={() => setThreeD(!threeD)} title="Tilt the map: trees and buildings stand up"><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg><span>3D</span></button>
           <button className={timeOn ? 'on' : ''} onClick={() => { setTimeOn(!timeOn); setPlaying(false); if (!timeOn) setTimeAt(firstDay) }} title="Watch the farm grow, from the first planting to today"><svg viewBox="0 0 24 24" aria-hidden><path d="M12 7v5l3 3M12 21a9 9 0 110-18 9 9 0 010 18z" /></svg><span>Grow</span></button>
         </div>
@@ -794,7 +819,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           onPlant={(uid) => { onShape(null); onPlant(uid) }}
           onDraw={(uid, layer, name) => { onPlant(null); onShape({ table: 'areas', uid }); actions.drawFor(uid, layer, name) }} />
       </div>
-      {shape ? <ShapePanel settings={settings} sel={shape} kinds={kinds} rev={rev} onChanged={changed} onClose={() => { onShape(null); stopTool() }} act={actions} /> : side ? storyPanel : null}
+      {shape ? <ShapePanel settings={settings} sel={shape} kinds={kinds} rev={rev} onChanged={changed} onClose={() => { onShape(null); stopTool() }} act={viewOnly ? lockedActions : actions} /> : side ? storyPanel : null}
     </>
   )
 }

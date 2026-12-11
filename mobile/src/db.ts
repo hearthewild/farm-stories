@@ -14,6 +14,8 @@ export type LogEntry = {
   lat: number | null
   lon: number | null
   accuracy_m: number | null
+  /** for kind 'measured': the plant's height in metres */
+  height_m?: number | null
   media: { uid: string; kind: 'photo' | 'video'; path: string }[]
   synced: boolean
 }
@@ -33,6 +35,9 @@ db.execSync(`
     path TEXT NOT NULL, created_at TEXT NOT NULL, synced_at TEXT);
 `)
 
+if (!db.getAllSync<{ name: string }>('PRAGMA table_info(events)').some((c) => c.name === 'height_m'))
+  db.execSync('ALTER TABLE events ADD COLUMN height_m REAL')
+
 export const uid = () => Crypto.randomUUID().replace(/-/g, '')
 
 export function deviceUid(): string {
@@ -48,9 +53,9 @@ export function saveEntry(e: Omit<LogEntry, 'synced'>): void {
   const dev = deviceUid()
   db.withTransactionSync(() => {
     db.runSync(
-      `INSERT INTO events (uid, at, kind, subject_label, subject_uid, notes, lat, lon, accuracy_m, created_at, device_uid)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      e.uid, e.at, e.kind, e.subject_label, e.subject_uid ?? null, e.notes, e.lat, e.lon, e.accuracy_m, now, dev,
+      `INSERT INTO events (uid, at, kind, subject_label, subject_uid, notes, lat, lon, accuracy_m, height_m, created_at, device_uid)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      e.uid, e.at, e.kind, e.subject_label, e.subject_uid ?? null, e.notes, e.lat, e.lon, e.accuracy_m, e.height_m ?? null, now, dev,
     )
     for (const m of e.media)
       db.runSync('INSERT INTO media (uid, event_uid, kind, path, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -61,7 +66,7 @@ export function saveEntry(e: Omit<LogEntry, 'synced'>): void {
 export function recentEntries(limit = 50): LogEntry[] {
   const rows = db.getAllSync<{
     uid: string; at: string; kind: string; subject_label: string | null; subject_uid: string | null; notes: string | null
-    lat: number | null; lon: number | null; accuracy_m: number | null; synced_at: string | null
+    lat: number | null; lon: number | null; accuracy_m: number | null; height_m: number | null; synced_at: string | null
   }>('SELECT * FROM events ORDER BY at DESC LIMIT ?', limit)
   return rows.map((r) => ({
     ...r,
@@ -164,20 +169,25 @@ db.execSync(`
 
 export type Geo = { type: 'Point' | 'LineString' | 'Polygon'; coordinates: any }
 export type Shape = { uid: string; tbl: 'areas' | 'lines' | 'spots'; layer: string; name: string | null; notes: string | null; geometry: Geo; how: string | null; accuracy_m: number | null; at: string; synced: boolean; refused: string | null }
-export type NewPlant = { planting_uid: string; spot_uid: string; species: string; variety: string | null; count: number; planted_on: string; lat: number; lon: number; accuracy_m: number | null; notes: string | null; at: string; synced: boolean; refused: string | null }
+/** What else the desktop's form asks, kept as JSON (column `extra`) and sent as it is: the computer reads each. */
+export type PlantExtra = { how?: 'gps' | 'tapped'; source?: string; mother_uid?: string; support_uid?: string; support?: 'none'; height_m?: number; health?: 'Healthy' | 'Stressed'; nickname?: string }
+export type NewPlant = { planting_uid: string; spot_uid: string; species: string; variety: string | null; count: number; planted_on: string; lat: number; lon: number; accuracy_m: number | null; notes: string | null; extra?: PlantExtra; at: string; synced: boolean; refused: string | null }
 
 export function saveShape(x: Omit<Shape, 'synced' | 'refused' | 'at'>): void {
   db.runSync('INSERT OR REPLACE INTO shapes (uid, tbl, layer, name, notes, geometry, how, accuracy_m, at) VALUES (?,?,?,?,?,?,?,?,?)',
     x.uid, x.tbl, x.layer, x.name, x.notes, JSON.stringify(x.geometry), x.how, x.accuracy_m, new Date().toISOString())
 }
 
+if (!db.getAllSync<{ name: string }>('PRAGMA table_info(new_plants)').some((c) => c.name === 'extra'))
+  db.execSync('ALTER TABLE new_plants ADD COLUMN extra TEXT')
+
 export function savePlant(x: Omit<NewPlant, 'synced' | 'refused' | 'at'>): void {
-  db.runSync('INSERT INTO new_plants (planting_uid, spot_uid, species, variety, count, planted_on, lat, lon, accuracy_m, notes, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    x.planting_uid, x.spot_uid, x.species, x.variety, x.count, x.planted_on, x.lat, x.lon, x.accuracy_m, x.notes, new Date().toISOString())
+  db.runSync('INSERT INTO new_plants (planting_uid, spot_uid, species, variety, count, planted_on, lat, lon, accuracy_m, notes, extra, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    x.planting_uid, x.spot_uid, x.species, x.variety, x.count, x.planted_on, x.lat, x.lon, x.accuracy_m, x.notes, x.extra ? JSON.stringify(x.extra) : null, new Date().toISOString())
 }
 
 type ShapeRow = Omit<Shape, 'geometry' | 'synced'> & { geometry: string; synced_at: string | null }
-type PlantRow = Omit<NewPlant, 'synced'> & { synced_at: string | null }
+type PlantRow = Omit<NewPlant, 'synced' | 'extra'> & { extra: string | null; synced_at: string | null }
 
 export function localShapes(onlyUnsynced = false): Shape[] {
   return db.getAllSync<ShapeRow>(`SELECT * FROM shapes ${onlyUnsynced ? 'WHERE synced_at IS NULL AND refused IS NULL' : ''} ORDER BY at DESC`)
@@ -186,7 +196,7 @@ export function localShapes(onlyUnsynced = false): Shape[] {
 
 export function localPlants(onlyUnsynced = false): NewPlant[] {
   return db.getAllSync<PlantRow>(`SELECT * FROM new_plants ${onlyUnsynced ? 'WHERE synced_at IS NULL AND refused IS NULL' : ''} ORDER BY at DESC`)
-    .map((r) => ({ ...r, synced: !!r.synced_at }))
+    .map((r) => ({ ...r, extra: r.extra ? (JSON.parse(r.extra) as PlantExtra) : undefined, synced: !!r.synced_at }))
 }
 
 export function removeLocalShape(uid: string): void {

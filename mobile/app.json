@@ -77,6 +77,20 @@
           "resizeMode": "contain",
           "backgroundColor": "#1a5c3c"
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Farm Stories uses the camera to add photos to your farm records and to measure a plant's height.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Farm Stories reads the phone's tilt to measure a plant's height."
+        }
       ]
     ],
     "scheme": "farmstories"

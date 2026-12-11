@@ -1,5 +1,6 @@
 // Harvests, work days and money, written in the field: the same registers as the computer's Harvests, Labour and Money
 // pages. Kept on the phone and sent at the next sync; the computer works out wages and lot codes as it always does.
+import { DONE } from '../ui/DoneBar'
 import { useMemo, useState } from 'react'
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
@@ -44,7 +45,7 @@ function Day({ s, c, day, set }: { s: S; c: ReturnType<typeof usePalette>; day: 
       <Text style={s.label}>Day</Text>
       <View style={[s.row, { marginTop: 0, alignItems: 'center' }]}>
         <Choice s={s} items={[[today(), 'Today'], [yesterday(), 'Yesterday']]} on={day} set={set} />
-        <TextInput style={[s.input, { flex: 1 }]} value={day} onChangeText={set} placeholder="2026-12-10" placeholderTextColor={c.faint} />
+        <TextInput inputAccessoryViewID={DONE} style={[s.input, { flex: 1 }]} value={day} onChangeText={set} placeholder="2026-12-10" placeholderTextColor={c.faint} />
       </View>
     </>
   )
@@ -129,10 +130,10 @@ export function HarvestForm({ onSaved }: { onSaved: () => void }) {
     <View style={s.form}>
       <Day s={s} c={c} day={day} set={setDay} />
       <Text style={s.label}>Crop</Text>
-      <TextInput style={s.input} value={crop} onChangeText={setCrop} placeholder="Pepper, coffee, avocado…" placeholderTextColor={c.faint} autoCapitalize="words" />
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={crop} onChangeText={setCrop} placeholder="Pepper, coffee, avocado…" placeholderTextColor={c.faint} autoCapitalize="words" />
       {crops.length > 0 && crops[0] !== crop && <Choice s={s} items={crops.map((x) => [x, x] as [string, string])} on={crop} set={setCrop} />}
       <Text style={s.label}>From which plants? <Text style={s.hint}>(if you know)</Text></Text>
-      <TextInput style={s.input} value={q} onChangeText={setQ} placeholder="A plant's name or number" placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={q} onChangeText={setQ} placeholder="A plant's name or number" placeholderTextColor={c.faint} />
       {plantHits.map((p) => (
         <Pressable key={p.uid} style={s.suggest} onPress={() => { setChosen((x) => [...x, { uid: p.uid, name: p.name }]); setQ(''); if (!crop && p.kind) setCrop(p.kind) }}>
           <Text style={s.suggestText}>{p.name}</Text>
@@ -140,13 +141,13 @@ export function HarvestForm({ onSaved }: { onSaved: () => void }) {
       ))}
       {chosen.length > 0 && <Choice s={s} items={chosen.map((x) => [x.uid, `${x.name}  ✕`] as [string, string])} on={null} set={(u) => setChosen((x) => x.filter((y) => y.uid !== u))} />}
       <View style={s.row}>
-        <View style={{ flex: 1 }}><Text style={s.label}>Kilos</Text><TextInput style={s.input} value={kg} onChangeText={setKg} keyboardType="decimal-pad" placeholder="2.5" placeholderTextColor={c.faint} /></View>
-        <View style={{ flex: 1 }}><Text style={s.label}>Or how many</Text><TextInput style={s.input} value={count} onChangeText={setCount} keyboardType="number-pad" placeholder="40" placeholderTextColor={c.faint} /></View>
+        <View style={{ flex: 1 }}><Text style={s.label}>Kilos</Text><TextInput inputAccessoryViewID={DONE} style={s.input} value={kg} onChangeText={setKg} keyboardType="decimal-pad" placeholder="2.5" placeholderTextColor={c.faint} /></View>
+        <View style={{ flex: 1 }}><Text style={s.label}>Or how many</Text><TextInput inputAccessoryViewID={DONE} style={s.input} value={count} onChangeText={setCount} keyboardType="number-pad" placeholder="40" placeholderTextColor={c.faint} /></View>
       </View>
       <Text style={s.label}>Where it went</Text>
       <Choice s={s} items={FATES} on={fate} set={setFate} />
       <Text style={s.label}>Note</Text>
-      <TextInput style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline placeholder="Grade, who bought it…" placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline placeholder="Grade, who bought it…" placeholderTextColor={c.faint} />
       <PhotoRow s={s} label="Photo of it" ph={ph} />
       <Save s={s} label="Save the harvest" onPress={save} />
     </View>
@@ -187,12 +188,12 @@ export function WorkForm({ onSaved }: { onSaved: () => void }) {
       {(pl.workers ?? []).length > 0
         ? <Choice s={s} items={(pl.workers ?? []).map((w) => [w.uid, w.name] as [string, string])} on={who} set={(u) => { setWho(u === who ? null : u); setPerson('') }} />
         : <Text style={s.hint}>Sync once to bring the people from the computer’s Labour page.</Text>}
-      <TextInput style={s.input} value={person} onChangeText={(t) => { setPerson(t); setWho(null) }} placeholder="Or someone new: their name" placeholderTextColor={c.faint} autoCapitalize="words" />
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={person} onChangeText={(t) => { setPerson(t); setWho(null) }} placeholder="Or someone new: their name" placeholderTextColor={c.faint} autoCapitalize="words" />
       <Text style={s.label}>What they did</Text>
-      <TextInput style={s.input} value={task} onChangeText={setTask} placeholder="Weeding, pepper picking, mulching…" placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={task} onChangeText={setTask} placeholder="Weeding, pepper picking, mulching…" placeholderTextColor={c.faint} />
       <Text style={s.label}>How long</Text>
       <Choice s={s} items={[['day', 'A day'], ['half', 'Half a day'], ['hours', 'Hours']]} on={howLong} set={setHowLong} />
-      {howLong === 'hours' && <TextInput style={s.input} value={hours} onChangeText={setHours} keyboardType="decimal-pad" placeholder="4" placeholderTextColor={c.faint} />}
+      {howLong === 'hours' && <TextInput inputAccessoryViewID={DONE} style={s.input} value={hours} onChangeText={setHours} keyboardType="decimal-pad" placeholder="4" placeholderTextColor={c.faint} />}
       {blocks.length > 0 && (
         <>
           <Text style={s.label}>Where <Text style={s.hint}>(one or more)</Text></Text>
@@ -201,7 +202,7 @@ export function WorkForm({ onSaved }: { onSaved: () => void }) {
         </>
       )}
       <Text style={s.label}>Note</Text>
-      <TextInput style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline placeholder="Anything to remember" placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline placeholder="Anything to remember" placeholderTextColor={c.faint} />
       <PhotoRow s={s} label="Photo of the work" ph={ph} />
       <Text style={s.hint}>The pay is worked out on the computer from their rate on that day.</Text>
       <Save s={s} label="Save the work day" onPress={save} />
@@ -237,14 +238,14 @@ export function MoneyForm({ onSaved }: { onSaved: () => void }) {
       <Choice s={s} items={[['expense', 'Spent'], ['sale', 'Sold or earned']]} on={kind} set={(k) => { setKind(k); setCat(null) }} />
       <Day s={s} c={c} day={day} set={setDay} />
       <Text style={s.label}>Amount</Text>
-      <TextInput style={[s.input, { fontSize: 22 }]} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={[s.input, { fontSize: 22 }]} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={c.faint} />
       <Text style={s.label}>{kind === 'sale' ? 'What was sold' : 'What for'}</Text>
-      <TextInput style={s.input} value={what} onChangeText={setWhat} placeholder={kind === 'sale' ? '10 kg pepper' : 'Neem cake, 2 bags'} placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={what} onChangeText={setWhat} placeholder={kind === 'sale' ? '10 kg pepper' : 'Neem cake, 2 bags'} placeholderTextColor={c.faint} />
       {cats.length > 0 && <><Text style={s.label}>Kind</Text><Choice s={s} items={cats} on={cat} set={(v) => setCat(v === cat ? null : v)} /></>}
       <Text style={s.label}>{kind === 'sale' ? 'Bought by' : 'From'}</Text>
-      <TextInput style={s.input} value={supplier} onChangeText={setSupplier} placeholder="Shop or person" placeholderTextColor={c.faint} autoCapitalize="words" />
+      <TextInput inputAccessoryViewID={DONE} style={s.input} value={supplier} onChangeText={setSupplier} placeholder="Shop or person" placeholderTextColor={c.faint} autoCapitalize="words" />
       <Text style={s.label}>Note</Text>
-      <TextInput style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline placeholderTextColor={c.faint} />
+      <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline placeholderTextColor={c.faint} />
       <PhotoRow s={s} label="Photo of the bill" ph={ph} />
       <Save s={s} label={kind === 'sale' ? 'Save the sale' : 'Save the expense'} onPress={save} />
     </View>

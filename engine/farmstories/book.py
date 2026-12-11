@@ -435,7 +435,8 @@ def _before_work(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[
     m = {**(old or {}), **d}
     if not m.get("worker_uid") and not m.get("person"):
         raise ValueError("say who worked")
-    if m.get("worker_uid") and m.get("wage") is None and "wage" not in d:
+    # an empty Paid box (the desktop sends null, the phone leaves it out) means: their day wage × the days
+    if m.get("worker_uid") and m.get("wage") in (None, ""):
         w = one(con, "workers", m["worker_uid"]) or {}
         rate = wage_on(w, m.get("day"))                 # the wage agreed on that day, not today's: a late entry pays right
         if rate is not None:

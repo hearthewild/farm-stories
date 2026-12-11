@@ -85,6 +85,11 @@ class FarmWorkTest(unittest.TestCase):
         d = book.add(self.con, "work_days", {"day": "2026-12-02", "worker_uid": w["uid"], "days": 1.5, "task": "harvest",
                                              "area_uid": "blockA", "crop": "Pepper", "paid": False})
         self.assertEqual(d["wage"], 900.0)
+        # the desktop sends an empty Paid box as null: that too is "their day wage × the days"
+        e = book.add(self.con, "work_days", {"day": "2026-12-03", "worker_uid": w["uid"], "days": 0.5, "task": "watering", "wage": None})
+        self.assertEqual(e["wage"], 300.0)
+        self.assertEqual(book.update(self.con, "work_days", e["uid"], {"wage": None, "days": 1})["wage"], 600.0)   # emptied again on an edit
+        book.remove(self.con, "work_days", e["uid"])
         lab = [l for l in expenses.lines(self.con)["lines"] if l["category"] == "Labour"]
         self.assertEqual((len(lab), lab[0]["area_uid"], lab[0]["crop"]), (1, "blockA", "Pepper"))
         L = farmwork.labour(self.con)

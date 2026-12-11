@@ -64,5 +64,6 @@ export function useKeyboardScroll() {
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => { y.current = e.nativeEvent.contentOffset.y }, [])
   const setRef = useCallback((node: unknown) => { ref.current = node as Scroller | null }, [])
   const focus = useCallback(() => reveal(120), [reveal])
-  return { scroll: { ref: setRef, onScroll, scrollEventThrottle: 32 }, inset, focus }
+  // iOS: dragging the form down takes the keyboard with it, as in Apple's own apps
+  return { scroll: { ref: setRef, onScroll, scrollEventThrottle: 32, keyboardDismissMode: Platform.OS === 'ios' ? 'interactive' as const : 'none' as const }, inset, focus }
 }

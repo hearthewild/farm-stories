@@ -61,5 +61,22 @@ class ShapesTest(unittest.TestCase):
         self.assertAlmostEqual(f["attrs"]["length_m"], 109.6, delta=1)
 
 
+    def test_phone_plant_with_the_desktops_details_and_a_refused_one_leaves_nothing(self):
+        ok = {"planting_uid": "p-000000010", "spot_uid": "s-000000010", "species": "jackfruit", "lat": 10.0, "lon": 76.0,
+              "accuracy_m": None, "how": "tapped", "source": "A nursery", "height_m": 0.6, "health": "Healthy",
+              "nickname": "Big Jack", "planted_on": "2026-12-01"}
+        bad = {"planting_uid": "p-000000011", "spot_uid": "s-000000011", "species": "black pepper", "lat": 10.0, "lon": 76.0,
+               "support_uid": "no-such-tree-0001", "planted_on": "2026-12-01"}
+        r = shapes.take_batch(self.con, {"plants": [ok, bad]}, "phone")
+        self.assertEqual(r["accepted"], ["p-000000010"])
+        self.assertIn("p-000000011", r["refused"])
+        self.assertIsNone(self.con.execute("SELECT 1 FROM spots WHERE uid='s-000000011'").fetchone())  # no spot left behind
+        row = self.con.execute("SELECT source, nickname FROM plantings WHERE uid='p-000000010'").fetchone()
+        self.assertEqual(row, ("A nursery", "Big Jack"))
+        hows = [r[0] for r in self.con.execute("SELECT json_extract(attrs,'$.how') FROM events WHERE subject_uid='p-000000010' AND kind='planted'")]
+        self.assertEqual(hows, ["tapped"])
+        self.assertEqual(self.con.execute("SELECT json_extract(attrs,'$.height_m') FROM events WHERE subject_uid='p-000000010' AND kind='measured'").fetchone()[0], 0.6)
+
+
 if __name__ == "__main__":
     unittest.main()
