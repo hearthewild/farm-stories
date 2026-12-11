@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A copy of the artifact configuration set in SignPath (project farm-stories, slug "default"), kept here so it is
+     reviewed like code. The signing request is a zip of the two installers that windows.yml names. SignPath Foundation
+     asks that every signed file's product name and version are checked: both must be Farm Stories, at the release's
+     version (passed as the "version" parameter). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Farm-Stories-windows-setup.exe" product-name="Farm Stories" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <msi-file path="Farm-Stories-windows.msi" product-name="Farm Stories" product-version="${version}">
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

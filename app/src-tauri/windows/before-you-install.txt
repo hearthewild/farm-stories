@@ -1,0 +1,25 @@
+Farm Stories - before you install
+
+Farm Stories keeps your farm on this computer, or on a server you set up yourself.
+
+No account. No analytics. Hear The Wild never receives your farm.
+
+Your farm travels only where you send it: phones and computers you pair, your own server, the email address you choose,
+and the backups and reports you make.
+
+To show maps, weather, soil and wildlife, Farm Stories asks free public services, sending only what each needs:
+  - OpenFreeMap: the map tiles in view.
+  - MET Norway, Open-Meteo, NASA POWER: the farm's location, for weather.
+  - ISRIC SoilGrids: the farm's location, when you ask for a soil estimate.
+  - Earth Search and Copernicus (Amazon Web Services): the farm's area, for satellite pictures and contours you start.
+  - iNaturalist: the farm's area, only if you set up wildlife nearby.
+  - Anthropic (Claude): a journal entry's words, only if you switch AI on and choose Claude. AI is off until you
+    switch it on.
+
+The whole privacy policy: https://github.com/hearthewild/farm-stories/blob/main/docs/PRIVACY.md
+
+Uninstalling: use Windows' Settings > Apps, like any other app. Your farm file and its backups stay, so they are never
+lost by accident.
+
+Farm Stories is free software under the GNU Affero General Public License, version 3 or later:
+https://github.com/hearthewild/farm-stories/blob/main/LICENSE

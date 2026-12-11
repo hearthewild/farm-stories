@@ -5,6 +5,13 @@
 **AI is off until you switch it on.** A new farm's journal is kept as written, and no AI reads it until you choose to
 in the journal's settings. Farms that already use it keep reading.
 
+**Getting ready to sign the Windows app:**
+- There is a Microsoft Store package.
+- The Windows installers show what Farm Stories sends where before they install.
+- There is a [privacy policy](docs/PRIVACY.md) and a [code signing policy](CODE_SIGNING_POLICY.md).
+
+Signing itself starts once the Store and SignPath accounts are set up ([how](docs/WINDOWS-SIGNING.md)).
+
 **Offline AI, set up from the app** ([#42](https://github.com/hearthewild/farm-stories/issues/42)):
 
 - The Journal's settings check whether Ollama is installed and running, and whether a model is there.

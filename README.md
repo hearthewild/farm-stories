@@ -94,6 +94,8 @@ you; the table says how to get past it. There's no iPhone app to download (see t
 | **iPhone** | No app to download. Use Farm Stories in Safari from your own server (it needs a connection to the server), or build the app yourself with a free Apple ID (it has to be rebuilt every 7 days). [Details](docs/INSTALL.md#iphone) |
 | **Your own server** | Run the farm on a small server so every device can reach it. [Self-hosting guide](docs/SELF-HOSTING.md) |
 
+[Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy policy](docs/PRIVACY.md)
+
 Not sure yet? Every download includes **Sunbird Hollow**, a made-up demo farm with years of records: press
 **Try a demo farm** on the first screen.
 
