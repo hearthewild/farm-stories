@@ -1,0 +1,52 @@
+# Exports the project's Android release key for Google Play App Signing, once, without anyone typing its passwords.
+# Run it by hand (Actions › Export the release key for Google Play › Run workflow) with the base64 of the
+# "encryption public key" Play Console shows under Protected with Play › App signing › Change key › Export and upload
+# a key from Java keystore. Google's PEPK tool encrypts the key with that public key, so only Google can open the
+# file it makes. Upload that file in the same Play Console dialog, then delete the run's artifact.
+name: Export the release key for Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      encryption_key_b64:
+        description: "Play's encryption public key (the .pem file), base64"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get Google's PEPK tool and check it is the one we checked
+        run: |
+          curl -sSfLo "$RUNNER_TEMP/pepk.jar" https://www.gstatic.com/play-apps-publisher-rapid/signing-tool/prod/pepk.jar
+          echo "aaccc0774b240aa5304bdad2a49865e92f229ca73209ecb6eaafe75dc858e24e  $RUNNER_TEMP/pepk.jar" | sha256sum -c -
+
+      - name: Encrypt the release key for Google
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ENC_B64: ${{ inputs.encryption_key_b64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "$ENC_B64" | base64 -d > "$RUNNER_TEMP/play-encryption.pem"
+          grep -q "BEGIN PUBLIC KEY" "$RUNNER_TEMP/play-encryption.pem"
+          mkdir -p out
+          java -jar "$RUNNER_TEMP/pepk.jar" --keystore="$RUNNER_TEMP/release.jks" --alias="$KEY_ALIAS" \
+            --keystore-pass="$KS_PASS" --key-pass="$KEY_PASS" --output=out/play-signing-key.zip \
+            --include-cert --rsa-aes-encryption --encryption-key-path="$RUNNER_TEMP/play-encryption.pem"
+          rm -f "$RUNNER_TEMP/release.jks"
+          ls -l out
+
+      - name: Keep the encrypted key for a day
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-signing-key
+          path: out/play-signing-key.zip
+          retention-days: 1
