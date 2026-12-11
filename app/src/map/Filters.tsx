@@ -19,6 +19,12 @@ type Props = {
   extra?: ReactNode
 }
 
+/** The known kinds in their usual order, each with its count (0 when none), then any other kind the farm has. */
+function everyKind(known: Record<string, unknown>, have: [string, number][]): [string, number][] {
+  const n = new Map(have)
+  return [...Object.keys(known).map((k): [string, number] => [k, n.get(k) ?? 0]), ...have.filter(([k]) => !(k in known))]
+}
+
 function Tick({ on, label, colour, count, toggle, ring }: { on: boolean; label: string; colour?: string; count?: number; toggle: () => void; ring?: boolean }) {
   return (
     <label className={`mf-row${on ? '' : ' off'}`}>
@@ -36,9 +42,10 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   const [q, setQ] = useState('')
   const [viewName, setViewName] = useState('')
   const kinds = useMemo(() => kindsOf(data), [data])
-  const areaKinds = useMemo(() => countBy(data['areas.geojson'].features.filter((x) => x.geometry.type === 'Polygon')), [data])
-  const lineKinds = useMemo(() => countBy(data['lines.geojson'].features), [data])
-  const pointKinds = useMemo(() => countBy(data['spots.geojson'].features.filter((x) => !(x.properties as P).last_planting_uid)), [data])
+  // every kind the farm can have, with 0 beside those it has none of (so a kind emptied stays in the list)
+  const areaKinds = useMemo(() => everyKind(AREA_KINDS, countBy(data['areas.geojson'].features.filter((x) => x.geometry.type === 'Polygon'))), [data])
+  const lineKinds = useMemo(() => everyKind(LINE_KINDS, countBy(data['lines.geojson'].features)), [data])
+  const pointKinds = useMemo(() => everyKind(POINT_KINDS, countBy(data['spots.geojson'].features.filter((x) => !(x.properties as P).last_planting_uid))), [data])
   const plants = useMemo(() => data['spots.geojson'].features.filter((x) => (x.properties as P).last_planting_uid), [data])
   const toCheck = useMemo(() => plants.filter((x) => (x.properties as P).to_check).length, [plants])
   const layerCount = useMemo(() => {
@@ -139,15 +146,14 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
           const s = AREA_KINDS[k] ?? AREA_OTHER
           return <Tick key={k} on={shown(f.areas, k)} label={AREA_KINDS[k]?.label ?? k.replace(/_/g, ' ')} colour={k === 'land' || k === 'irrigation_zone' ? s.line : s.fill} ring={k === 'land' || k === 'irrigation_zone'} count={n} toggle={() => flip('areas', k)} />
         })}
-        {areaKinds.length === 0 && <p className="hint mf-hint">None drawn yet.</p>}
       </section>
 
-      {lineKinds.length > 0 && <section>
+      {<section>
         <h4>Lines</h4>
         {lineKinds.map(([k, n]) => <Tick key={k} on={shown(f.lines, k)} label={LINE_KINDS[k]?.label ?? k.replace(/_/g, ' ')} colour={(LINE_KINDS[k] ?? LINE_OTHER).colour} count={n} toggle={() => flip('lines', k)} />)}
       </section>}
 
-      {pointKinds.length > 0 && <section>
+      {<section>
         <h4>Points</h4>
         {pointKinds.map(([k, n]) => <Tick key={k} on={shown(f.points, k)} label={POINT_KINDS[k]?.label ?? (k === 'plant_spot' ? 'Empty plant spots' : k.replace(/_/g, ' '))} colour={(POINT_KINDS[k] ?? POINT_OTHER).colour} count={n} toggle={() => flip('points', k)} />)}
       </section>}

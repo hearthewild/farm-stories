@@ -1,5 +1,19 @@
 # What changed
 
+## Next (not released yet)
+
+**Phone: choose the map's kinds one by one** (☰ on the map): each kind of area (boundary, plots, groves, beds,
+buildings, roads and yards, irrigation zones…), each kind of line and point, and the plants, with how many the farm
+has; "all" and "none" for each group. Irrigation zones no longer pass for groves.
+
+**Desktop map's filters list every kind** of area, line and point, with 0 beside those the farm has none of, so an
+emptied kind (groves after taking them off) stays there to tick.
+
+**Phone: the sync pill at the top** of every page says when the phone last synced (or how many things wait, or
+"Syncing…"); tap it to sync now, hold it to open Sync. The dot is green while the farm is in reach.
+
+**Phone: Done on the Sync sheet** closes it every time: taps on the sheet could reach the page under it.
+
 ## 0.9.5 (beta)
 
 **Phone:** Cancel on the log form (and back to the plant it was opened from); Done closes the Sync sheet after a sync.

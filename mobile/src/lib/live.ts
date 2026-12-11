@@ -46,15 +46,51 @@ export const isLive = () => live
 
 // ---- one sync at a time: the Sync sheet and the quiet one at home share this
 let syncing = false
+let lastError = ''
 export const isSyncing = () => syncing
+// the header's sync pill follows these: a sync starting, ending, or failing
+const watchers = new Set<() => void>()
+const poke = () => watchers.forEach((f) => f())
 export async function runSync(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
   if (syncing) throw new Error('A sync is already running. Give it a moment.')
   syncing = true
+  poke()
   try {
     const r = await syncNow(address, code, onStep)
+    lastError = ''
+    setSetting('last_sync_at', new Date().toISOString())
     synced.forEach((f) => f())
     return r
-  } finally { syncing = false }
+  } catch (e) {
+    lastError = (e as Error).message
+    throw e
+  } finally { syncing = false; poke() }
+}
+
+export type SyncStatus = { syncing: boolean; at: string | null; waiting: number; error: string; paired: boolean }
+/** Where the phone stands with the farm, for the header: kept current as syncs start and end, and each half minute. */
+export function useSyncStatus(): SyncStatus {
+  const read = (): SyncStatus => ({ syncing, at: getSetting('last_sync_at'), waiting: waiting(), error: lastError, paired: !!pairing() })
+  const [v, setV] = useState(read)
+  useEffect(() => {
+    const f = () => setV(read())
+    watchers.add(f)
+    const t = setInterval(f, 30000)
+    return () => { watchers.delete(f); clearInterval(t) }
+  }, [])
+  useFocusEffect(useCallback(() => { setV(read()) }, []))
+  return v
+}
+
+/** Sync now from anywhere (the header's pill): the farm's news comes in and what waits goes out. */
+export async function syncFromHeader(): Promise<void> {
+  const a = getSetting('laptop_address'), p = pairing()
+  if (!a || !p) return
+  lastAuto = Date.now()
+  try {
+    const r = await runSync(a, p.code, () => {})
+    setSetting('last_sync', `Synced with ${r.farm} on ${syncedWhere(a)} at ${new Date().toLocaleTimeString()}: ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
+  } catch { /* shown on the pill */ }
 }
 // pages showing synced data (the map) redraw after any sync, the quiet one at home included
 const synced = new Set<() => void>()

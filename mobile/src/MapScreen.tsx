@@ -26,8 +26,16 @@ const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
 type Tool = null | 'walk' | 'tap' | 'pick'   // pick: tap the spot for a new plant
 
-type Group = 'plants' | 'areas' | 'boundary' | 'lines' | 'points'
-const GROUPS: [Group, string][] = [['plants', 'Plants'], ['areas', 'Areas (plots, groves, beds)'], ['boundary', 'Farm boundary'], ['lines', 'Lines (pipes, fences, paths)'], ['points', 'Points (tanks, valves, gates)']]
+// What the map can show, kind by kind (the desktop's kinds and order): every kind the farm can have is listed, with how
+// many it has, so one emptied stays in the list
+const SHOW: { tbl: 'areas' | 'lines' | 'spots'; title: string; kinds: [string, string][] }[] = [
+  { tbl: 'areas', title: 'Areas', kinds: [['land', "The farm's boundary"], ['plot', 'Plots'], ['grove', 'Groves and blocks'], ['bed', 'Beds'], ['nursery', 'Nursery'], ['water', 'Water'], ['building', 'Buildings'], ['road', 'Roads and yards'], ['compost', 'Compost'], ['wild', 'Left wild'], ['irrigation_zone', 'Irrigation zones']] },
+  { tbl: 'lines', title: 'Lines', kinds: [['fence', 'Fences'], ['path', 'Paths'], ['irrigation_line', 'Pipes'], ['swale', 'Swales and trenches'], ['hedge', 'Hedges'], ['stream', 'Streams']] },
+  { tbl: 'spots', title: 'Points', kinds: [['tank', 'Tanks'], ['borewell', 'Borewells and wells'], ['valve', 'Valves'], ['sensor', 'Sensors'], ['hive', 'Bee hives'], ['gate', 'Gates'], ['equipment', 'Equipment'], ['marker', 'Markers'], ['nest', 'Nests']] },
+]
+const PLANTS = 'plants'
+/** The key a kind is hidden under: "areas:grove"; the plants are "plants". */
+const kindKey = (tbl: string, layer: string) => (tbl === 'spots' && (layer === 'plant_spot' || layer === '') ? PLANTS : `${tbl}:${layer}`)
 
 const KINDS = {
   areas: [['plot', 'Plot'], ['grove', 'Grove'], ['bed', 'Bed'], ['land', 'Farm boundary'], ['water', 'Pond or water'], ['building', 'Building'], ['compost', 'Compost place'], ['nursery', 'Nursery'], ['wild', 'Left wild']],
@@ -151,21 +159,28 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   }, [tick])
 
   // What the map shows: some like only the plants, or only the pipes; kept on the phone
-  const [hide, setHideRaw] = useState<Set<Group>>(() => new Set((getSetting('map_hide') ?? '').split(',').filter((x): x is Group => GROUPS.some(([g]) => g === x))))
+  const [hide, setHideRaw] = useState<Set<string>>(() => new Set((getSetting('map_hide_kinds') ?? '').split(',').filter(Boolean)))
   const [showPick, setShowPick] = useState(false)
-  const toggle = (g: Group) => setHideRaw((h) => {
-    const n = new Set(h)
-    if (n.has(g)) n.delete(g); else n.add(g)
-    setSetting('map_hide', [...n].join(','))
-    return n
-  })
-  const shownData = useMemo(() => {
-    const keep = (fc: FC, ok: (layer: string) => boolean): FC => ({ ...fc, features: fc.features.filter((f) => ok(String(f.properties?.layer ?? ''))) })
-    return {
-      areas: keep(data.areas, (l) => (l === 'land' ? !hide.has('boundary') : !hide.has('areas'))),
-      lines: hide.has('lines') ? { ...data.lines, features: [] } : data.lines,
-      spots: keep(data.spots, (l) => (l === 'plant_spot' || l === '' ? !hide.has('plants') : !hide.has('points'))),
+  const setHide = (n: Set<string>) => { setHideRaw(n); setSetting('map_hide_kinds', [...n].join(',')) }
+  const toggle = (k: string) => { const n = new Set(hide); if (n.has(k)) n.delete(k); else n.add(k); setHide(n) }
+  // how many of each kind the farm has, and the kinds it has that the list doesn't name
+  const counts = useMemo(() => {
+    const n: Record<string, number> = {}
+    for (const tbl of ['areas', 'lines', 'spots'] as const) for (const f of data[tbl].features) {
+      const k = kindKey(tbl, String(f.properties?.layer ?? '')); n[k] = (n[k] ?? 0) + 1
     }
+    return n
+  }, [data])
+  const groups = useMemo(() => SHOW.map((g) => {
+    const known = new Set(g.kinds.map(([k]) => k))
+    const other = Object.keys(counts).filter((k) => k.startsWith(g.tbl + ':') && !known.has(k.slice(g.tbl.length + 1)))
+      .map((k): [string, string] => [k.slice(g.tbl.length + 1), k.slice(g.tbl.length + 1).replace(/_/g, ' ')])
+    return { ...g, kinds: [...g.kinds, ...other] }
+  }), [counts])
+  const allKeys = useMemo(() => [PLANTS, ...groups.flatMap((g) => g.kinds.map(([k]) => `${g.tbl}:${k}`))], [groups])
+  const shownData = useMemo(() => {
+    const keep = (fc: FC, tbl: string): FC => ({ ...fc, features: fc.features.filter((f) => !hide.has(kindKey(tbl, String(f.properties?.layer ?? '')))) })
+    return { areas: keep(data.areas, 'areas'), lines: keep(data.lines, 'lines'), spots: keep(data.spots, 'spots') }
   }, [data, hide])
 
   const bounds = useMemo(() => {
@@ -374,23 +389,32 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         <Text style={s.farmIcon}>☰</Text>
       </Pressable>
       {showPick && (
-        <View style={[s.search, { position: 'absolute', right: 70, bottom: panelH + 22, padding: 10, gap: 8, width: 220 }]}>
-          <Text style={[s.hitName, { fontSize: 15 }]}>Show on the map</Text>
-          {GROUPS.map(([g, label]) => {
-            const on = !hide.has(g)
-            return (
-              <Pressable key={g} onPress={() => toggle(g)} accessibilityRole="switch" accessibilityState={{ checked: on }}
-                style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }, pressed && { opacity: 0.6 }]}>
-                <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: c.brand, backgroundColor: on ? c.brand : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-                  {on && <Text style={{ color: c.onBrand, fontSize: 14, fontWeight: '700' }}>✓</Text>}
-                </View>
-                <Text style={{ color: c.ink, fontSize: 15 }}>{label}</Text>
-              </Pressable>)
-          })}
-          <View style={{ flexDirection: 'row', gap: 14, paddingTop: 2 }}>
-            <Pressable onPress={() => { const all = new Set<Group>(GROUPS.map(([g]) => g).filter((g) => g !== 'plants')); setHideRaw(all); setSetting('map_hide', [...all].join(',')) }} accessibilityRole="button">
+        <View style={[s.search, { position: 'absolute', right: 70, bottom: panelH + 22, padding: 10, width: 250, maxHeight: 460 }]}>
+          <Text style={[s.hitName, { fontSize: 15, paddingBottom: 4 }]}>Show on the map</Text>
+          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
+            <ShowTick c={c} on={!hide.has(PLANTS)} label="Plants" n={counts[PLANTS] ?? 0} onPress={() => toggle(PLANTS)} />
+            {groups.map((g) => {
+              const keys = g.kinds.map(([k]) => `${g.tbl}:${k}`)
+              return (
+                <View key={g.tbl} style={{ paddingTop: 6 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ color: c.muted, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
+                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                      <Pressable hitSlop={6} onPress={() => { const n = new Set(hide); keys.forEach((k) => n.delete(k)); setHide(n) }}><Text style={{ color: c.brand, fontSize: 13 }}>all</Text></Pressable>
+                      <Pressable hitSlop={6} onPress={() => { const n = new Set(hide); keys.forEach((k) => n.add(k)); setHide(n) }}><Text style={{ color: c.brand, fontSize: 13 }}>none</Text></Pressable>
+                    </View>
+                  </View>
+                  {g.kinds.map(([k, label]) => {
+                    const key = `${g.tbl}:${k}`
+                    return <ShowTick key={key} c={c} on={!hide.has(key)} label={label} n={counts[key] ?? 0} onPress={() => toggle(key)} />
+                  })}
+                </View>)
+            })}
+          </ScrollView>
+          <View style={{ flexDirection: 'row', gap: 14, paddingTop: 8 }}>
+            <Pressable onPress={() => setHide(new Set(allKeys.filter((k) => k !== PLANTS)))} accessibilityRole="button">
               <Text style={{ color: c.brand, fontSize: 14 }}>Only plants</Text></Pressable>
-            <Pressable onPress={() => { setHideRaw(new Set()); setSetting('map_hide', '') }} accessibilityRole="button">
+            <Pressable onPress={() => setHide(new Set())} accessibilityRole="button">
               <Text style={{ color: c.brand, fontSize: 14 }}>Show all</Text></Pressable>
             <Pressable onPress={() => setShowPick(false)} accessibilityRole="button"><Text style={{ color: c.muted, fontSize: 14 }}>Done</Text></Pressable>
           </View>
@@ -515,3 +539,17 @@ const styles = (c: Palette) => StyleSheet.create({
   sheet: { backgroundColor: c.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36, maxHeight: '88%' },
 })
 
+
+/** One kind in "Show on the map": a tick, its name and how many the farm has (none: greyed, still there to tick). */
+function ShowTick({ c, on, label, n, onPress }: { c: Palette; on: boolean; label: string; n: number; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={`${label}, ${n}`}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 }, pressed && { opacity: 0.6 }]}>
+      <View style={{ width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: c.brand, backgroundColor: on ? c.brand : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+        {on && <Text style={{ color: c.onBrand, fontSize: 13, fontWeight: '700' }}>✓</Text>}
+      </View>
+      <Text style={{ color: n ? c.ink : c.muted, fontSize: 15, flex: 1 }}>{label}</Text>
+      <Text style={{ color: c.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>{n}</Text>
+    </Pressable>
+  )
+}
