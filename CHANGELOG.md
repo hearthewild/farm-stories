@@ -12,6 +12,10 @@ in the journal's settings. Farms that already use it keep reading.
 
 Signing itself starts once the Store and SignPath accounts are set up ([how](docs/WINDOWS-SIGNING.md)).
 
+**Getting ready for Google Play:** the Android build also makes the bundle Google Play takes, and the store listing,
+pictures and privacy answers are written ([how](docs/GOOGLE-PLAY.md)). The app goes on Play once the account is set
+up, first as a test any farmer can join.
+
 **Offline AI, set up from the app** ([#42](https://github.com/hearthewild/farm-stories/issues/42)):
 
 - The Journal's settings check whether Ollama is installed and running, and whether a model is there.

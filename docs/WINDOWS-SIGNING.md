@@ -92,3 +92,17 @@ it to everyone who installed from the Store.
 | Publisher shown | Unknown publisher | Hear The Wild (your Store name) | SignPath Foundation |
 | "Windows protected your PC" | Yes | Never | Rarely, fading as more people install |
 | Updates | Download each version | By themselves | Download each version |
+
+## Moving to an organisation later
+
+Nothing has to be published again.
+
+- **Microsoft Store:** an app can be moved to another Partner Center account (for example a company account made
+  later) by asking Partner Center support (Help + support › New request › "Transfer an app"). The app keeps its Store
+  listing, its reviews and the people who installed it, and their updates keep coming. Both accounts' owners confirm
+  the move.
+- **SignPath Foundation:** the certificate is the Foundation's, not the owner's, so there is nothing to move. If the
+  GitHub organisation or repository changes, update the project's repository link in SignPath.
+- **Apple and Google Play,** for the other apps, work the same way: Apple moves apps between developer accounts with
+  "App Transfer" in App Store Connect, and Google Play with "App transfers" in Play Console (see
+  [GOOGLE-PLAY.md](GOOGLE-PLAY.md)).

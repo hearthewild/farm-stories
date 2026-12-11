@@ -1,0 +1,25 @@
+Farm Stories is the field companion to the free Farm Stories app for your computer. Walk your farm, record what you see and do, and it all comes together on your own computer: no account, no cloud, no ads.
+
+IN THE FIELD, WITH NO SIGNAL
+• Write in the farm's journal, with photos and videos.
+• Log work, harvests, feeding, pests and sightings in a few taps.
+• Each record is saved with where you stood, so it lands on your farm map.
+• Everything is kept on the phone until you are back on your home Wi-Fi.
+
+YOUR FARM IN YOUR POCKET
+• Your farm map with every planting, bed and area.
+• Each plant's story: when it was planted, how it is doing, what it gave.
+• Today's tasks, the weather, and the farm at a glance.
+
+YOURS, AND PRIVATE
+• Records go only to your own computer, or to a server you set up yourself.
+• No account, no analytics, no ads.
+• Threatened species are never shown in shared views.
+
+HOW IT WORKS
+1. Install Farm Stories on your computer (Mac, Windows or Linux), free from hearthewild.github.io/farm-stories.
+2. On the computer, open Settings › Your farm to see its address and pairing code.
+3. In this app, open Settings › Pair or sync and type them in.
+You can start recording on the phone before you pair; records wait until you sync.
+
+Farm Stories is free and open-source software (AGPL-3.0), made by Hear The Wild for farms that work with nature. It is a beta: tell us what to make better at github.com/hearthewild/farm-stories.
