@@ -49,6 +49,16 @@ The height measure now says on its first screen how it works and what it needs f
 the "Upper" plot) showed twice; the plot is offered now. Two blocks that really share a name say which is the plot
 and which the grove. The Mac's typing suggestion bubble no longer pops up in the block and plant search boxes.
 
+- **Work and labour: click a bar to see what's behind it.** Click a person in "Where the labour went" and the register
+  shows only their days, with their work broken down by kind (or, for a work, block, crop, gender or month, by the
+  people who did it). Click it again, or "Show everyone", to see all days.
+- **Work and labour: pick the days.** This week, this month, last month, the last 30 days, a year, or your own dates.
+- **The register shows every day.** It has its own card that scrolls with its headings kept in view, and says how
+  many days it holds.
+- **Moving valves, pipes and plants on the map feels quick.** A moved or reshaped shape shows at its new place at
+  once instead of waiting for the farm to reload, and corner snapping no longer works out every corner of the farm
+  at each mouse move.
+
 ## 0.9.4 (beta)
 
 **Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts

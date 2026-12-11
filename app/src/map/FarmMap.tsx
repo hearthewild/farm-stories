@@ -376,11 +376,15 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     setTool('look'); setToolFor(null); setDraftSize(''); setNewShape(null); setNewPlant(null); setJoinSet([]); setFileOutlines(null); setFromFile(null); setKgis(null)
     ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
   }
+  // the corners and edges to snap to: the same list until the farm changes, so the snapper can keep their places
+  const snapKept = useRef<{ of: unknown; out: number[][][] }>({ of: null, out: [] })
   const snapTo = () => {
     const b = builtRef.current
+    if (snapKept.current.of === b) return snapKept.current.out
     const out: number[][][] = []
     for (const a of b.areas) if (a.geometry.type === 'Polygon') out.push(a.geometry.coordinates[0] as number[][])
     for (const l of b.lines) if (l.geometry.type === 'LineString') out.push(l.geometry.coordinates as number[][])
+    snapKept.current = { of: b, out }
     return out
   }
   const ed = () => { if (!editor.current && map) editor.current = new Editor(map, snapTo); return editor.current! }
@@ -475,14 +479,41 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     setViewOnlyRaw(on); localStorage.setItem('farmstories.mapview', on ? 'only' : 'edit')
     setMsg(on ? 'View only: look around freely; nothing can be moved or drawn.' : 'Editing: the map can be changed again.')
   }
+  // A moved or reshaped shape goes to its new place at once. Saving reloads the whole farm (every plant's story, over
+  // the network when the farm lives on a server), and until then the map would show it back where it was.
+  const placeNow = (table: 'spots' | 'lines' | 'areas', uid: string, g: Geom) => {
+    if (!map) return
+    const src = builtRef.current.sources as unknown as Record<string, GeoJSON.FeatureCollection>
+    const mine = (f: GeoJSON.Feature) => f.properties?.uid === uid
+    const old = (table === 'spots' ? [...src.spots.features, ...src.points.features] : src[table].features).find(mine)?.geometry
+    // a spot's crown, tiers and icon move with it by the same step; a line or area simply takes its new outline
+    const step = table === 'spots' && old?.type === 'Point' && g.type === 'Point'
+      ? [Number(g.coordinates[0]) - old.coordinates[0], Number(g.coordinates[1]) - old.coordinates[1]] : null
+    const shift = (c: unknown): unknown => typeof (c as number[])[0] === 'number' ? [(c as number[])[0] + step![0], (c as number[])[1] + step![1], ...(c as number[]).slice(2)] : (c as unknown[]).map(shift)
+    const names = table === 'spots' ? ['spots', 'points', 'crowns', 'tiers', 'marks'] : [table, ...(table === 'areas' ? ['marks'] : [])]
+    for (const n of names) {
+      const fc = src[n]
+      if (!fc?.features.some(mine)) continue
+      const features = fc.features.map((f) => {
+        if (!mine(f)) return f
+        if (n === 'marks') return table === 'areas' ? { ...f, geometry: { type: 'Point', coordinates: middle(g) } as GeoJSON.Geometry } : f
+        if (step) return { ...f, geometry: { ...f.geometry, coordinates: shift((f.geometry as GeoJSON.Point).coordinates) } as GeoJSON.Geometry }
+        return { ...f, geometry: g as unknown as GeoJSON.Geometry }
+      })
+      ;(map.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData({ ...fc, features })
+    }
+  }
+  // a save that failed: put the map back as the farm last had it
+  const placeBack = () => { for (const n of SOURCE_NAMES) if (n !== 'draft') (map?.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(builtRef.current.sources[n]) }
   const saveReshape = async () => {
     const g = editor.current?.current()
     if (!g || !shape) return
     try {
+      placeNow(shape.table, shape.uid, g)
       await saveShape(settings, { table: shape.table, uid: shape.uid, geometry: g, how: 'drawn' })
       stopTool()
       changed(shape.table === 'spots' ? 'Moved' : 'Outline saved', [{ table: shape.table, uid: shape.uid, kind: 'changed' }])
-    } catch (e) { setErr((e as Error).message) }
+    } catch (e) { placeBack(); setErr((e as Error).message) }
   }
   const finishJoin = async () => {
     const gs = joinSet.map((uid) => featureOf({ table: 'areas', uid })?.geometry as unknown as Geom).filter(Boolean)
@@ -564,10 +595,12 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       ;(map.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
       const px = map.project(d.from as [number, number])
       if (Math.hypot(px.x - e.point.x, px.y - e.point.y) < 3) return
+      const to: Geom = { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }
       try {
-        await saveShape(settings, { table: 'spots', uid: d.uid, geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }, how: 'drawn', why: 'moved' })
+        placeNow('spots', d.uid, to)
+        await saveShape(settings, { table: 'spots', uid: d.uid, geometry: to, how: 'drawn', why: 'moved' })
         changed('Moved', [{ table: 'spots', uid: d.uid, kind: 'changed' }])
-      } catch (ex) { setErr((ex as Error).message) }
+      } catch (ex) { placeBack(); setErr((ex as Error).message) }
     }
     // right-click: a small menu of what to do with the plant (or shape) under the mouse
     const ctx = (e: maplibregl.MapMouseEvent) => {

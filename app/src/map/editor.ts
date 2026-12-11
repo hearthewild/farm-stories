@@ -14,15 +14,32 @@ const OCHRE = '#f2a93b'
 const INK = '#3c4a33'
 const SNAP_PX = 12
 
-/** The nearest corner (or point on an edge) of the farm's shapes within SNAP_PX pixels of the pointer. */
+/** The nearest corner (or point on an edge) of the farm's shapes within SNAP_PX pixels of the pointer. Each corner's
+ *  place on screen is worked out once and kept until the map moves or the farm changes: working out every corner of
+ *  the farm at every mouse move (with the ground's height when 3D is on) made dragging a pipe or valve slow. */
 function snapper(map: maplibregl.Map, shapes: Snap) {
+  type Px = { x: number; y: number }
+  let key: unknown = null, view = 0, seen = -1
+  let kept: { line: Pos[]; px: Px[]; box: [number, number, number, number] }[] = []
+  map.on('move', () => { view++ })
+  const shown = () => {
+    const now = shapes()
+    if (now === key && view === seen) return kept
+    key = now; seen = view
+    kept = now.map((line) => {
+      const px = line.map((c) => map.project([c[0], c[1]]))
+      const xs = px.map((q) => q.x), ys = px.map((q) => q.y)
+      return { line, px, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+    })
+    return kept
+  }
   return (e: { lng: number; lat: number }) => {
     const p = map.project([e.lng, e.lat])
     let best: Pos | undefined
     let bestD = SNAP_PX
     let corner = false
-    for (const line of shapes()) {
-      const px = line.map((c) => map.project([c[0], c[1]]))
+    for (const { line, px, box } of shown()) {
+      if (p.x < box[0] - SNAP_PX || p.x > box[2] + SNAP_PX || p.y < box[1] - SNAP_PX || p.y > box[3] + SNAP_PX) continue
       for (let i = 0; i < px.length; i++) {
         const d = Math.hypot(px[i].x - p.x, px[i].y - p.y)
         if (d < bestD || (d < SNAP_PX * 0.8 && !corner)) { bestD = d; best = line[i]; corner = true }

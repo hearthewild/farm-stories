@@ -8,7 +8,7 @@ import { readPhotoFacts, type PhotoFacts } from './lib/photoGps'
 import type { FarmData } from './types'
 import { inr, useCountUp } from './lib/money'
 import { land, useUnits } from './lib/units'
-import { Bars, cap, MediaStrip, niceDay, num, RecordForm, removeRecord, Tile, today, usePlaces, useWork, YearPick, type Field } from './Register'
+import { Bars, cap, MediaStrip, niceDay, num, PeriodPick, periodOf, RecordForm, removeRecord, Tile, today, usePlaces, useWork, YearPick, type Field, type Period } from './Register'
 
 const yearRange = (y: number) => ({ from: `${y}-01-01`, to: `${y}-12-31` })
 
@@ -512,7 +512,7 @@ export function NurseryPage({ settings, live }: { settings: Settings; live: bool
 }
 
 // ------------------------------------------------------------------ work and labour
-type Day = BookRow & { day: string; who?: string; days?: number; hours?: number; task?: string; area?: string; areas?: string[]; crop?: string; wage?: number; paid?: number; worker_uid?: string; media?: RecordMedia[] }
+type Day = BookRow & { in?: Record<string, string[]>; day: string; who?: string; days?: number; hours?: number; task?: string; area?: string; areas?: string[]; crop?: string; wage?: number; paid?: number; worker_uid?: string; media?: RecordMedia[] }
 type Tally = { name: string; days: number; cost: number; unpaid: number }
 type Worker = BookRow & { name: string; role?: string; day_wage?: number; active?: number; gender?: string | null; photo?: Face | null
   year?: { days: number; paid: number; last_day: string | null; photos: number; task: string | null } }
@@ -602,7 +602,7 @@ function lastRaise(w: Worker) {
 }
 
 /** The people who work here, each with their year: days, pay, last day, usual work and photos. */
-function People({ L, year, settings, onEdit, onDay, onPhoto }: { L: Labour; year: number; settings: Settings; onEdit: (w: Worker) => void; onDay: (w: Worker) => void; onPhoto: (w: Worker, f: File) => void }) {
+function People({ L, year, settings, onEdit, onDay, onPhoto }: { L: Labour; year: string; settings: Settings; onEdit: (w: Worker) => void; onDay: (w: Worker) => void; onPhoto: (w: Worker, f: File) => void }) {
   const most = Math.max(...L.workers.map((w) => w.year?.days ?? 0), 0.001)
   return (
     <section className="fcard"><div className="cardhead"><h2 className="serif">People</h2><span className="hint">{L.workers.filter((w) => w.active).length} working here now</span></div>
@@ -678,8 +678,9 @@ function WorkPhotos({ files, setFiles }: { files: File[]; setFiles: (f: File[]) 
 }
 
 export function LabourPage({ settings, live, onWages }: { settings: Settings; live: boolean; onWages?: () => void }) {
-  const [year, setYear] = useState(new Date().getFullYear())
-  const { data: L, err, load } = useWork<Labour>(settings, 'labour', yearRange(year))
+  const [period, setPeriod] = useState<Period>(() => periodOf(String(new Date().getFullYear())))
+  const year = period.year
+  const { data: L, err, load } = useWork<Labour>(settings, 'labour', { from: period.from, to: period.to })
   const [bump, setBump] = useState(0)
   const places = usePlaces(settings, bump)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
@@ -692,6 +693,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
     if (old) await dropBookMedia(settings, old.uid).catch(() => {})
   }
   const [by, setBy] = useState<'by_person' | 'by_task' | 'by_area' | 'by_crop' | 'by_gender' | 'by_month'>('by_person')
+  const [pick, setPick] = useState<string | null>(null)      // a bar clicked: its days in the register, and its breakdown
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep the work register.</p></div>
   if (!L) return <div className="page"><p className="hint">{err || 'Loading…'}</p></div>
   const dayFields: Field[] = [
@@ -714,7 +716,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
     <div className="page labour">
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Work and labour</p><h1 className="serif">Who worked, on what, where, and what it cost.</h1></div>
-        <div className="row no-print"><YearPick year={year} setYear={setYear} />
+        <div className="row no-print"><PeriodPick p={period} set={(p) => { setPeriod(p); setPick(null) }} />
           <button className="primary" onClick={() => { setFiles([]); setForm({ day: today(), days: 1, paid: 1, task: 'weeding' }) }}>Add a work day</button>
           <button className="ghost" onClick={() => { setFace(null); setPerson({ active: 1 }) }}>Add a person</button>
           {onWages && <button className="ghost" onClick={onWages}>📈 Wages over time</button>}</div>
@@ -733,24 +735,50 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
           if (failed.length) void ask(`The work day is saved, but ${failed.length === 1 ? 'a photo' : `${failed.length} photos`} didn't go with it:\n${failed.join('\n')}`, 'OK')
           fillFarmDays(settings).catch(() => {})     // the journal's farm day for it, with the photos
         }} onCancel={() => { setFiles([]); setForm(null) }} />}
-      {L.workers.length > 0 && <People L={L} year={year} settings={settings} onEdit={(w) => { setFace(null); setPerson({ ...w }) }}
+      {L.workers.length > 0 && <People L={L} year={/^\d{4}$/.test(period.key) ? period.key : period.label} settings={settings} onEdit={(w) => { setFace(null); setPerson({ ...w }) }}
         onPhoto={(w, f) => { setPhoto(w.uid, w.photo ?? null, f).then(load).catch(() => {}) }}
         onDay={(w) => { setFiles([]); setForm({ day: today(), days: 1, paid: 1, task: w.year?.task ?? 'weeding', worker_uid: w.uid }) }} />}
-      {L.days.length > 0 && (
-        <section className="frow two-col">
+      {L.days.length > 0 && (() => {
+        // the bar clicked: its days, the share of each day that is its (a day on two blocks is half each), and what
+        // it was made of: a person's work, or the people behind a work, block, crop, gender or month
+        const mine = pick ? L.days.filter((d) => d.in?.[by]?.includes(pick)) : L.days
+        const share = (d: Day, k: string) => 1 / Math.max(1, d.in?.[k]?.length ?? 1)
+        const dayN = (d: Day) => d.days ?? (d.hours ? d.hours / 8 : 0)
+        const sub = by === 'by_person' ? 'by_task' : 'by_person'
+        const parts = new Map<string, { days: number; cost: number }>()
+        if (pick) for (const d of mine) for (const n of d.in?.[sub] ?? ['Not said']) {
+          const x = parts.get(n) ?? { days: 0, cost: 0 }, f = share(d, by) * share(d, sub)
+          x.days += dayN(d) * f; x.cost += (d.wage ?? 0) * f; parts.set(n, x)
+        }
+        const tot = mine.reduce((a, d) => ({ days: a.days + dayN(d) * share(d, by), cost: a.cost + (d.wage ?? 0) * share(d, by), unpaid: a.unpaid + (d.paid ? 0 : (d.wage ?? 0) * share(d, by)) }), { days: 0, cost: 0, unpaid: 0 })
+        const name = (n: string) => sub === 'by_task' && n !== 'Not said' ? `${taskIcon(n)} ${cap(n)}` : n
+        return <>
+        <section className="frow">
           <div className="fcard"><div className="cardhead"><h2 className="serif">Where the labour went</h2>
-            <div className="seg">{([['by_person', 'Person'], ['by_task', 'Work'], ['by_area', 'Block'], ['by_crop', 'Crop'], ['by_gender', 'Gender'], ['by_month', 'Month']] as const).map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{l}</button>)}</div></div>
-            <Bars rows={tally} value="cost" label="name" fmt={inr} />
-            <p className="hint">{tally.map((x) => `${x.name}: ${num(x.days)} days`).join(' · ')}{by === 'by_gender' && Object.keys(L.day_pay).length > 0 ? `. A day's pay: ${Object.entries(L.day_pay).map(([k, v]) => `${k.toLowerCase()} ${inr(v)}`).join(', ')}.` : ''}</p></div>
-          <div className="fcard"><div className="cardhead"><h2 className="serif">The register</h2></div>
+            <div className="seg">{([['by_person', 'Person'], ['by_task', 'Work'], ['by_area', 'Block'], ['by_crop', 'Crop'], ['by_gender', 'Gender'], ['by_month', 'Month']] as const).map(([k, l]) => <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setPick(null) }}>{l}</button>)}</div></div>
+            <Bars rows={tally} value="cost" label="name" fmt={inr} on={pick} onPick={(n) => setPick((p) => p === n ? null : n)} />
+            {pick ? (
+              <div className="lw-pick" role="status">
+                <p><b>{by === 'by_task' && pick !== 'Not said' ? `${taskIcon(pick)} ${cap(pick)}` : pick}</b>: {num(tot.days)} days · {inr(tot.cost)}{tot.unpaid ? <> · <span className="tag warn">{inr(tot.unpaid)} to pay</span></> : null}
+                  <button className="ghost small" onClick={() => setPick(null)}>Show everyone</button></p>
+                <ul>{[...parts.entries()].sort((a, b) => b[1].cost - a[1].cost || b[1].days - a[1].days).map(([n, x]) => <li key={n}><span>{name(n)}</span><span>{num(x.days)} days</span><b>{inr(x.cost)}</b></li>)}</ul>
+                <p className="hint">Its {mine.length === 1 ? 'one day is' : `${mine.length} days are`} in the register below.</p>
+              </div>
+            ) : <p className="hint">{tally.map((x) => `${x.name}: ${num(x.days)} days`).join(' · ')}{by === 'by_gender' && Object.keys(L.day_pay).length > 0 ? `. A day's pay: ${Object.entries(L.day_pay).map(([k, v]) => `${k.toLowerCase()} ${inr(v)}`).join(', ')}.` : ''} Click a bar for its breakdown and its days.</p>}</div>
+        </section>
+        <section className="frow">
+          <div className="fcard"><div className="cardhead"><h2 className="serif">The register</h2>
+            <p className="hint reg-count">{pick ? <>{mine.length} of {L.days.length} work days: <span className="pp-chip">{pick}<button type="button" aria-label="Show every day" onClick={() => setPick(null)}>×</button></span></> : `${L.days.length} work ${L.days.length === 1 ? 'day' : 'days'}, newest first`}</p></div>
+            <div className="reg-scroll">
             <table className="reg-table"><thead><tr><th>Day</th><th>Who</th><th className="n">Days</th><th>Work</th><th>Block · crop</th><th className="n">Paid</th><th>Photos</th><th /></tr></thead>
-              <tbody>{L.days.map((d) => <tr key={d.uid}><td>{niceDay(d.day)}</td><td>{d.who}</td><td className="n">{d.days != null ? num(d.days) : `${num(d.hours)} h`}</td><td>{d.task ? <>{taskIcon(d.task)} {cap(d.task)}</> : ''}</td>
+              <tbody>{mine.map((d) => <tr key={d.uid}><td>{niceDay(d.day)}</td><td>{d.who}</td><td className="n">{d.days != null ? num(d.days) : `${num(d.hours)} h`}</td><td>{d.task ? <>{taskIcon(d.task)} {cap(d.task)}</> : ''}</td>
                 <td>{[d.area, d.crop].filter(Boolean).join(' · ')}</td><td className="n">{d.wage != null ? inr(d.wage) : ''}{d.paid ? '' : <span className="tag warn">to pay</span>}</td>
                 <td className="hv-media"><MediaStrip settings={settings} kind="work_days" uid={d.uid} media={d.media ?? []} onChange={() => { load(); fillFarmDays(settings).catch(() => {}) }} /></td>
-                <td className="ml-act no-print"><button className="ghost small" onClick={() => setForm({ ...d, attrs: { ...(d.attrs ?? {}), areas: d.attrs?.areas ?? (d.area_uid ? [d.area_uid] : []) } })}>Edit</button><button className="ghost small" onClick={() => removeRecord(settings, 'work_days', d.uid, 'this work day', load)}>Delete</button></td></tr>)}</tbody></table></div>
+                <td className="ml-act no-print"><button className="ghost small" onClick={() => setForm({ ...d, attrs: { ...(d.attrs ?? {}), areas: d.attrs?.areas ?? (d.area_uid ? [d.area_uid] : []) } })}>Edit</button><button className="ghost small" onClick={() => removeRecord(settings, 'work_days', d.uid, 'this work day', load)}>Delete</button></td></tr>)}</tbody></table></div></div>
         </section>
-      )}
-      {L.days.length === 0 && <section className="fcard empty-state"><p className="serif">No work days in {year} yet.</p><p className="hint">Add the people who work here with their day wage, then a line for each day's work. The wage goes into Money and bills as labour, with the block and crop it was for.</p></section>}
+        </>
+      })()}
+      {L.days.length === 0 && <section className="fcard empty-state"><p className="serif">No work days in {/^\d{4}$/.test(period.key) ? year : period.label} yet.</p><p className="hint">Add the people who work here with their day wage, then a line for each day's work. The wage goes into Money and bills as labour, with the block and crop it was for.</p></section>}
       <p className="hint">{L.how}</p>
     </div>
   )

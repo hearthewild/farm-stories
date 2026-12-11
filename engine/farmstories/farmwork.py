@@ -411,6 +411,11 @@ def labour(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Dict
         d["media"] = media.get(d["uid"], [])
         d["areas"] = [n for n in ((ar.get(u) or {}).get("name") for u in _book.work_areas(d)) if n]
         d["area"] = ", ".join(d["areas"]) or None
+    # which bar of "Where the labour went" each day is in, named as the bars are: a click on a bar shows its days
+    for d in days:
+        g = {"by_person": who(d), "by_task": d.get("task"), "by_area": d["areas"], "by_crop": d.get("crop"),
+             "by_gender": gender(d), "by_month": d["day"][:7]}
+        d["in"] = {k: ([x for x in v if x] or ["Not said"]) if isinstance(v, list) else [v or "Not said"] for k, v in g.items()}
     total = sum(d.get("wage") or 0 for d in days)
     other = sum(r["amount_base"] or 0 for r in other_bills)
     # each person's year: days, pay, last day and their usual work; and their face, the newest photo of them

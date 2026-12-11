@@ -241,13 +241,57 @@ export function YearPick({ year, setYear, from = 2019, all }: { year: number; se
     {all && <option value={0}>All years</option>}{ys.map((y) => <option key={y} value={y}>{y}</option>)}</select>
 }
 
+/** A span of days to show: a week, a month, a year, or the farmer's own dates. `key` is what the picker shows. */
+export type Period = { key: string; from: string; to: string; label: string; year: number }
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const short = (s: string) => { const [y, m, d] = s.split('-').map(Number); return `${d} ${MONTHS[m - 1].slice(0, 3)} ${y}` }
+
+export function periodOf(key: string, from?: string, to?: string, now = new Date()): Period {
+  const y = now.getFullYear(), m = now.getMonth()
+  if (key === 'week') {      // Monday to Sunday, the week of today
+    const mon = new Date(y, m, now.getDate() - ((now.getDay() + 6) % 7))
+    return { key, from: iso(mon), to: iso(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6)), label: 'this week', year: y }
+  }
+  if (key === 'month') return { key, from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)), label: MONTHS[m], year: y }
+  if (key === 'lastmonth') { const a = new Date(y, m - 1, 1); return { key, from: iso(a), to: iso(new Date(y, m, 0)), label: `${MONTHS[a.getMonth()]} ${a.getFullYear()}`, year: a.getFullYear() } }
+  if (key === 'last30') return { key, from: iso(new Date(y, m, now.getDate() - 29)), to: iso(now), label: 'the last 30 days', year: y }
+  if (/^\d{4}$/.test(key)) return { key, from: `${key}-01-01`, to: `${key}-12-31`, label: key, year: Number(key) }
+  const f = from || iso(new Date(y, m, 1)), t = to && to >= f ? to : iso(now)
+  return { key: 'custom', from: f, to: t, label: `${short(f)} to ${short(t)}`, year: Number(t.slice(0, 4)) }
+}
+
+/** Pick a period: this week, this month, last month, the last 30 days, a year, or your own dates. */
+export function PeriodPick({ p, set, from = 2019 }: { p: Period; set: (p: Period) => void; from?: number }) {
+  const now = new Date().getFullYear()
+  const ys = Array.from({ length: now - from + 1 }, (_, i) => String(now - i))
+  return (
+    <span className="period-pick">
+      <select className="year-pick" aria-label="Which days" value={p.key} onChange={(e) => set(periodOf(e.target.value, p.from, p.to))}>
+        <option value="week">This week</option><option value="month">This month</option><option value="lastmonth">Last month</option>
+        <option value="last30">Last 30 days</option>
+        {ys.map((y) => <option key={y} value={y}>{y}</option>)}
+        <option value="custom">Your own dates…</option>
+      </select>
+      {p.key === 'custom' && <>
+        <input type="date" aria-label="From" value={p.from} max={p.to} onChange={(e) => e.target.value && set(periodOf('custom', e.target.value, p.to))} />
+        <span className="hint">to</span>
+        <input type="date" aria-label="To" value={p.to} min={p.from} onChange={(e) => e.target.value && set(periodOf('custom', p.from, e.target.value))} />
+      </>}
+    </span>
+  )
+}
+
 export function Tile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'ok' | 'warn' | 'out' | 'in' }) {
   return <div className={`fcard mt-tile ${tone ?? ''}`}><span className="eyebrow">{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div>
 }
 
-export function Bars({ rows, value, label, fmt }: { rows: Record<string, unknown>[]; value: string; label: string; fmt: (n: number) => string }) {
+/** Bars by name. With onPick, each bar is a button (pressed while it is `on`), for a page to show what is behind it. */
+export function Bars({ rows, value, label, fmt, on, onPick }: { rows: Record<string, unknown>[]; value: string; label: string; fmt: (n: number) => string; on?: string | null; onPick?: (name: string) => void }) {
   const max = Math.max(1, ...rows.map((r) => Number(r[value]) || 0))
-  return <ul className="mb-cats">{rows.map((r, i) => <li key={i}><span>{String(r[label])}</span><span className="bar"><span style={{ width: `${(Number(r[value]) || 0) / max * 100}%` }} /></span><b>{fmt(Number(r[value]) || 0)}</b></li>)}</ul>
+  const inner = (r: Record<string, unknown>) => <><span>{String(r[label])}</span><span className="bar"><span style={{ width: `${(Number(r[value]) || 0) / max * 100}%` }} /></span><b>{fmt(Number(r[value]) || 0)}</b></>
+  return <ul className={`mb-cats${onPick ? ' picks' : ''}${on ? ' has-on' : ''}`}>{rows.map((r, i) => <li key={i} className={on === String(r[label]) ? 'on' : ''}>
+    {onPick ? <button type="button" aria-pressed={on === String(r[label])} onClick={() => onPick(String(r[label]))}>{inner(r)}</button> : inner(r)}</li>)}</ul>
 }
 
 /** A paper from Farm papers, shown over the page. */

@@ -105,6 +105,11 @@ class FarmWorkTest(unittest.TestCase):
         self.assertEqual((len(lab), lab[0]["area_uid"], lab[0]["crop"]), (1, "blockA", "Pepper"))
         L = farmwork.labour(self.con)
         self.assertEqual((L["totals"]["register"], L["totals"]["unpaid"], L["by_person"][0]["name"]), (900.0, 900.0, "Helper A"))
+        # each day says which bars it is in, by the bars' own names
+        day = next(x for x in L["days"] if x["uid"] == d["uid"])
+        self.assertEqual((day["in"]["by_person"], day["in"]["by_area"], day["in"]["by_crop"], day["in"]["by_gender"]),
+                         (["Helper A"], ["blockA"], ["Pepper"], ["Not said"]))
+        self.assertTrue(all(any(b["name"] in x["in"][k] for x in L["days"]) for k in ("by_person", "by_task", "by_area", "by_crop", "by_gender", "by_month") for b in L[k]))
         expenses.add(self.con, {"day": "2026-12-05", "kind": "sale", "amount": 30000, "category": "Pepper", "what": "dry pepper"}, fetch=lambda *a: None)
         expenses.add(self.con, {"day": "2026-12-05", "amount": 1000, "category": "Fuel and power", "what": "diesel", "quantity": 10, "unit": "litres"}, fetch=lambda *a: None)
         book.add(self.con, "harvest_lots", {"day": "2026-12-02", "crop": "Pepper", "area_uid": "blockA", "weight_kg": 100})
