@@ -31,6 +31,12 @@ seemed to do nothing. Now the page scrolls up to it (work days, harvests, stock,
 camera at its foot, then its top: the phone's tilt gives the height, offline, on any phone. On a plant's page
 ("📐 Measure its height", kept in its story at the next sync) and in Plant here, next to "Height now".
 
+**Registers: Edit on another row opens that row.** With a form open, pressing Edit on another row (or "+ A day")
+kept showing the first row while saving onto the second, so what you typed seemed to vanish and could land on the
+wrong line. Now an unchanged form moves straight to the new row; a changed one asks: Save it, Don't save, or Keep
+editing. **A worked-out pay follows the days:** change a work day from 1 to 0.5 days and its pay halves; a pay typed
+by hand stays as typed.
+
 ## 0.9.4 (beta)
 
 **Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts

@@ -89,6 +89,10 @@ class FarmWorkTest(unittest.TestCase):
         e = book.add(self.con, "work_days", {"day": "2026-12-03", "worker_uid": w["uid"], "days": 0.5, "task": "watering", "wage": None})
         self.assertEqual(e["wage"], 300.0)
         self.assertEqual(book.update(self.con, "work_days", e["uid"], {"wage": None, "days": 1})["wage"], 600.0)   # emptied again on an edit
+        # a worked-out pay follows the days when the form sends it back unchanged; a typed pay stays
+        self.assertEqual(book.update(self.con, "work_days", e["uid"], {"wage": 600.0, "days": 0.5})["wage"], 300.0)
+        book.update(self.con, "work_days", e["uid"], {"wage": 250})
+        self.assertEqual(book.update(self.con, "work_days", e["uid"], {"wage": 250, "days": 1})["wage"], 250.0)
         book.remove(self.con, "work_days", e["uid"])
         lab = [l for l in expenses.lines(self.con)["lines"] if l["category"] == "Labour"]
         self.assertEqual((len(lab), lab[0]["area_uid"], lab[0]["crop"]), (1, "blockA", "Pepper"))

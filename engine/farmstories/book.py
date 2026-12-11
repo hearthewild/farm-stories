@@ -435,6 +435,15 @@ def _before_work(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[
     m = {**(old or {}), **d}
     if not m.get("worker_uid") and not m.get("person"):
         raise ValueError("say who worked")
+    # a pay that was worked out (day wage × days) follows a change of days, hours, person or day; a pay typed by hand
+    # (anything else) stays as typed
+    if old and m.get("worker_uid") and old.get("wage") is not None and m.get("wage") is not None \
+            and float(m["wage"]) == float(old["wage"]) and any(k in d and d[k] != old.get(k) for k in ("days", "hours", "worker_uid", "day")):
+        ow = one(con, "workers", old.get("worker_uid")) or {} if old.get("worker_uid") else {}
+        orate = wage_on(ow, old.get("day")) if ow else None
+        odays = float(old.get("days") or (float(old["hours"]) / 8 if old.get("hours") else 1))
+        if orate is not None and abs(float(old["wage"]) - orate * odays) < 0.01:
+            m["wage"] = d["wage"] = None
     # an empty Paid box (the desktop sends null, the phone leaves it out) means: their day wage × the days
     if m.get("worker_uid") and m.get("wage") in (None, ""):
         w = one(con, "workers", m["worker_uid"]) or {}

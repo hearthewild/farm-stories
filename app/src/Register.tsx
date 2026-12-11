@@ -2,7 +2,7 @@
 // forms offer (blocks, crops, people, pumps), a year picker and a paper viewer. The pages (machines, harvests, work,
 // stock, nursery, watering, budget) are built from these.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ask } from './lib/ask'
+import { ask, choose } from './lib/ask'
 import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
 import { localDay } from './lib/day'
 
@@ -25,11 +25,15 @@ export function usePlaces(settings: Settings, bump = 0): Places | null {
 }
 
 /** A register's rows, reloaded on demand. */
+/** Sent when a form saves a row by itself (the row you were editing, saved as you opened another): registers reload. */
+const BOOK_SAVED = 'farmstories-book-saved'
+
 export function useBook(settings: Settings, kind: BookKind, from?: string, to?: string) {
   const [list, setList] = useState<BookList | null>(null)
   const [err, setErr] = useState('')
   const load = useCallback(() => getBook(settings, kind, from, to).then((l) => { setList(l); setErr('') }).catch((e: Error) => setErr(e.message)), [settings, kind, from, to])
   useEffect(() => { load() }, [load])
+  useEffect(() => { const on = () => { load() }; window.addEventListener(BOOK_SAVED, on); return () => window.removeEventListener(BOOK_SAVED, on) }, [load])
   return { list, err, load }
 }
 
@@ -41,6 +45,7 @@ export function useWork<T>(settings: Settings, what: string, q: Record<string, s
   const load = useCallback(() => getWork<T>(settings, what, JSON.parse(key)).then((d) => { setData(d); setErr('') }).catch((e: Error) => setErr(e.message)),
     [settings, what, key])
   useEffect(() => { load() }, [load])
+  useEffect(() => { const on = () => { load() }; window.addEventListener(BOOK_SAVED, on); return () => window.removeEventListener(BOOK_SAVED, on) }, [load])
   return { data, err, load }
 }
 
@@ -144,30 +149,59 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
   // the farm's plants, people and places as they are now: a plant named or a person added a moment ago is in the form
   const [opened] = useState(() => Date.now())
   const places = usePlaces(settings, opened) ?? given
-  const attrs0 = (start.attrs ?? {}) as Record<string, unknown>
-  const [d, setD] = useState<Record<string, unknown>>(() => ({ ...start, ...Object.fromEntries(fields.filter((f) => f.attr).map((f) => [f.key, attrs0[f.key] ?? null])) }))
+  const init = (st: Record<string, unknown>) => {
+    const a = (st.attrs ?? {}) as Record<string, unknown>
+    return { ...st, ...Object.fromEntries(fields.filter((f) => f.attr).map((f) => [f.key, a[f.key] ?? null])) }
+  }
+  // the row on show: Edit on another row (or "+ A day" with the form open) hands a new `start`, and the form moves to
+  // it. It used to keep the first row's values under the new row's uid, so Save wrote them over the other row.
+  const [shown, setShown] = useState<Record<string, unknown>>(start)
+  const [d, setD] = useState<Record<string, unknown>>(() => init(start))
+  const [base, setBase] = useState<Record<string, unknown>>(() => init(start))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (p: Record<string, unknown>) => setD((x) => ({ ...x, ...p }))
+  const bodyOf = (v: Record<string, unknown>) => {
+    const body: Record<string, unknown> = {}
+    const at: Record<string, unknown> = {}
+    for (const f of fields) {
+      let x = v[f.key]
+      if (f.type === 'bool') x = !!x
+      if (f.attr) at[f.key] = x
+      else body[f.key] = x
+    }
+    if (Object.keys(at).length) body.attrs = at
+    for (const k of Object.keys(v)) if (!(k in body) && !fields.some((f) => f.key === k) && ['spend', 'earn'].includes(k)) body[k] = v[k]
+    return body
+  }
+  const saveOf = (row: Record<string, unknown>, v: Record<string, unknown>) => {
+    const uid = row.uid as string | undefined
+    return uid ? changeBook(settings, kind, uid, bodyOf(v)) : addBook(settings, kind, bodyOf(v))
+  }
+  const dirty = JSON.stringify(d) !== JSON.stringify(base)
+  useEffect(() => {
+    if (start === shown) return
+    let live = true
+    void (async () => {
+      const said = dirty ? await choose(`You changed ${shown.uid ? 'the one you were editing' : 'the new one'} and haven\u2019t saved it. Save it before opening this one?`, 'Save it', 'Don\u2019t save') : 'no'
+      if (said == null) return     // closed the card: stay on the one being edited
+      if (said === 'yes') {
+        try { await saveOf(shown, d); window.dispatchEvent(new Event(BOOK_SAVED)) } catch (x) { if (live) setErr(`Not saved: ${(x as Error).message}`); return }
+      }
+      if (!live) return
+      setErr(''); setShown(start); setD(init(start)); setBase(init(start))
+    })()
+    return () => { live = false }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start])
   // the form opens at the top of its page: Edit pressed far down a register must bring it into view, or it seems to do nothing
   const box = useRef<HTMLFormElement>(null)
-  const which = String(start.uid ?? '')
+  const which = String(shown.uid ?? '')
   useEffect(() => { box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [which])
   return (
     <form ref={box} className="fcard money-form reg-form" onSubmit={(e) => {
       e.preventDefault(); setBusy(true); setErr('')
-      const body: Record<string, unknown> = {}
-      const at: Record<string, unknown> = {}
-      for (const f of fields) {
-        let v = d[f.key]
-        if (f.type === 'bool') v = !!v
-        if (f.attr) at[f.key] = v
-        else body[f.key] = v
-      }
-      if (Object.keys(at).length) body.attrs = at
-      for (const k of Object.keys(d)) if (!(k in body) && !fields.some((f) => f.key === k) && ['spend', 'earn'].includes(k)) body[k] = d[k]
-      const uid = start.uid as string | undefined
-      ;(uid ? changeBook(settings, kind, uid, body) : addBook(settings, kind, body)).then(onDone).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
+      saveOf(shown, d).then(onDone).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
     }}>
       {title && <h3 className="serif">{title}</h3>}
       <div className="mf-grid">
@@ -182,7 +216,7 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
       {extra?.(d, set)}
       {err && <p className="err">{err}</p>}
       <div className="mf-actions">
-        <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : start.uid ? 'Save changes' : 'Add it'}</button>
+        <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : shown.uid ? 'Save changes' : 'Add it'}</button>
         <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
       </div>
     </form>
