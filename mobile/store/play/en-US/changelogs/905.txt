@@ -1,1 +1,1 @@
-Pick days on a calendar. Choose what the map shows. Put a plant the farm already has on the map. Say which nursery or who gave a plant. Cancel on the log form. Syncing happens on its own in the background. A smaller, optimised Android app.
+A sync pill at the top shows the last sync; tap it to sync now. Choose the map's kinds one by one. Pick days on a calendar. Put a plant the farm already has on the map. Say which nursery or who gave a plant. Cancel on the log form; Done closes Sync. A smaller Android app.
