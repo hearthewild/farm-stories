@@ -48,8 +48,8 @@ your own devices, and you delete it there:
 - **Phone app (Android and iPhone):** uninstall Farm Stories, or clear its storage in the phone's settings
   (Settings › Apps › Farm Stories › Storage › Clear storage). This deletes everything on the phone: records, photos,
   videos and the map copy. Records already synced stay on your computer.
-- **Computer:** delete the farm file (`.gpkg`) and the folders beside it (photos and backups). The app's Settings ›
-  Your farm shows where they are.
+- **Computer:** delete the farm file (`.gpkg`) and the folders beside it (photos and backups). Click the farm's
+  name in the app's sidebar, then "Where is my farm", to see where they are.
 - **Your own server:** delete the farm folder there.
 - **Emailed reports:** delete them from the mailbox you sent them to.
 
