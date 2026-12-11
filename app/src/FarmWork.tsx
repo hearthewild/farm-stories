@@ -741,12 +741,19 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
       {L.days.length > 0 && (() => {
         // the bar clicked: its days, the share of each day that is its (a day on two blocks is half each), and what
         // it was made of: a person's work, or the people behind a work, block, crop, gender or month
-        const mine = pick ? L.days.filter((d) => d.in?.[by]?.includes(pick)) : L.days
-        const share = (d: Day, k: string) => 1 / Math.max(1, d.in?.[k]?.length ?? 1)
+        // which bars a day is in: the engine says so; a farm server on an older engine doesn't, so work it out here
+        const sex: Record<string, string> = { woman: 'Women', man: 'Men', other: 'Other' }
+        const gOf = (d: Day) => sex[String(L.workers.find((w) => w.uid === d.worker_uid)?.gender ?? '')]
+        const inOf = (d: Day, k: string): string[] => d.in?.[k] ?? (() => {
+          const v = k === 'by_person' ? d.who : k === 'by_task' ? d.task : k === 'by_area' ? d.areas : k === 'by_crop' ? d.crop : k === 'by_gender' ? gOf(d) : d.day.slice(0, 7)
+          return Array.isArray(v) ? (v.filter(Boolean).length ? v.filter(Boolean) : ['Not said']) : [v || 'Not said']
+        })()
+        const mine = pick ? L.days.filter((d) => inOf(d, by).includes(pick)) : L.days
+        const share = (d: Day, k: string) => 1 / Math.max(1, inOf(d, k).length)
         const dayN = (d: Day) => d.days ?? (d.hours ? d.hours / 8 : 0)
         const sub = by === 'by_person' ? 'by_task' : 'by_person'
         const parts = new Map<string, { days: number; cost: number }>()
-        if (pick) for (const d of mine) for (const n of d.in?.[sub] ?? ['Not said']) {
+        if (pick) for (const d of mine) for (const n of inOf(d, sub)) {
           const x = parts.get(n) ?? { days: 0, cost: 0 }, f = share(d, by) * share(d, sub)
           x.days += dayN(d) * f; x.cost += (d.wage ?? 0) * f; parts.set(n, x)
         }
