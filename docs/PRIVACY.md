@@ -40,4 +40,19 @@ AI reading of the journal is **off** until you switch it on. Switched on, it use
 - **Removing it:** uninstall Farm Stories like any other app. Your farm file and its backups stay, so they are never
   lost by accident. Delete them yourself if you want them gone.
 
+## Deleting your data
+
+Farm Stories, made by Hear The Wild, never holds your farm, so there is nothing to ask us to delete. Everything is on
+your own devices, and you delete it there:
+
+- **Phone app (Android and iPhone):** uninstall Farm Stories, or clear its storage in the phone's settings
+  (Settings › Apps › Farm Stories › Storage › Clear storage). This deletes everything on the phone: records, photos,
+  videos and the map copy. Records already synced stay on your computer.
+- **Computer:** delete the farm file (`.gpkg`) and the folders beside it (photos and backups). The app's Settings ›
+  Your farm shows where they are.
+- **Your own server:** delete the farm folder there.
+- **Emailed reports:** delete them from the mailbox you sent them to.
+
+Nothing is kept anywhere else, so once these are deleted, the data is gone.
+
 Questions: contact@hearthewild.org.
