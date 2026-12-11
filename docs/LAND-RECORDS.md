@@ -78,6 +78,9 @@ redistributes the data.
 
 ## Later
 
+Tracked in [issue #44](https://github.com/hearthewild/farm-stories/issues/44) (more states, Karnataka's subdivisions,
+tracing over a PDF sketch); comments there with a state's service and its terms are welcome.
+
 Ask TNGIS (through the contact page on its site) whether a parcel service could be approved for a free farm-records app. Any
 other state that publishes a documented parcel service could be added the same way, **for that state only**, with
 the app saying which states work.
