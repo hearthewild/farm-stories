@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { router, useFocusEffect } from 'expo-router'
+import { router, useFocusEffect, useNavigation } from 'expo-router'
 import Constants from 'expo-constants'
 import { PROJECT } from '../../../shared/project'
 import { TITLE, usePalette } from '../theme'
@@ -24,6 +24,7 @@ export function SettingsScreen() {
   const [look, setL] = useState<Look>(savedLook())
   // read again when the Sync sheet closes and every few seconds (a sync on its own): it showed the old address
   const [, setTick] = useState(0)
+  const nav = useNavigation()
   useFocusEffect(useCallback(() => { setTick((n) => n + 1) }, []))
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 3000); return () => clearInterval(t) }, [])
   const farm = farmMap<string>('farm')
@@ -36,7 +37,7 @@ export function SettingsScreen() {
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <View style={[s.top, { justifyContent: 'space-between' }]}>
         <Text style={s.h1} accessibilityRole="header">Settings</Text>
-        <Pressable onPress={() => { if (router.canDismiss()) router.dismiss(); else if (router.canGoBack()) router.back(); else router.replace('/') }} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close settings"
+        <Pressable onPress={() => { if (nav.canGoBack()) nav.goBack(); else router.replace('/') }} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close settings"
           style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>Done</Text></Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>

@@ -2,6 +2,8 @@
 
 ## Next (not released yet)
 
+**Phone:** Cancel on the log form (and back to the plant it was opened from); Done closes the Sync sheet after a sync.
+
 **Android:** release builds are shrunk and obfuscated with R8, as Google Play asks (smaller app).
 
 **Where is my farm** is tidier: the home as a card, each device once as a tile, old ones folded away, and a button to

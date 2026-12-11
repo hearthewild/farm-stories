@@ -127,6 +127,15 @@ export function LogScreen() {
     setNear([])
   }
 
+  // Cancel: nothing is saved; the form is cleared, and a log started from a plant's story goes back to that plant.
+  const started = !!(subject.trim() || notes.trim() || shots.length)
+  const cancel = () => {
+    const back = fromStory
+    for (const m of shots) { try { new File(m.path).delete() } catch { /* already gone */ } }
+    setSubject(''); setPickedUid(null); setNotes(''); setShots([]); setPicked(false); setNear([]); setKind('observation')
+    if (back) router.push({ pathname: '/plant/[uid]', params: { uid: back } })
+  }
+
   const save = async () => {
     if (!notes.trim() && shots.length === 0 && !subject.trim())
       return Alert.alert('Add a note, a photo or what it was about.')
@@ -209,6 +218,11 @@ export function LogScreen() {
           <Pressable style={({ pressed }) => [s.save, saving && { opacity: 0.6 }, pressed && s.pressed]} onPress={save} disabled={saving}>
             <Text style={s.saveText}>{saving ? 'Getting GPS…' : 'Save to farm story'}</Text>
           </Pressable>
+          {(started || fromStory) && !saving && (
+            <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} onPress={cancel}
+              accessibilityRole="button" accessibilityLabel="Cancel: save nothing">
+              <Text style={s.btnText}>Cancel</Text>
+            </Pressable>)}
           <Text style={s.hint}>Saved on this phone, even with no signal. Use Sync at home to send it to your computer.</Text>
           </>}
         </View>
