@@ -57,6 +57,7 @@ class DiaryTest(unittest.TestCase):
         self.path, self.con = farm(self.tmp.name)
         self.con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('journal_auto', ?)", (json.dumps({"on": False}),))
         self.con.commit()
+        journal.set_ai_reads(self.con, True)        # off by default for a new farm
 
     def tearDown(self):
         self.con.close()

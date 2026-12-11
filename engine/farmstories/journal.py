@@ -99,7 +99,11 @@ def set_model(con: sqlite3.Connection, model: str) -> None:
 def ai_reads(con: sqlite3.Connection) -> bool:
     """Whether any AI reads the journal. Off, entries are only kept as written and nothing is filed from them."""
     r = con.execute("SELECT value FROM farm_meta WHERE key='journal_ai'").fetchone()
-    return not (r and r[0] == "off")
+    if r:
+        return r[0] != "off"
+    # Never chosen: off for a new farm (the farmer switches it on in the journal's settings). A farm whose journal
+    # an AI already read, from before this default, keeps reading.
+    return bool(con.execute("SELECT 1 FROM journal WHERE reader IS NOT NULL AND reader != 'none' LIMIT 1").fetchone())
 
 
 NOT_SET_UP = ("No computer model is set up yet, so entries are kept and wait. Set one up under Offline AI in the "

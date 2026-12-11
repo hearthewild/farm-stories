@@ -54,8 +54,13 @@ on a suitable model instead of failing.
 
 ## Offline AI (the default)
 
-A new farm reads entries with a model on its own computer, through [Ollama](https://ollama.com): free, and nothing
-leaves the computer. Claude is the other choice, paid per entry. Farm Stories never downloads a model by itself.
+**No AI reads the journal of a new farm** until the farmer switches on *Let an AI read what people write* in the
+journal's settings. Until then, entries are kept as written and nothing is filed from them. A farm whose journal an AI
+already read, from before 0.9.3, keeps reading.
+
+Switched on, the default reader is a model on the farm's own computer, through [Ollama](https://ollama.com): free, and
+nothing leaves the computer. Claude is the other choice, paid per entry. Farm Stories never downloads a model by
+itself.
 
 **Setting it up:** open the Journal's **⚙︎ Settings**. The **Offline AI** card checks:
 

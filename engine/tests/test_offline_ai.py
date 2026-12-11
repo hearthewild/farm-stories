@@ -110,6 +110,7 @@ class WaitsQuietlyTest(unittest.TestCase):
         self.con = sqlite3.connect(farm)
         self.addCleanup(self.con.close)
         upgrade(self.con)
+        journal.set_ai_reads(self.con, True)
         self._real = journal.local_models
         self.addCleanup(setattr, journal, "local_models", self._real)
         self.have = []
@@ -131,6 +132,21 @@ class WaitsQuietlyTest(unittest.TestCase):
         self.assertIn("qwen3:8b", note)
         self.assertIn("1 entry that waited", note)
         self.assertIsNone(journal.ai_notice(self.con, state))   # once
+
+    def test_a_new_farm_has_ai_off_until_the_farmer_switches_it_on(self):
+        self.con.execute("DELETE FROM farm_meta WHERE key='journal_ai'")
+        self.con.commit()
+        self.assertFalse(journal.ai_reads(self.con))
+        uid = journal.save_entry(self.con, "Mulched the young mangoes")
+        self.assertEqual(journal.entry(self.con, uid)["reader"], "none")    # kept as written, nothing sent anywhere
+        self.assertEqual(journal.ai_state(self.con), "off")
+
+    def test_a_farm_an_ai_already_read_keeps_reading(self):
+        self.con.execute("DELETE FROM farm_meta WHERE key='journal_ai'")
+        uid = journal.save_entry(self.con, "Mulched the young mangoes")
+        self.con.execute("UPDATE journal SET status='read', reader='local:qwen3:14b' WHERE uid=?", (uid,))
+        self.con.commit()
+        self.assertTrue(journal.ai_reads(self.con))
 
     def test_choosing_claude_or_switching_off_is_not_not_set_up(self):
         journal.set_model(self.con, "claude-opus-5-5")

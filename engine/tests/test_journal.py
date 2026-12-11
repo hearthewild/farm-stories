@@ -64,6 +64,7 @@ class JournalTest(unittest.TestCase):
         import_gpkg(src, self.farm, "Test farm")
         self.con = sqlite3.connect(self.farm)
         upgrade(self.con)
+        journal.set_ai_reads(self.con, True)        # off by default for a new farm; these tests are about reading
         # Two more oaks with nothing climbing them, so "which oaks?" has an answer.
         oak = self.con.execute("SELECT uid, spot_uid, species_uid, area_uid FROM plantings "
                                "WHERE label='Silver Oak' AND number=1").fetchone()
@@ -211,7 +212,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(self.q("SELECT count(*) FROM plantings WHERE variety='P1'"), [(0,)])
         self.assertIn("skipped", [i["status"] for i in e["items"]])
 
-    def test_laptop_reads_by_default(self):
+    def test_laptop_reads_by_default_once_ai_is_on(self):
         uid = journal.save_entry(self.con, ENTRY)
         real_c, real_l = journal.claude_reader, journal.local_reader
         def never(model):
@@ -241,6 +242,10 @@ class JournalServerTest(unittest.TestCase):
         build_source(src, os.path.dirname(src))
         self.farm = os.path.join(self.tmp.name, "farm.gpkg")
         import_gpkg(src, self.farm, "Test farm")
+        c = sqlite3.connect(self.farm)
+        upgrade(c)
+        journal.set_ai_reads(c, True)
+        c.close()
         self.fake = FakeReader(FINDINGS[:1])
         self._real = journal.claude_reader, journal.local_reader, journal.local_models
         journal.claude_reader = journal.local_reader = lambda model: self.fake
