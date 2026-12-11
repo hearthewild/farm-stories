@@ -63,9 +63,11 @@ export type FarmSources = {
   /** the 3D trees: each crown as a few stacked, shaded tiers (a rounded crown, palm fronds, bamboo culms…) */
   tiers: GeoJSON.FeatureCollection
   climb: GeoJSON.FeatureCollection; draft: GeoJSON.FeatureCollection
+  /** rings round the plants just looked for (a kind from the filter panel) */
+  look: GeoJSON.FeatureCollection
 }
 
-export const SOURCE_NAMES = ['areas', 'lines', 'spots', 'points', 'marks', 'crowns', 'trunks', 'tiers', 'climb', 'draft'] as const
+export const SOURCE_NAMES = ['areas', 'lines', 'spots', 'points', 'marks', 'crowns', 'trunks', 'tiers', 'climb', 'draft', 'look'] as const
 
 export function withFarmMap(base: Style, src: FarmSources, b: Basemap, threeD: boolean): Style {
   const sat = b === 'satellite'
@@ -202,6 +204,8 @@ export function withFarmMap(base: Style, src: FarmSources, b: Basemap, threeD: b
     { id: 'draft-fill', type: 'fill', source: 'draft', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': OCHRE, 'fill-opacity': 0.18 } },
     { id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': OCHRE, 'line-width': 3 } },
     { id: 'draft-point', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7, 'circle-color': OCHRE, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+    { id: 'look-halo', type: 'circle', source: 'look', paint: { 'circle-radius': 22, 'circle-color': 'rgba(255,200,60,0.18)', 'circle-stroke-color': '#ffc83c', 'circle-stroke-width': 3 } },
+    { id: 'look-name', type: 'symbol', source: 'look', layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 2.4], 'text-allow-overlap': true }, paint: { 'text-color': '#14281c', 'text-halo-color': '#ffe9a8', 'text-halo-width': 2 } },
   ]
   return { ...base, sources: { ...base.sources, ...sources }, layers: [...base.layers, ...layers] }
 }

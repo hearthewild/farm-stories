@@ -2,6 +2,9 @@
 
 ## Next (not released yet)
 
+**Find a kind on the map:** ⌖ beside each kind (or ticking it) zooms to those plants and rings each with its name.
+Searching kinds also lists plants not on the map yet, to open and place.
+
 **Sync now on the desktop,** and the open page shows a phone's entries as soon as they arrive.
 
 **Pick a day on a calendar on the phone** (Plant here, harvests, work days, money): a month at a time, or jump to

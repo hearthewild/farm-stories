@@ -199,7 +199,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     if (!map) return
     const push = () => {
       for (const n of SOURCE_NAMES) {
-        if (n === 'draft') continue
+        if (n === 'draft' || n === 'look') continue
         (map.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(built.sources[n])
       }
       if (!fitted.current) fitFarm()
@@ -504,7 +504,27 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     }
   }
   // a save that failed: put the map back as the farm last had it
-  const placeBack = () => { for (const n of SOURCE_NAMES) if (n !== 'draft') (map?.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(builtRef.current.sources[n]) }
+  // ⌖ in the filter panel (and ticking a kind): zoom to that kind's plants and ring them for a while, so they can be
+  // found on a busy map
+  const lookTimer = useRef(0)
+  const locateKind = (kind: string) => {
+    if (!map) return
+    const hits = data['spots.geojson'].features.filter((x) => {
+      const p = x.properties as Record<string, unknown>
+      return p.last_planting_uid && String(p.species ?? '') === kind && p.status !== 'gone' && p.status !== 'dead' && x.geometry.type === 'Point'
+    })
+    if (!hits.length) return
+    const look = { type: 'FeatureCollection' as const, features: hits.map((x) => {
+      const p = x.properties as Record<string, unknown>
+      return { type: 'Feature' as const, geometry: x.geometry, properties: { name: String(p.nickname || p.name || `${kind}${p.number ? ` #${p.number}` : ''}`) } }
+    }) }
+    ;(map.getSource('look') as maplibregl.GeoJSONSource | undefined)?.setData(look)
+    const b = bounds(hits.map((x) => x.geometry) as Parameters<typeof bounds>[0])
+    if (b) map.fitBounds(b, { padding: { top: 120, bottom: 140, left: panel ? 420 : 120, right: 120 }, maxZoom: 20, duration: 700 })
+    window.clearTimeout(lookTimer.current)
+    lookTimer.current = window.setTimeout(() => (map.getSource('look') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] }), 12000)
+  }
+  const placeBack = () => { for (const n of SOURCE_NAMES) if (n !== 'draft' && n !== 'look') (map?.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(builtRef.current.sources[n]) }
   const saveReshape = async () => {
     const g = editor.current?.current()
     if (!g || !shape) return
@@ -684,6 +704,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           </div>
         )}
         {panel ? <MapFilters data={data} f={filters} set={setFilters} shownPlants={built.plantsShown} allPlants={built.plantsAll} views={views}
+          onLocate={locateKind} onPlant={(uid) => onPlant(uid)}
           saveView={(name) => { const v = [...views.filter((x) => x.name !== name), { name, filters, colourBy }]; setViews(v); localStorage.setItem('farmstories.mapviews', JSON.stringify(v)) }}
           useView={(v) => { setFilters(v.filters); setColourBy(v.colourBy) }}
           dropView={(name) => { const v = views.filter((x) => x.name !== name); setViews(v); localStorage.setItem('farmstories.mapviews', JSON.stringify(v)) }}

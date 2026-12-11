@@ -11,6 +11,10 @@ type Props = {
   data: FarmData; f: Filters; set: (f: Filters) => void; shownPlants: number; allPlants: number
   views: SavedView[]; saveView: (name: string) => void; useView: (v: SavedView) => void; dropView: (name: string) => void
   onClose: () => void
+  /** zoom to the plants of a kind and ring them */
+  onLocate?: (kind: string) => void
+  /** open a plant (one with no spot: to place it) */
+  onPlant?: (uid: string) => void
   /** a section another part of the map adds (the drone session's "Land shape": contours on or off) */
   extra?: ReactNode
 }
@@ -26,7 +30,7 @@ function Tick({ on, label, colour, count, toggle, ring }: { on: boolean; label: 
   )
 }
 
-export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveView, useView, dropView, onClose, extra }: Props) {
+export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveView, useView, dropView, onClose, extra, onLocate, onPlant }: Props) {
   // living plants the farm file has (as on Home) less those standing on a spot of the map
   const offMap = Math.max(0, Object.values(data['plantings.json']).filter((p) => p.status === 'alive').reduce((n, p) => n + Math.max(1, Number(p.count) || 1), 0) - allPlants)
   const [q, setQ] = useState('')
@@ -52,7 +56,16 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   const allOf = (k: 'areas' | 'lines' | 'points', list: [string, number][], on: boolean) =>
     set({ ...f, [k]: Object.fromEntries(list.map(([x]) => [x, on])) })
   const kindsShown = kinds.filter(([k]) => !q || k.toLowerCase().includes(q.toLowerCase()))
-  const flipKind = (k: string) => set({ ...f, kinds: f.kinds.includes(k) ? f.kinds.filter((x) => x !== k) : [...f.kinds, k] })
+  // living plants with no place on the map yet (often from farmOS): found by the search too, to open and place
+  const unplaced = useMemo(() => Object.entries(data['plantings.json'])
+    .filter(([, p]) => p.status === 'alive' && !p.spot_uid && !p.support_uid)
+    .map(([uid, p]) => ({ uid, kind: String(p.common_name || p.scientific_name || p.label || 'Plant'), name: String(p.nickname || `${p.label ?? p.common_name ?? 'Plant'}${p.number ? ` #${p.number}` : ''}`) })), [data])
+  const unplacedShown = q.trim() ? unplaced.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.toLowerCase())) : []
+  const flipKind = (k: string) => {
+    const adding = !f.kinds.includes(k)
+    set({ ...f, kinds: adding ? [...f.kinds, k] : f.kinds.filter((x) => x !== k) })
+    if (adding) window.setTimeout(() => onLocate?.(k), 50)   // and show where they are
+  }
   const label = (fs: Feature[]) => fs.length
   void label
 
@@ -86,9 +99,15 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
               <label key={k} className={`mf-row${f.kinds.length && !f.kinds.includes(k) ? ' off' : ''}`}>
                 <input type="checkbox" checked={f.kinds.includes(k)} onChange={() => flipKind(k)} />
                 <span>{k}</span><small>{n}</small>
+                {onLocate && <button type="button" className="mf-locate" title={`Show where the ${k} plants are`} aria-label={`Show where the ${k} plants are`}
+                  onClick={(e) => { e.preventDefault(); onLocate(k) }}>⌖</button>}
               </label>
             ))}
           </div>
+          {unplacedShown.length > 0 && <div className="mf-unplaced">
+            <p className="hint">Not on the map yet{kindsShown.length ? '' : ` (so not in the list above)`}: open one to place it.</p>
+            {unplacedShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name}</button>)}
+          </div>}
           {f.kinds.length === 0 && <p className="hint mf-hint">Tick kinds to show only those.</p>}
           {yearsRange && <>
             <div className="mf-sub">Planted</div>

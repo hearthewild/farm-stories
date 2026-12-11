@@ -240,7 +240,7 @@ export function build(data: FarmData, f: Filters, by: ColourBy, on: string | nul
   const areaOut = areas.map((a) => ({ ...a, properties: { ...a.properties, planned: (a.properties as P).planned ? 1 : 0 } })) as unknown as GeoJSON.Feature[]
   const lineOut = lines.map((a) => ({ ...a, properties: { ...a.properties, planned: (a.properties as P).planned ? 1 : 0 } })) as unknown as GeoJSON.Feature[]
   return {
-    sources: { areas: fc(areaOut), lines: fc(lineOut), spots: fc(spots), points: fc(pointOut), marks: fc(marks), crowns: fc(crowns), trunks: fc(trunks), tiers: fc(tiers), climb: fc(climb), draft: fc([]) },
+    sources: { areas: fc(areaOut), lines: fc(lineOut), spots: fc(spots), points: fc(pointOut), marks: fc(marks), crowns: fc(crowns), trunks: fc(trunks), tiers: fc(tiers), climb: fc(climb), draft: fc([]), look: fc([]) },
     // living plants, each spot counting the plants that stand there (a row of several counts each, as on Home)
     plantsShown: livingAt(visible), plantsAll: livingAt(plantFeats), visible, areas, lines, points,
   }
