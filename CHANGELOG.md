@@ -2,6 +2,8 @@
 
 ## Next (not released yet)
 
+**Android:** release builds are shrunk and obfuscated with R8, as Google Play asks (smaller app).
+
 **Where is my farm** is tidier: the home as a card, each device once as a tile, old ones folded away, and a button to
 take off old entries of devices paired again. **Sync now** stays in the sidebar when this computer is the home.
 

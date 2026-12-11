@@ -62,8 +62,9 @@
         {
           "android": {
             "usesCleartextTraffic": true,
-            "enableMinifyInReleaseBuilds": false,
-            "enableShrinkResourcesInReleaseBuilds": false
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "-keep class org.maplibre.** { *; }\n-dontwarn org.maplibre.**\n-keep class com.mapbox.** { *; }\n-dontwarn com.mapbox.**\n-keep class expo.modules.** { *; }\n-keepattributes SourceFile,LineNumberTable\n-renamesourcefileattribute SourceFile"
           }
         }
       ],
