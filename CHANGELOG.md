@@ -2,6 +2,8 @@
 
 ## Next (not released yet)
 
+**Which nursery, who gave it:** picking A nursery, A gift or Seed asks for the name (desktop and phone).
+
 **Find a kind on the map:** ⌖ beside each kind (or ticking it) zooms to those plants and rings each with its name.
 Searching kinds also lists plants not on the map yet, to open and place.
 

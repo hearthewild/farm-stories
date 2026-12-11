@@ -20,12 +20,15 @@ const mediaDir = new Directory(Paths.document, 'media')
 /** As the desktop says it (app/src/plant/PlantTools.tsx). */
 const SOURCES: [string, string][] = [['nursery', 'A nursery'], ['cutting', 'Our own cutting'], ['seed', 'Seed'], ['gift', 'A gift'], ['natural', 'Came up on its own'], ['other', 'Something else']]
 const SOURCE_TEXT: Record<string, string> = { nursery: 'A nursery', cutting: 'Our own cutting', seed: 'Seed', gift: 'A gift', natural: 'Natural: came up on its own' }
+// which nursery, who gave it, where the seed came from: in the same words the desktop writes ("A nursery: …")
+const SOURCE_WHO: Record<string, [string, string]> = { nursery: ['Which nursery', 'its name and town'], gift: ['Who gave it', 'a name'], seed: ['Seed from where', 'optional'] }
+const sourceText = (kind: string, who: string) => { const w = who.trim(); if (!w) return SOURCE_TEXT[kind] ?? ''; return kind === 'nursery' ? `A nursery: ${w}` : kind === 'gift' ? `A gift from ${w}` : kind === 'seed' ? `Seed from ${w}` : SOURCE_TEXT[kind] ?? w }
 const isClimber = (form?: string | null, layer?: string | null) => /climb/i.test(form ?? '') || /^climber$/i.test(layer ?? '')
 
 export type Spot = { lon: number; lat: number; acc: number | null }
 export type PlantDraft = {
   where: 'gps' | 'map'; at: Spot | null
-  what: string; variety: string; count: string; day: string; from: string; fromText: string; mother: string
+  what: string; variety: string; count: string; day: string; from: string; fromText: string; fromWho?: string; mother: string
   support: string | null    // null: not chosen yet (the nearest free tree is picked); '' no tree
   height: string; look: '' | 'Healthy' | 'Stressed'; name: string; notes: string
   photo: { uid: string; path: string } | null
@@ -138,7 +141,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
       height_m = Number(d.height.replace(',', '.'))
       if (!isFinite(height_m) || height_m <= 0 || height_m > 120) return Alert.alert('Give its height in metres, like 0.6')
     }
-    const source = d.from === 'other' ? d.fromText.trim() : SOURCE_TEXT[d.from]
+    const source = d.from === 'other' ? d.fromText.trim() : sourceText(d.from, d.fromWho ?? '')
     const extra: PlantExtra = {
       how: d.where === 'map' ? 'tapped' : 'gps', source: source || undefined,
       mother_uid: d.from === 'cutting' && d.mother ? d.mother : undefined,
@@ -236,6 +239,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
           {SOURCES.map(([k, l]) => <Chip key={k} c={c} on={d.from === k} label={l} onPress={() => set({ from: d.from === k ? '' : k })} />)}
         </View>
         {d.from === 'other' && <Field c={c} label="Where it came from" value={d.fromText} onChangeText={(t) => set({ fromText: t })} onFocus={kb.focus} />}
+        {SOURCE_WHO[d.from] && <Field c={c} label={SOURCE_WHO[d.from][0]} value={d.fromWho ?? ''} onChangeText={(t) => set({ fromWho: t })} placeholder={SOURCE_WHO[d.from][1]} onFocus={kb.focus} />}
         {d.from === 'cutting' && (mothers.length ? (
           <View style={{ gap: 6 }}>
             <Text style={label}>Cut from which plant?</Text>

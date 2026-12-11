@@ -46,6 +46,28 @@ const STATUS: [string, string, string][] = [
 /** Where a plant came from: quick picks ("Natural" is one that came up on its own). */
 export const SOURCES: [string, string][] = [['nursery', 'A nursery'], ['cutting', 'Our own cutting'], ['seed', 'Seed'], ['gift', 'A gift'], ['natural', 'Natural: came up on its own'], ['other', 'Something else']]
 export const SOURCE_TEXT: Record<string, string> = { nursery: 'A nursery', cutting: 'Our own cutting', seed: 'Seed', gift: 'A gift', natural: 'Natural: came up on its own' }
+
+/** Which nursery, who gave it, where the seed came from: kept in the same "came from" words, so every app and an
+ *  older farm reads them ("A nursery: Green Leaf, Sakleshpur", "A gift from Ravi", "Seed from Aranya"). */
+export const SOURCE_WHO: Record<string, [string, string]> = {
+  nursery: ['Which nursery', 'its name and town'], gift: ['Who gave it', 'a name'], seed: ['Seed from where', 'optional: a farm, a seed bank, a person'],
+}
+export function sourceText(kind: string, who: string): string {
+  const w = who.trim()
+  if (!w) return SOURCE_TEXT[kind] ?? ''
+  return kind === 'nursery' ? `A nursery: ${w}` : kind === 'gift' ? `A gift from ${w}` : kind === 'seed' ? `Seed from ${w}` : SOURCE_TEXT[kind] ?? w
+}
+export function splitSource(text: string | null | undefined): { kind: string; who: string } {
+  const t = (text ?? '').trim()
+  for (const [k, v] of Object.entries(SOURCE_TEXT)) if (t === v) return { kind: k, who: '' }
+  const m = /^A nursery:\s*(.*)$/i.exec(t) ?? null
+  if (m) return { kind: 'nursery', who: m[1] }
+  const g = /^A gift from\s+(.*)$/i.exec(t)
+  if (g) return { kind: 'gift', who: g[1] }
+  const s = /^Seed from\s+(.*)$/i.exec(t)
+  if (s) return { kind: 'seed', who: s[1] }
+  return { kind: '', who: '' }
+}
 /** Jobs a plant does on the farm. */
 const FORM_WORDS: Record<string, string> = { 'Climber/Vine': 'Climber or vine', 'Bamboo/Grass': 'Bamboo or grass' }
 const NATIVE_WORDS: Record<string, string> = { Native: 'Native to India', 'Non-native': 'Not native', Verify: 'Not sure yet' }
@@ -211,10 +233,15 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
         <label>Planted on<input type="date" value={v.planted_on} max={todayISO()} onChange={txt('planted_on')} /></label>
         <label>Came from<input value={v.source} onChange={txt('source')} placeholder="a nursery, seed, a cutting…" /></label>
         <div className="pe-from wide" aria-label="Quick picks for where it came from">
-          {SOURCES.filter(([k]) => k !== 'other').map(([k, l]) => (
-            <button key={k} type="button" className={v.source === SOURCE_TEXT[k] ? 'on' : ''} onClick={() => set('source', v.source === SOURCE_TEXT[k] ? '' : SOURCE_TEXT[k])}>{l}</button>
-          ))}
+          {SOURCES.filter(([k]) => k !== 'other').map(([k, l]) => {
+            const on = splitSource(v.source).kind === k
+            return <button key={k} type="button" className={on ? 'on' : ''} onClick={() => set('source', on ? '' : sourceText(k, splitSource(v.source).who))}>{l}</button>
+          })}
         </div>
+        {SOURCE_WHO[splitSource(v.source).kind] && (() => {
+          const { kind, who } = splitSource(v.source)
+          return <label className="wide">{SOURCE_WHO[kind][0]}<input value={who} onChange={(e) => set('source', sourceText(kind, e.target.value))} placeholder={SOURCE_WHO[kind][1]} /></label>
+        })()}
         <label className="wide">A cutting from
           <select value={v.mother} onChange={txt('mother')}>
             <option value="">No: not a cutting, or not known</option>

@@ -10,7 +10,7 @@ import { fullName } from '../lib/plantName'
 import { useUnits } from '../lib/units'
 import type { Planting } from '../types'
 import { kindLine, KindPicker, useKinds } from './KindPicker'
-import { isClimber, SOURCES, SOURCE_TEXT } from './PlantTools'
+import { isClimber, SOURCES, SOURCE_WHO, sourceText } from './PlantTools'
 
 const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }
 
@@ -28,6 +28,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
   const [count, setCount] = useState('1')
   const [from, setFrom] = useState('')
   const [fromText, setFromText] = useState('')
+  const [fromWho, setFromWho] = useState('')
   const [mother, setMother] = useState('')
   const [support, setSupport] = useState('')
   const [near, setNear] = useState<NearPlant[] | null>(null)
@@ -81,7 +82,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
       if (!isFinite(h) || h <= 0) { setErr('Give its height as a number.'); return }
       height_m = u.length === 'ft' ? h / 3.28084 : h
     }
-    const source = from === 'other' ? fromText.trim() : SOURCE_TEXT[from]
+    const source = from === 'other' ? fromText.trim() : sourceText(from, fromWho)
     setBusy(true); setErr('')
     try {
       const r = await plantHere(settings, {
@@ -169,6 +170,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
           {SOURCES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={from === k} className={from === k ? 'on' : ''} onClick={() => setFrom(from === k ? '' : k)}>{l}</button>)}
         </div>
         {from === 'other' && <input value={fromText} onChange={(e) => setFromText(e.target.value)} placeholder="where it came from" />}
+        {SOURCE_WHO[from] && <input value={fromWho} onChange={(e) => setFromWho(e.target.value)} aria-label={SOURCE_WHO[from][0]} placeholder={`${SOURCE_WHO[from][0]}? ${SOURCE_WHO[from][1]}`} />}
         {from === 'cutting' && (
           <select value={mother} onChange={(e) => setMother(e.target.value)} aria-label="Its mother plant">
             <option value="">Which plant? (not known)</option>
