@@ -1,5 +1,6 @@
 // Settings: one wide panel with a list of sections on the left. Each section is a card that saves itself, so
 // nothing waits on a single Save button at the bottom of a long scroll.
+import { CopyCode } from './lib/CopyCode'
 import { KEY, OS_NAME, serveCommand } from './lib/paths'
 import { PROJECT } from '../../shared/project'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -77,13 +78,13 @@ function HostCard({ host, settings, onOpenFarm, onNewFarm }: { host: FarmHost | 
       </label>}
       {h?.running && !onServer && !h.alone && h.code && <div className="host-phone">
         <p className="hint">For the phone app (Sync tab), on the same Wi-Fi:</p>
-        <div className="set-grid"><label>Computer address<code>{name ?? h.address}</code></label><label>Pairing code<code>{h.code}</code></label></div>
+        <div className="set-grid"><label>Computer address<CopyCode text={name ?? h.address ?? ''} /></label><label>Pairing code<CopyCode text={h.code} /></label></div>
         {others.length > 0 && <p className="hint">If the phone can't find it by name, use <code>{others.join(' or ')}</code> (that number can change when the router restarts).</p>}
-        {cc && <p className="hint">Computer code, for another computer to use this farm once it is on your server: <code>{cc}</code>. Never give it to a phone: it can copy or replace the whole farm.</p>}
+        {cc && <p className="hint">Computer code, for another computer to use this farm once it is on your server: <CopyCode text={cc} />. Never give it to a phone: it can copy or replace the whole farm.</p>}
       </div>}
       {h?.running && onServer && <div className="host-phone">
         <p className="hint">Phones sync with your server, from anywhere on your private network:</p>
-        <div className="set-grid"><label>Server address<code>{h.server ?? cs?.server ?? ''}</code></label><label>Pairing code<code>{cs?.pairing_code || 'after the first copy'}</code></label></div>
+        <div className="set-grid"><label>Server address<CopyCode text={h.server ?? cs?.server ?? ''} /></label><label>Pairing code{cs?.pairing_code ? <CopyCode text={cs.pairing_code} /> : <code>after the first copy</code>}</label></div>
         {cs?.folder && <div className="host-copy">
           <p className="hint">This computer's copy of the farm, read when the server can't be reached (changes made then wait
             and go to the server when it is back). The farm file, its photos and its locked papers sit side by side:</p>
@@ -92,7 +93,7 @@ function HostCard({ host, settings, onOpenFarm, onNewFarm }: { host: FarmHost | 
             For a backup by hand, copy the whole folder while Farm Stories is closed.</p>
           {hasHost() && <button type="button" className="ghost" onClick={() => revealFile(cs.file ?? cs.folder!)}>{OS_NAME === 'windows' ? 'Show in File Explorer' : OS_NAME === 'mac' ? 'Show in Finder' : 'Show the file'}</button>}
         </div>}
-        {cs?.computer_code && <p className="hint">Computer code, for another computer: <code>{cs.computer_code}</code>. Never give it to a phone.</p>}
+        {cs?.computer_code && <p className="hint">Computer code, for another computer: <CopyCode text={cs.computer_code} />. Never give it to a phone.</p>}
         {cs?.code_refused && <p className="err">{cs.error}</p>}
       </div>}
       {h?.error && h.log && <p className="hint">The farm's messages are in <code>{shortPath(h.log)}</code>.</p>}

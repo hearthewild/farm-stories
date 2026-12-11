@@ -2,6 +2,7 @@
 // Live now: the station's web site when it publishes WeeWX's Belchertown data file, otherwise the newest record copied
 // from the station over SSH. Then the farm numbers (Station.tsx), and the station's own web page as it is.
 // Any farm can connect its own station here: a web site, an SSH login to the WeeWX computer, or both.
+import { CopyCode } from './lib/CopyCode'
 import { useEffect, useState } from 'react'
 import { getBoard, getForecastSettings, setForecastSettings, getStation, setStation, syncSource, makeStationKey, type Settings } from './farm'
 import { WeatherBoard } from './WeatherBoard'
@@ -94,7 +95,7 @@ function StationSends({ settings, st, onMade }: { settings: Settings; st: Statio
       </div>
       {msg && <p className="err">{msg}</p>}
       {key && <div className="wx-key">
-        <p><b>The station's key, shown only now:</b> <code>{key}</code></p>
+        <p><b>The station's key, shown only now:</b> <CopyCode text={key} /></p>
         <p className="wx-step">1. Run these on the station, as the WeeWX user</p>
         <pre>{`mkdir -p ~/farmstories && chmod 700 ~/farmstories
 printf 'FARMSTORIES_STATION_KEY=%s\\n' '${key}' > ~/farmstories/station.env

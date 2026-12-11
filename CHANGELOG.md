@@ -2,6 +2,9 @@
 
 ## Next (not released yet)
 
+**Copy buttons** beside the computer address, pairing code and other codes in Settings: selecting them and pressing ⌘C
+didn't work.
+
 **Which nursery, who gave it:** picking A nursery, A gift or Seed asks for the name (desktop and phone).
 
 **Find a kind on the map:** ⌖ beside each kind (or ticking it) zooms to those plants and rings each with its name.
