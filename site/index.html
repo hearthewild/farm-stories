@@ -286,6 +286,8 @@
   .os .btn { justify-content: center; margin-top: 10px; padding: 12px 18px; }
   .os:not(.mine) .btn.main { background: rgba(238,243,230,.08); color: var(--ink); box-shadow: none; border: 1px solid var(--rule); }
   .os .alt { font-size: .85rem; text-align: center; margin-top: 4px; }
+  .os .note { font-size: .82rem; color: var(--muted); text-align: center; }
+  [data-store="soon"] .store-live, [data-store="live"] .store-soon { display: none; }
   .iphone { margin: 22px auto 0; max-width: 820px; text-align: center; color: var(--muted); font-size: .95rem; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 20px; }
   .iphone.mine { border-color: var(--lime); color: var(--ink); }
   @media (max-width: 960px) { .dl { grid-template-columns: repeat(2, 1fr); } }
@@ -309,7 +311,9 @@
   .beta { display: inline-block; font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; background: var(--ochre); color: #2a1d08; border-radius: 999px; padding: 2px 9px; vertical-align: middle; }
 </style>
 </head>
-<body>
+<!-- data-store: "soon" while the Microsoft Store listing is in certification; "live" once
+     https://apps.microsoft.com/detail/9MWPJ9M0JM8R opens. Live makes the Store the first choice for Windows. -->
+<body data-store="soon">
 
 <header class="bar">
   <div class="wrap">
@@ -547,7 +551,11 @@
           <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-mac.dmg">Download for Mac</a>
           <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-mac-intel.dmg">or for an Intel Mac</a></div>
         <div class="os reveal" data-os="windows" style="--d:0.08s"><span class="tag">For this computer</span><h3>Windows</h3><small>Windows 10 or 11</small>
-          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows-setup.exe">Download for Windows</a>
+          <a class="btn main store-live" href="https://apps.microsoft.com/detail/9MWPJ9M0JM8R?mode=direct">Get it from the Microsoft Store</a>
+          <span class="note store-live">Free. Windows trusts it straight away, and it updates itself.</span>
+          <a class="btn main store-soon" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows-setup.exe">Download for Windows</a>
+          <span class="note store-soon">Coming soon to the Microsoft Store, which will keep it up to date.</span>
+          <a class="alt store-live" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows-setup.exe">or download the installer</a>
           <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows.msi">or the .msi installer</a></div>
         <div class="os reveal" data-os="linux" style="--d:0.16s"><span class="tag">For this computer</span><h3>Linux</h3><small>Ubuntu 22.04, Debian 12, Fedora 36 or newer</small>
           <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-linux.AppImage">Download AppImage</a>
@@ -565,14 +573,14 @@
       <div class="head reveal">
         <span class="eyebrow">Install</span>
         <h2>Three steps</h2>
-        <p>Farm Stories isn't sold through an app store, so your computer asks once whether you trust it. That's normal.</p>
+        <p>Downloaded from here, your computer asks once whether you trust Farm Stories. That's normal: it's free and not signed by a paid certificate.</p>
       </div>
       <div class="steps">
         <div class="step reveal"><h3>Download</h3><p>Press the button for your computer or phone above. The file is 15 to 80 MB.</p></div>
         <div class="step reveal" style="--d:.1s"><h3>Open it</h3>
           <p><b>Mac:</b> drag Farm Stories to Applications and open it. If the Mac says it can't check it, open
             <b>System Settings › Privacy &amp; Security</b> and press <b>Open Anyway</b>.</p>
-          <p><b>Windows:</b> run the installer. If a blue box says "Windows protected your PC", press <b>More info</b>, then <b>Run anyway</b>.</p>
+          <p><b>Windows:</b> <span class="store-live">from the Microsoft Store, press <b>Get</b>; nothing more to do. Or run</span><span class="store-soon">Run</span> the installer downloaded from here; if a blue box says "Windows protected your PC", press <b>More info</b>, then <b>Run anyway</b>.</p>
           <p><b>Android:</b> open the file and allow your browser to install apps when asked.</p></div>
         <div class="step reveal" style="--d:.2s"><h3>Start your farm</h3><p>Open the demo farm to look around, or press <b>Start a new farm</b> and give it a
           name. Then draw your land on the map, or bring in a QGIS project.</p></div>
@@ -620,8 +628,8 @@
     var el = os && document.querySelector('[data-os="' + os + '"]');
     if (!el) return;
     el.classList.add('mine');
-    var top = el.querySelector('.btn.main'), hero = document.querySelector('.hero .btn.main');
-    if (top && hero) { hero.href = top.href; hero.textContent = top.textContent.replace('Download', 'Download free'); }
+    var top = el.querySelector('.btn.main' + (el.dataset.os === 'windows' ? '.store-' + document.body.dataset.store : '')), hero = document.querySelector('.hero .btn.main');
+    if (top && hero) { hero.href = top.href; hero.textContent = top.textContent.replace('Download', 'Download free').replace('Get it from', 'Get it free from'); }
   })();
 
   // the demo video plays only while it is on screen
