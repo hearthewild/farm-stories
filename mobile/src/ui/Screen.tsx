@@ -16,7 +16,7 @@ export function Screen({ title, children }: { title: string; children: ReactNode
   // the pill: whether the farm is in reach, when the phone last synced with it, and a tap to sync now
   const ago = (iso: string | null) => {
     if (!iso) return 'not yet'
-    const m = Math.round((Date.now() - Date.parse(iso)) / 60000)
+    const m = Math.round((st.now - Date.parse(iso)) / 60000)
     return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`
   }
   const said = !st.paired ? 'Pair' : st.syncing ? 'Syncing…' : st.error ? 'Not synced' : st.waiting ? `${st.waiting} to send` : ago(st.at)

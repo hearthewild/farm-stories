@@ -67,10 +67,10 @@ export async function runSync(address: string, code: string, onStep: (s: string)
   } finally { syncing = false; poke() }
 }
 
-export type SyncStatus = { syncing: boolean; at: string | null; waiting: number; error: string; paired: boolean }
+export type SyncStatus = { syncing: boolean; at: string | null; waiting: number; error: string; paired: boolean; now: number }
 /** Where the phone stands with the farm, for the header: kept current as syncs start and end, and each half minute. */
 export function useSyncStatus(): SyncStatus {
-  const read = (): SyncStatus => ({ syncing, at: getSetting('last_sync_at'), waiting: waiting(), error: lastError, paired: !!pairing() })
+  const read = (): SyncStatus => ({ syncing, at: getSetting('last_sync_at'), waiting: waiting(), error: lastError, paired: !!pairing(), now: Date.now() })
   const [v, setV] = useState(read)
   useEffect(() => {
     const f = () => setV(read())
