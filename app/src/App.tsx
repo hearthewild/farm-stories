@@ -466,6 +466,7 @@ export default function App() {
             onSendBack={hasHost() && host?.path && host.path !== SERVER ? () => setServerSheet('send') : undefined}
             away={host?.error?.startsWith('This farm is on your server') ? 'Choose "Use the farm on my server" in the farm switcher.' : null} />
           {hasHost() && host?.path === SERVER && host.running && <CopyBand settings={settings} onOpen={(p) => openFarm(p)} />}
+          {hasHost() && host?.path && host.path !== SERVER && host.running && live && <LocalSync />}
         </>}
         search={<>
           <input ref={searchRef} list="names" placeholder="Find a plant" value={query} onChange={(e) => search(e.target.value)} aria-label="Find a plant" />
@@ -689,4 +690,13 @@ export default function App() {
       {showChanges && <RecentChanges settings={settings} onChanged={afterUndo} onClose={() => setShowChanges(false)} />}
     </div>
   )
+}
+
+/** Sync now while this computer is the farm's home: phones send here on their own; this shows what they sent now
+ *  (the open page reads the farm again). */
+function LocalSync() {
+  const [busy, setBusy] = useState(false)
+  return <button type="button" className="copy-sync" disabled={busy} title="Show what the phones have sent, now"
+    onClick={() => { setBusy(true); window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: true } })); window.setTimeout(() => setBusy(false), 1500) }}>
+    {busy ? 'Syncing…' : 'Sync now'}</button>
 }

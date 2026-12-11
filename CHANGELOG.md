@@ -2,6 +2,9 @@
 
 ## Next (not released yet)
 
+**Where is my farm** is tidier: the home as a card, each device once as a tile, old ones folded away, and a button to
+take off old entries of devices paired again. **Sync now** stays in the sidebar when this computer is the home.
+
 **Put a plant the farm already has on the map, from the phone:** Plant here offers the kind's plants that have no
 place on the map yet (often from farmOS), and saving puts that plant there instead of making a new one.
 

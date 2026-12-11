@@ -17,6 +17,20 @@ function ago(at: string | null | undefined, now = Date.now()): string {
   if (ms < 7 * DAY) return `${Math.round(ms / DAY)} days ago`
   return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
+/** One entry per device: the same phone paired again (a reinstall, a new code) shows once, as its newest; `older`
+ *  are the entries it left behind. */
+type DeviceGroup = { d: FarmDevice; older: FarmDevice[] }
+function grouped(devices: FarmDevice[]): DeviceGroup[] {
+  const at = (d: FarmDevice) => new Date(d.last_sync ?? d.last_seen).getTime()
+  const m = new Map<string, FarmDevice[]>()
+  for (const d of devices) {
+    const k = (d.name ?? d.uid).trim().toLowerCase()
+    m.set(k, [...(m.get(k) ?? []), d])
+  }
+  return [...m.values()].map((ds) => ds.sort((a, b) => at(b) - at(a))).map(([d, ...older]) => ({ d, older }))
+    .sort((a, b) => at(b.d) - at(a.d))
+}
+const isPhone = (d: FarmDevice) => d.kind === 'phone' || /iphone|android|cph\d|pixel|galaxy|sm-/i.test(d.name ?? '')
 const when = (at: string | null | undefined) => (at ? new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 
 /** The backup's state as a colour: none yet / fine / more than a day old / failed. */
@@ -43,12 +57,13 @@ export function WhereFarm({ settings, live, away, onServerCopy, onSendBack }: { 
   if (!st) return null
   const tone = backupTone(st)
   const waiting = st.devices.reduce((n, d) => n + (d.waiting ?? 0), 0)
+  const count = grouped(st.devices).length
   return (
     <>
       <button type="button" className={`where ${st.where}`} onClick={() => setOpen(true)} title="Where the farm is, and which devices have synced">
         <i />{st.where === 'server' ? 'On your server' : 'On this computer'}
         <small>
-          {st.devices.length ? `${st.devices.length} device${st.devices.length > 1 ? 's' : ''}` : 'no phones yet'}
+          {count ? `${count} device${count > 1 ? 's' : ''}` : 'no phones yet'}
           {waiting ? ` · ${waiting} waiting` : ''}
           {tone === 'bad' ? ' · backup failed' : tone === 'old' ? ' · backup old' : ''}
         </small>
@@ -66,6 +81,14 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
   }, [onClose])
   const [err, setErr] = useState('')
   const tone = backupTone(st)
+  const groups = grouped(st.devices)
+  const fresh = groups.filter((g) => Date.now() - new Date(g.d.last_sync ?? g.d.last_seen).getTime() <= 7 * DAY)
+  const old = groups.filter((g) => !fresh.includes(g))
+  const extra = groups.reduce((n, g) => n + g.older.length, 0)
+  const tidy = async () => {
+    if (!(await ask(`Take ${extra} old entr${extra > 1 ? 'ies' : 'y'} off the list? Each device keeps its newest entry; one comes back if it syncs again.`, 'Take them off'))) return
+    try { for (const g of groups) for (const d of g.older) await forgetDevice(settings, d.uid); onChanged() } catch (e) { setErr((e as Error).message) }
+  }
   const name = async (d: FarmDevice) => {
     const n = window.prompt('A name for this device', d.name ?? '')
     if (!n) return
@@ -81,57 +104,60 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
         <button className="kind-x" aria-label="Close" onClick={onClose}>×</button>
         <h2>Where is my farm</h2>
         {err && <p className="err">{err}</p>}
+        <section className="wf-home">
+          <span className="wf-icon" aria-hidden>{st.where === 'server' ? '🗄️' : '💻'}</span>
+          <div>
+            <small className="wf-eyebrow">The home · in charge</small>
+            <b>{st.where === 'server' ? 'Your server' : 'This computer'}</b>
+            <small>{st.where === 'server'
+              ? <>Has the farm{st.handed_at ? ` since ${when(st.handed_at)}` : ''}. Every copy sends its changes here.</>
+              : <>Has the farm{st.back_at ? `, home since ${when(st.back_at)}` : ''}. Phones sync with it here.</>}</small>
+            <small className={`where-backup ${tone}`}>{st.backup
+              ? <>{tone === 'bad' ? 'Last backup failed' : 'Backed up'} {ago(st.backup.at)}{st.backup.stores?.length ? ` to ${st.backup.stores.join(' and ')}` : ''}</>
+              : st.where === 'server' ? 'No backup from the server yet: the first runs within six hours.' : "Backups: this computer's own (Settings › Backup)."}</small>
+          </div>
+        </section>
+
         <section>
-          <h3>Where the farm lives, in order</h3>
-          <ol className="where-order">
-            <li className="home">
-              <b>{st.where === 'server' ? 'Your server' : 'This computer'}</b> <span className="tag">the home: in charge</span>
-              <small>{st.where === 'server'
-                ? <>Has the farm{st.handed_at ? ` since ${when(st.handed_at)}` : ''}{st.server_url ? <> · <code>{st.server_url}</code></> : null}. Every copy sends its changes here.</>
-                : <>Has the farm{st.back_at ? `, home since ${when(st.back_at)}` : ''}. Phones sync with it here{st.server_url ? ', or through your server while it stands in' : ''}.</>}</small>
-            </li>
-            {st.where === 'server' && onServerCopy && <li>
-              <b>This computer</b> <span className="tag soft">a copy</span>
-              <small>You work on it at once; changes go to the server behind the scenes. Offline, it keeps working and sends them when the server is back.</small>
-            </li>}
-            {st.devices.map((d) => <li key={d.uid}>
-              <b>{d.name ?? (d.kind === 'phone' ? 'A phone' : 'A computer')}</b> <span className="tag soft">a copy</span>
-              <small>last synced {ago(d.last_sync ?? d.last_seen)}{d.waiting ? ` · ${d.waiting} change${d.waiting > 1 ? 's' : ''} still on it` : ''}</small>
-            </li>)}
-          </ol>
+          <h3>Copies <small className="wf-count">{fresh.length + (st.where === 'server' && onServerCopy ? 1 : 0)}</small></h3>
+          <div className="wf-copies">
+            {st.where === 'server' && onServerCopy && <div className="wf-copy">
+              <span className="wf-icon" aria-hidden>💻</span><div><b>This computer</b><small>works at once, sends behind the scenes</small></div>
+            </div>}
+            {fresh.map((g) => <Tile key={g.d.uid} g={g} />)}
+            {!fresh.length && !(st.where === 'server' && onServerCopy) && <p className="hint">No phone has synced in the last week.</p>}
+          </div>
+          {old.length > 0 && <details className="wf-old">
+            <summary>Not seen for over a week ({old.length})</summary>
+            <div className="wf-copies">{old.map((g) => <Tile key={g.d.uid} g={g} />)}</div>
+          </details>}
+        </section>
+
+        <section className="wf-move">
           {st.where === 'server' && onServerCopy && <>
-            <p className="hint">If the server is giving trouble, make this computer the home: the farm comes here, and the server stops taking changes. You can send it back to the server later.</p>
+            <p className="hint">Server giving trouble? Make this computer the home: the farm comes here and the server stops taking changes. You can send it back later.</p>
             <button type="button" className="ghost" onClick={() => { onClose(); window.dispatchEvent(new Event('farmstories-take-home')) }}>Make this computer the home…</button>
           </>}
           {st.where === 'computer' && onSendBack && <>
-            <p className="hint">{st.server_url ? 'Send the farm back to your server and make it the home again: this computer then keeps a copy and works on it.' : 'Put the farm on your own server and make that the home: this computer then keeps a copy and works on it.'}</p>
+            <p className="hint">{st.server_url ? 'Send the farm back to your server: this computer then keeps a copy and works on it.' : 'Put the farm on your own server: this computer then keeps a copy and works on it.'}</p>
             <button type="button" className="ghost" onClick={() => { onClose(); onSendBack() }}>{st.server_url ? 'Make the server the home again…' : 'Send the farm to my server…'}</button>
           </>}
         </section>
-        <section>
-          <h3>Backups</h3>
-          {st.backup
-            ? <p className={`hint where-backup ${tone}`}>
-                {tone === 'bad' ? 'The last backup failed' : 'Last backup'} {ago(st.backup.at)} ({when(st.backup.at)})
-                {st.backup.stores?.length ? ` · to ${st.backup.stores.join(' and ')}` : ''}
-                {st.backup.failed?.length ? ` · ${st.backup.failed.length} place${st.backup.failed.length > 1 ? 's' : ''} could not be reached` : ''}
-              </p>
-            : <p className="hint">{st.where === 'server' ? 'No backup from the server yet: the first runs within six hours.' : "On this computer, the computer's own backup keeps the farm (Settings → Backup)."}</p>}
-        </section>
-        <section>
-          <h3>Devices that have synced</h3>
-          {!st.devices.length && <p className="hint">No phone has synced with this farm yet.</p>}
+
+        <details className="wf-manage">
+          <summary>Manage devices: name them, take old ones off</summary>
+          {extra > 0 && <p className="hint">{extra} old entr{extra > 1 ? 'ies' : 'y'} from devices paired again (a reinstall, a new code).
+            {' '}<button type="button" className="ghost" onClick={tidy}>Take the old entries off</button></p>}
           <ol className="where-devices">
-            {st.devices.map((d) => {
+            {groups.map(({ d, older }) => {
               const stale = Date.now() - new Date(d.last_seen).getTime() > 7 * DAY
               return (
                 <li key={d.uid} className={stale ? 'stale' : ''}>
                   <div>
-                    <b>{d.name ?? (d.kind === 'phone' ? 'A phone' : 'A device')}</b>
+                    <b>{d.name ?? (isPhone(d) ? 'A phone' : 'A device')}</b>
                     <small>
                       seen {ago(d.last_seen)}{d.where ? ` on ${d.where === 'server' ? 'the server' : 'this computer'}` : ''}
-                      {d.last_sync ? ` · last full sync ${ago(d.last_sync)}` : ''}
-                      {d.app_version ? ` · app ${d.app_version}` : ''}
+                      {d.app_version ? ` · app ${d.app_version}` : ''}{older.length ? ` · ${older.length} older entr${older.length > 1 ? 'ies' : 'y'}` : ''}
                     </small>
                   </div>
                   <span className={`where-wait ${d.waiting ? 'some' : ''}`}>{d.waiting == null ? '' : d.waiting ? `${d.waiting} waiting` : 'all sent'}</span>
@@ -140,9 +166,24 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
                 </li>)
             })}
           </ol>
-          <p className="hint">"Waiting" is what a phone still holds, counted when it last synced. If a phone changed an entry that was also changed here, both are kept as separate entries: nothing is overwritten.</p>
-        </section>
+          <p className="hint">"Waiting" is what a phone still holds, counted when it last synced. If a phone changed an entry that was also changed here, both are kept: nothing is overwritten.</p>
+        </details>
       </article>
+    </div>
+  )
+}
+
+function Tile({ g }: { g: DeviceGroup }) {
+  const { d } = g
+  const t = new Date(d.last_sync ?? d.last_seen).getTime()
+  const tone = Date.now() - t < DAY ? 'ok' : Date.now() - t < 7 * DAY ? 'old' : 'stale'
+  return (
+    <div className={`wf-copy ${tone}`} title={d.app_version ? `app ${d.app_version}` : undefined}>
+      <span className="wf-icon" aria-hidden>{isPhone(d) ? '📱' : '💻'}</span>
+      <div>
+        <b>{d.name ?? (isPhone(d) ? 'A phone' : 'A computer')}</b>
+        <small><i className="wf-dot" />{ago(d.last_sync ?? d.last_seen)}{d.waiting ? ` · ${d.waiting} waiting` : ''}</small>
+      </div>
     </div>
   )
 }

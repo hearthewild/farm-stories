@@ -3425,3 +3425,27 @@ p.where.away { cursor: default; }
 .copy-btn:hover { border-color: var(--brand); }
 .host-phone .copy-code { display: flex; margin-top: 4px; }
 .host-phone .copy-code code { margin-top: 0; flex: 1; }
+
+/* "Where is my farm": the home as a card, the copies as tiles (one per device), the rest folded away */
+.where-sheet { max-width: 620px; }
+.wf-home { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 14px;
+  border: 1.5px solid var(--brand); background: color-mix(in srgb, var(--brand) 6%, transparent); }
+.wf-home > div { display: flex; flex-direction: column; gap: 3px; }
+.wf-home b { font-size: 1.15rem; }
+.wf-home small { color: var(--muted); }
+.wf-eyebrow { text-transform: uppercase; letter-spacing: .06em; font-size: .7rem; color: var(--brand) !important; font-weight: 600; }
+.wf-icon { font-size: 1.4rem; line-height: 1; }
+.wf-count { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.wf-copies { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-top: 6px; }
+.wf-copy { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line, #0002); background: var(--card); min-width: 0; }
+.wf-copy > div { display: flex; flex-direction: column; min-width: 0; }
+.wf-copy b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-copy small { color: var(--muted); display: flex; align-items: center; gap: 5px; }
+.wf-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+.wf-copy.ok .wf-dot { background: var(--brand); }
+.wf-copy.old .wf-dot { background: #c9a227; }
+.wf-copy.stale { opacity: .6; }
+.wf-old, .wf-manage { margin: 12px 0; }
+.wf-old summary, .wf-manage summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+.wf-move { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.wf-move .hint { margin: 0; }
