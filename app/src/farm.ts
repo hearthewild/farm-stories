@@ -663,6 +663,15 @@ export const shapeInfo = (s: Settings, r: ShapeRef) => call<ShapeInfo>(s, `/map/
 export type ShapeSave = Partial<{ table: MapTable; uid: string; layer: string; name: string | null; notes: string | null; parent_uid: string | null
   geometry: Geom; how: string; planned: boolean; height_m: number | null; made_on: string | null; fields: Record<string, unknown>; why: string }>
 export const saveShape = (s: Settings, b: ShapeSave) => call<MapShape>(s, '/map/shapes', json(b))
+/** Groves worked out by the farm's computer (nothing is saved): from the plants standing together, or the land cut by
+ *  height. `replace`: old groves being redone, whose plants may be grouped again. */
+export type GroveSuggestion = {
+  by: 'plants' | 'land'; terrain: 'drone' | 'glo30' | 'tiles' | null; why?: string; can_by_land: boolean; alone: number
+  groves: { name: string; notes: string; geometry: Geom; count: number; m2: number; low_m: number | null; high_m: number | null; slope_pct: number | null; faces: string | null }[]
+  old_groves: { uid: string; name: string | null; grove_like: boolean; replaced: boolean }[]
+}
+export const suggestGroves = (s: Settings, by: 'plants' | 'land', replace: string[]) =>
+  call<GroveSuggestion>(s, `/map/groves?by=${by}&replace=${replace.map(encodeURIComponent).join(',')}`)
 export const removeShape = (s: Settings, r: ShapeRef) => call<{ removed: string }>(s, `/map/shapes/${r.table}/${encodeURIComponent(r.uid)}`, { method: 'DELETE' })
 export const revertShape = (s: Settings, r: ShapeRef, version: string) =>
   call<MapShape>(s, `/map/shapes/${r.table}/${encodeURIComponent(r.uid)}/revert`, json({ version }))

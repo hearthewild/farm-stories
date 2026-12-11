@@ -217,6 +217,7 @@ from . import shapes as _shp
 from . import boundary as _boundary
 from . import kgis as _kgis
 from . import mapedit as _medit
+from . import groves as _groves
 from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from xml.etree.ElementTree import ParseError as ET_ParseError
@@ -1585,6 +1586,11 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(lambda c: _plants.register(c, int(yr) if yr.isdigit() else None)))
             if url.path == "/map/kinds":
                 return self._send(200, _shp.kinds())
+            if url.path == "/map/groves":  # groves suggested from the plants or the lie of the land; nothing is saved
+                q = parse_qs(url.query)
+                by = "land" if (q.get("by") or [""])[0] == "land" else "plants"
+                rep = [u for u in (q.get("replace") or [""])[0].split(",") if re.fullmatch(r"[0-9a-zA-Z_-]{6,64}", u)]
+                return self._send(200, sync.read(lambda c: _groves.suggest(c, sync.media_dir, by, rep)))
             if url.path == "/map/areas":
                 return self._send(200, sync.read(_medit.area_tree))
             if url.path == "/map/timeline":

@@ -4,7 +4,7 @@
 // so the height of your eyes doesn't matter. Offline, any phone. Within about 5–10% for a tree when the distance is
 // right and the top is in view; a step is about 0.75 m.
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Accelerometer } from 'expo-sensors'
 import { CameraView, useCameraPermissions } from 'expo-camera'
@@ -62,10 +62,23 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
   const again = () => { setFoot(null); setTop(null) }
 
   if (step === 'distance') return (
-    <View style={{ flex: 1, backgroundColor: c.card, padding: 20, paddingTop: inset.top + 20, gap: 14 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: c.card }} contentContainerStyle={{ flexGrow: 1, padding: 20, paddingTop: inset.top + 20, gap: 14 }}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
       <DoneBar />
       <Text style={{ color: c.ink, fontSize: 24, fontWeight: '600' }}>Measure {name ? `${name}'s` : 'its'} height</Text>
-      <Text style={{ color: c.muted, fontSize: 15 }}>Stand back where you can see its foot and its very top, about as far away as it is tall. How far are you from its foot?</Text>
+      <View style={{ gap: 4 }}>
+        <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How it works</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>1. Say how far you are from its foot, in metres or in steps.</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>2. Aim the line on the camera at its foot, then at its very top.</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>3. The phone’s tilt gives the height. No signal needed.</Text>
+      </View>
+      <View style={{ gap: 4, padding: 12, borderRadius: 12, backgroundColor: c.paper }}>
+        <Text style={{ color: c.ink, fontSize: 14, fontWeight: '600' }}>For a good answer (within about 5–10%)</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>• Stand about as far away as it is tall, where you can see its foot and its very top.</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>• Level ground, and the distance measured to its foot, not guessed.</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>• Hold the phone upright and steady; press when the line is on the spot.</Text>
+      </View>
+      <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How far are you from its foot?</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {[3, 5, 10, 15, 20].map((m) => <Chip key={m} c={c} on={metres === m} label={`${m} m`} onPress={() => { setDist(String(m)); setSteps('') }} />)}
       </View>
@@ -76,12 +89,12 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
         <TextInput inputAccessoryViewID={DONE} value={steps} keyboardType="number-pad" placeholder="steps" placeholderTextColor={c.faint} accessibilityLabel="Steps counted"
           onChangeText={(t) => { setSteps(t); const n = parseInt(t, 10); setDist(n > 0 ? String(Math.round(n * STEP_M * 10) / 10) : '') }} style={[box(c), { width: 100 }]} />
       </View>
-      <Text style={{ color: c.muted, fontSize: 13 }}>A step is about {STEP_M} m: 10 steps is about 7.5 m. Level ground gives the best answer.</Text>
+      <Text style={{ color: c.muted, fontSize: 13 }}>A step is about {STEP_M} m: 10 steps is about 7.5 m.</Text>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 'auto', paddingBottom: inset.bottom }}>
         <Btn c={c} ghost label="Cancel" onPress={onCancel} />
         <Btn c={c} label="Next: aim" disabled={!(metres > 0)} onPress={() => { setStep('aim'); if (perm && !perm.granted && perm.canAskAgain) void ask() }} />
       </View>
-    </View>
+    </ScrollView>
   )
 
   const aimingAt = foot == null ? 'foot' : top == null ? 'top' : null

@@ -3361,3 +3361,15 @@ p.where.away { cursor: default; }
 .farmos-lines { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 4px; }
 .farmos-lines li { display: flex; gap: 10px; align-items: baseline; }
 .farmos-lines b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* Suggested groves: a wider panel, each suggestion a tick, its name and its facts */
+.fm-form.fm-groves { width: 340px; max-height: calc(100% - 90px); overflow: auto; }
+.fm-groves .fm-outlines { max-height: 320px; }
+.fm-grove { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; padding: 6px 4px; border-radius: 8px; }
+.fm-grove:hover { background: var(--wash, rgba(0,0,0,.04)); }
+.fm-grove > input { margin-top: 9px; }
+.fm-grove div { display: grid; gap: 2px; min-width: 0; }
+.fm-grove textarea { width: 100%; font-weight: 600; resize: none; }
+.fm-grove input[type=text], .fm-grove div input { width: 100%; font-weight: 600; }
+.fm-groves .seg { display: flex; }
+.fm-groves .seg button { flex: 1; }

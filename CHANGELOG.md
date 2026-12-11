@@ -37,6 +37,14 @@ wrong line. Now an unchanged form moves straight to the new row; a changed one a
 editing. **A worked-out pay follows the days:** change a work day from 1 to 0.5 days and its pay halves; a pay typed
 by hand stays as typed.
 
+**Suggest groves.** On the map, Groves works out groves for you: plants standing close together become one grove,
+cut by height on a slope (about three levels at most) and into parts of about 2 acres at most; or, for a farm with
+few plants yet, the land cut into upper, middle and lower blocks. You see them on the map, untick or rename any, and
+add them in one step (one Undo takes them back). "Start again" redoes groves already drawn: those named a grove are
+offered for removal; a road or pond zone on the grove layer is only removed if you tick it. Plots stay.
+
+The height measure now says on its first screen how it works and what it needs for a good answer.
+
 ## 0.9.4 (beta)
 
 **Go to a place on the map.** Type a village, town or landmark and the map goes there, so drawing a new farm starts

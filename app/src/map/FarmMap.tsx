@@ -15,6 +15,7 @@ import { build, COLOUR_BY, kindsOf, legend, NO_FILTERS, type ColourBy, type Filt
 import { MapFilters, type SavedView } from './Filters'
 import { ShapePanel } from './ShapePanel'
 import { AreaDrawer } from './AreaDrawer'
+import { GroveSuggest } from './GroveSuggest'
 import { CLICKABLE, SOURCE_NAMES, withFarmMap } from './style'
 import { plantIcons } from './plantIcons'
 import { ThreeDHint } from './ThreeDHint'
@@ -94,6 +95,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const [fromFile, setFromFile] = useState<{ layer: string; name: string; note: string; how: 'imported' | 'kgis' } | null>(null)
   // Karnataka's survey-number lookup: the form while open (nothing is sent until its button is pressed)
   const [kgis, setKgis] = useState<{ survey: string; mapMiddle: boolean; busy: boolean } | null>(null)
+  const [groveIdeas, setGroveIdeas] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const [joinSet, setJoinSet] = useState<string[]>([])
   const [kinds, setKinds] = useState<Kinds | null>(null)
@@ -370,6 +372,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   // ---- tools
   const stopTool = () => {
     editor.current?.stop()
+    setGroveIdeas(false)
     setTool('look'); setToolFor(null); setDraftSize(''); setNewShape(null); setNewPlant(null); setJoinSet([]); setFileOutlines(null); setFromFile(null); setKgis(null)
     ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
   }
@@ -680,6 +683,9 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           <button className={kgis ? 'on' : ''} onClick={() => { if (kgis) stopTool(); else { stopTool(); setKgis({ survey: '', mapMiddle: false, busy: false }) } }} disabled={!live}
             title="Karnataka only: find a survey number's outline on K-GIS (Government of Karnataka). Nothing is sent until you press its button.">
             <svg viewBox="0 0 24 24" aria-hidden><path d="M4 5h16v14H4zM8 9h3M8 13h8M15 9h1" /></svg><span>Survey no.</span></button>
+          <button className={groveIdeas ? 'on' : ''} onClick={() => { const on = !groveIdeas; stopTool(); setGroveIdeas(on) }} disabled={!live}
+            title="Suggest groves from the plants standing together, or blocks from the lie of the land. Nothing is saved until you add them.">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M7 14a4 4 0 118 0M12 18v3M5 21h14M17 6l1-2 1 2 2 1-2 1-1 2-1-2-2-1z" /></svg><span>Groves</span></button>
           <input ref={fileInput} type="file" hidden accept=".kml,.kmz,.geojson,.json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/geo+json"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void openFile(f) }} />
           {toolBtn('plant', 'Plant', 'Add a plant where you click', 'M12 21V11M12 11c0-4 3-7 7-7 0 4-3 7-7 7zM12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z')}
@@ -722,6 +728,10 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
             <p className="hint">The button sends {kgis.mapMiddle ? 'the middle of the map' : 'the farm’s place'} (to find the village) and this survey number to K-GIS, over the internet. The outline found is for your records, not for legal use; the survey number isn’t kept with it.</p>
             <div className="sp-row"><button className="solid" disabled={!/\d/.test(kgis.survey) || kgis.busy} aria-busy={kgis.busy}>{kgis.busy ? 'Asking K-GIS…' : 'Send to K-GIS and find it'}</button><button type="button" className="ghost" onClick={stopTool}>Cancel</button></div>
           </form>
+        )}
+        {groveIdeas && (
+          <GroveSuggest settings={settings} map={map} onCancel={stopTool}
+            onDone={(label, ops) => { setGroveIdeas(false); changed(label, ops) }} />
         )}
         {fileOutlines && (
           <div className="fm-form">
