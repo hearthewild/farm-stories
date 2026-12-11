@@ -8,6 +8,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { usePalette } from '../theme'
 import { LogEntry, Plant, nearestPlants, plantCount, recentEntries, saveEntry, searchPlants, uid } from '../db'
 import { appStyles } from '../ui/styles'
+import { useKeyboardScroll } from '../ui/keyboard'
 import { plantName, plantings } from '../lib/story'
 import { HarvestForm, MoneyForm, RECORD_NAMES, WorkForm } from './RecordForms'
 import { forgetRecord, recentRecords, type PhoneRecord, type RecordKind } from '../db'
@@ -55,6 +56,7 @@ async function getFix(): Promise<Fix | null> {
 export function LogScreen() {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
+  const kb = useKeyboardScroll()
   const [kind, setKind] = useState('observation')
   const [mode, setMode] = useState<Mode>('moment')
   const [records, setRecords] = useState<PhoneRecord[]>([])
@@ -145,6 +147,7 @@ export function LogScreen() {
 
   return (
     <FlatList<LogEntry | PhoneRecord>
+      {...kb.scroll}
       data={mode === 'moment' ? entries : records.filter((r) => r.kind === mode)}
       keyExtractor={(e) => e.uid}
       keyboardShouldPersistTaps="handled"
@@ -234,7 +237,7 @@ export function LogScreen() {
         </View>
       ))}
       ListEmptyComponent={<Text style={s.hint}>Nothing logged yet.</Text>}
-      contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
+      contentContainerStyle={{ padding: 16, paddingBottom: 48 + kb.inset }}
     />
   )
 }

@@ -7,10 +7,12 @@ import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, set
 import { runSync } from '../lib/live'
 import { appStyles } from '../ui/styles'
 import { Hero, Rise } from '../ui/look'
+import { useKeyboardScroll } from '../ui/keyboard'
 
 export function SyncScreen() {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
+  const kb = useKeyboardScroll()
   const [address, setAddress] = useState(getSetting('laptop_address') ?? '')
   const [code, setCode] = useState(getSetting('pairing_code') ?? '')
   const [busy, setBusy] = useState(false)
@@ -39,7 +41,8 @@ export function SyncScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+    <ScrollView {...kb.scroll}
+      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 16 + kb.inset }} keyboardShouldPersistTaps="handled">
       <Hero eyebrow="Phone ⇄ your farm" title={waitingNow ? `${waitingNow} ${waitingNow === 1 ? 'thing is' : 'things are'} waiting to go to the computer.` : 'Everything on this phone is on the computer.'}>
         <Text style={{ color: 'rgba(244,239,226,0.8)', fontSize: 15, lineHeight: 21 }}>
           Use the address and pairing code from Settings › Your farm on your computer, or your own server&apos;s address. Nothing goes anywhere else.

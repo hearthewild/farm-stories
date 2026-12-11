@@ -14,6 +14,7 @@ import { findPlants, plantName } from './lib/story'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
 import { farmMap, localPlants, localShapes, saveShape, savePlant, uid, type Geo } from './db'
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
+import { useKeyboardHeight } from './ui/keyboard'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
@@ -66,6 +67,7 @@ async function steadyFix(seconds = 5): Promise<Fix | null> {
 
 export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const c = usePalette()
+  const kbH = useKeyboardHeight()   // the sheet's form sits above the keyboard (see ui/keyboard.ts)
   const s = useMemo(() => styles(c), [c])
   const cam = useRef<CameraRef>(null)
   const [panelH, setPanelH] = useState(180)   // the action panel's height: the map's own buttons sit just above it
@@ -273,7 +275,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       </View>
 
       <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
-        <View style={s.scrim}>
+        <View style={[s.scrim, { paddingBottom: kbH }]}>
           <View style={s.sheet}>
             {form?.kind === 'plant' && form.fix && <PlantForm c={c} fix={form.fix} onCancel={() => setForm(null)} onSave={saved} />}
             {form?.kind === 'point' && form.fix && <ShapeForm c={c} tbl="spots" geometry={{ type: 'Point', coordinates: [form.fix.lon, form.fix.lat] }} acc={form.fix.acc} how="gps" onCancel={() => setForm(null)} onSave={saved} />}

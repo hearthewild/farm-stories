@@ -12,6 +12,7 @@ import {
 } from './db'
 import { clean } from './sync'
 import { cannotSend } from './lib/pick'
+import { useKeyboardHeight } from './ui/keyboard'
 
 const dir = new Directory(Paths.document, 'journal')
 const ICON: Record<string, string> = {
@@ -162,6 +163,7 @@ function Month({ month, days, day, today, onDay, onMonth, c }: {
 type Shot = { uid: string; kind: 'photo' | 'video'; path: string }
 
 function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; startDay: string; onDone: (day: string | null) => void; c: Palette }) {
+  const kbH = useKeyboardHeight()   // Android draws edge to edge, so the editor makes its own room (ui/keyboard.ts)
   const s = useMemo(() => styles(c), [c])
   const today = dayString(new Date())
   const [day, setDay] = useState(entry?.day ?? startDay)
@@ -222,7 +224,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, paddingBottom: Platform.OS === 'android' ? kbH : 0 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[s.rowBetween, s.edHead]}>
         <Pressable onPress={cancel} hitSlop={10}><Text style={s.link}>Cancel</Text></Pressable>
         <View style={s.dayStep}>
