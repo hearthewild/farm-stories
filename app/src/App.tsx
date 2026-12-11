@@ -282,6 +282,16 @@ export default function App() {
       .finally(() => setLoading(false))
   }, [settings, hostTick, hostUp])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(refresh, [refresh])
+  useEffect(() => {   // the copy brought in the farm's latest: show it (pages reload unless something is being typed)
+    const on = (e: Event) => {
+      refresh()
+      if (!(e as CustomEvent<{ news?: boolean }>).detail?.news || view === 'map') return   // the map redraws from the data
+      const el = document.activeElement
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) setPageTick((t) => t + 1)
+    }
+    window.addEventListener('farmstories-copied', on)
+    return () => window.removeEventListener('farmstories-copied', on)
+  }, [refresh, view])
   const afterUndo = useCallback(() => { refresh(); setPageTick((t) => t + 1) }, [refresh])
   const checkPlant = async (how: 'here' | 'gone') => {
     if (!selected) return

@@ -2,6 +2,13 @@
 
 ## Next (not released yet)
 
+**Sync now on the desktop,** and the open page shows a phone's entries as soon as they arrive.
+
+**Pick a day on a calendar on the phone** (Plant here, harvests, work days, money): a month at a time, or jump to
+a year, instead of a day a tap.
+
+**Choose what the phone map shows:** only the plants, or only the pipes, and so on (☰ on the map).
+
 **No waiting when the farm is on your server.** The desktop now makes your changes on its own copy at once (the map,
 registers, plants, tasks, money, the journal, undo) and sends them to the server behind the scenes; the farm's news
 (a phone's entries) comes back within a minute. The sidebar says where it stands: all saved, sending, offline, or a

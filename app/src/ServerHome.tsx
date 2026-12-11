@@ -3,7 +3,7 @@
 // the farm's home" (the server lets go, or this copy takes over when the server is gone) and "Send this farm to my
 // server". The app always talks to the engine on this computer; in server mode that engine passes everything to the
 // server and keeps the copy (engine/farmstories/homecopy.py).
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyRefresh, copyState, farmStatus, homeSend, homeTake, outboxDrop, type CopyState, type FarmDevice, type Settings } from './farm'
 import { hostSent, hostServerUse, pickFolder, type FarmHost } from './lib/farmhost'
@@ -58,7 +58,26 @@ export function CopyBand({ settings, onOpen }: { settings: Settings; onOpen: (pa
   const [st, setSt] = useState<CopyState | null>(null)
   const [open, setOpen] = useState(false)
   const [takeFirst, setTakeFirst] = useState(false)
-  const get = useCallback(() => copyState(settings).then(setSt).catch(() => setSt(null)), [settings])
+  const seen = useRef<string | null>(null)
+  const seenNews = useRef<string | null>(null)
+  const [asked, setAsked] = useState(false)
+  const get = useCallback(() => copyState(settings).then((x) => {
+    // a new copy came in (a phone's entries, another computer's): the open pages show it without being reopened
+    // (a copy of only this computer's own changes just refreshes the data; one with news also reloads the page)
+    if (x.copied_at && seen.current && x.copied_at !== seen.current) {
+      window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: !!x.news_at && x.news_at !== seenNews.current } }))
+    }
+    seen.current = x.copied_at
+    seenNews.current = x.news_at ?? null
+    setSt(x)
+  }).catch(() => setSt(null)), [settings])
+  const syncNow = () => {
+    setAsked(true)
+    copyRefresh(settings).catch(() => {}).finally(() => {
+      get()
+      window.setTimeout(get, 2000); window.setTimeout(get, 6000); window.setTimeout(() => { setAsked(false); get() }, 12000)
+    })
+  }
   useEffect(() => {
     get()
     const t = window.setInterval(get, 8e3)
@@ -90,6 +109,8 @@ export function CopyBand({ settings, onOpen }: { settings: Settings; onOpen: (pa
         ? <button type="button" className={`copy-band ${tone}`} onClick={() => setOpen(true)}>{text}{st.moved ? ' Open it.' : ''}</button>
         : <button type="button" className="copy-band quiet" onClick={() => setOpen(true)} title="This computer's copy of the farm">
           {st.local_first ? (st.busy ? <>All saved · bringing in the farm's latest…</> : <>All saved · sent to the farm · copy {ago(st.copied_at)}</>) : <>Copy {ago(st.copied_at)}</>}</button>}
+      {st.online && !st.moved && <button type="button" className="copy-sync" disabled={asked || !!st.busy} onClick={syncNow}
+        title="Send what is waiting and bring in the farm's latest (a phone's entries) now">{asked || st.busy ? 'Syncing…' : 'Sync now'}</button>}
       {open && createPortal(<CopySheet settings={settings} st={st} onChanged={get} onClose={() => { setOpen(false); setTakeFirst(false) }} onOpen={onOpen} takeFirst={takeFirst} />, document.body)}
     </>
   )

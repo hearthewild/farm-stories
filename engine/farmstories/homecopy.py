@@ -1206,7 +1206,7 @@ class Front:
                 "computer": self.remote.name, "folder": self.copy.dir, "file": self.copy.farm, "computer_code": self.known_code(),
                 "pairing_code": self.pairing_code(),
                 "code_refused": self.code_refused, "local_first": self.local_first,
-                "failed": self.outbox.failed_count()}
+                "failed": self.outbox.failed_count(), "news_at": s.get("news_at")}
 
     def keeper(self) -> None:
         while not self.stopping.is_set():
@@ -1291,6 +1291,8 @@ class Front:
                     self.wake.set()
                     return
                 self.copy.state["stamp"] = stamp
+                if not stamp or stamp != self.copy.state.get("own_stamp"):
+                    self.copy.state["news_at"] = _now()   # changes made elsewhere: the app reloads its pages
                 media_seeds = [files_root(s.replace(".on-server", ""), "media") for s in self.seeds]
                 vault_seeds = [files_root(s.replace(".on-server", ""), "vault") for s in self.seeds]
                 self.copy.fetch_files(self.remote, "vault", vault_seeds)
@@ -1325,6 +1327,21 @@ class Front:
             self.gate.open()
 
     def send_outbox(self) -> None:
+        sent = 0
+        try:
+            sent = self._send_outbox()
+        finally:
+            if sent:
+                # the farm's stamp with this computer's own changes in: a copy at this stamp brings nothing new to show
+                try:
+                    st, got = self.remote.json("GET", "/sync/stamp", timeout=10)
+                    if st == 200 and isinstance(got, dict):
+                        self.copy.state["own_stamp"] = got.get("stamp")
+                except Offline:
+                    pass
+
+    def _send_outbox(self) -> int:
+        n = 0
         for it in self.outbox.items(with_body=True):
             if it["state"] != "waiting":
                 continue
@@ -1334,7 +1351,7 @@ class Front:
                 st, _h, data = self.remote.request(it["method"], it["path"], it["body"], hd, timeout=300)
             except Offline:
                 self.online = False
-                return
+                return n
             try:
                 out = json.loads(data or b"{}")
             except ValueError:
@@ -1342,11 +1359,12 @@ class Front:
             if st < 300:
                 self.outbox.done(it["id"])
                 self.copy.state["want"] = True   # the copy catches up with what the farm made of it
+                n += 1
                 continue
             if st == 409 and isinstance(out, dict) and out.get("home"):
-                return   # the farm moved: keep everything waiting
+                return n   # the farm moved: keep everything waiting
             if st >= 500:
-                return
+                return n
             p = it["path"].split("?", 1)[0]
             if it["method"] == "PUT" and re.fullmatch(r"/journal/[0-9a-zA-Z-]{8,64}", p) and st in (404, 409):
                 # changed (or removed) on the farm meanwhile: these words become an entry of their own
@@ -1360,11 +1378,13 @@ class Front:
                     st2, _o = self.remote.json("POST", "/journal", again, headers={"X-Outbox-Id": it["id"] + "-new"})
                 except Offline:
                     self.online = False
-                    return
+                    return n
                 if st2 < 300:
                     self.outbox.done(it["id"])
+                    n += 1
                     continue
             self.outbox.failed(it["id"], (out.get("error") if isinstance(out, dict) else None) or "the server said %d" % st)
+        return n
 
     # -------------------------------------------------- vault changes made here go to the server
     def push_vault_paper(self, uid: str) -> None:

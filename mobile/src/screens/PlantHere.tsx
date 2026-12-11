@@ -12,6 +12,7 @@ import { useKeyboardScroll } from '../ui/keyboard'
 import { plantName, plantings } from '../lib/story'
 import { cannotSend } from '../lib/pick'
 import { HeightMeasure } from '../ui/HeightMeasure'
+import { DayCalendar } from '../ui/DayCalendar'
 import { Btn, Chip, Field, metres, sayDay, shiftDay, steadyFix, stepper, today } from '../ui/formBits'
 
 const mediaDir = new Directory(Paths.document, 'media')
@@ -48,6 +49,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
 }) {
   const kb = useKeyboardScroll()   // the sheet sits above the keyboard; this keeps the box being typed in inside it
   const [d, setD] = useState<PlantDraft>(draft)
+  const [cal, setCal] = useState(false)
   const set = (x: Partial<PlantDraft>) => setD((o) => ({ ...o, ...x }))
   const [measuring, setMeasuring] = useState(false)
   const [locating, setLocating] = useState(draft.where === 'gps' && !draft.at)
@@ -216,11 +218,15 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
           <Pressable onPress={() => set({ day: shiftDay(d.day, -1) })} accessibilityRole="button" accessibilityLabel="A day earlier" style={({ pressed }) => [stepper(c), pressed && { backgroundColor: c.wash }]}>
             <Text style={{ color: c.ink, fontSize: 20 }}>‹</Text>
           </Pressable>
-          <Text style={{ flex: 1, textAlign: 'center', color: c.ink, fontSize: 16 }}>{d.day === today() ? `Today, ${sayDay(d.day)}` : sayDay(d.day)}</Text>
+          <Pressable onPress={() => setCal(true)} accessibilityRole="button" accessibilityLabel="Choose the day on a calendar" style={{ flex: 1, alignItems: 'center', paddingVertical: 6 }}>
+            <Text style={{ color: c.ink, fontSize: 16 }}>{d.day === today() ? `Today, ${sayDay(d.day)}` : sayDay(d.day)}</Text>
+            <Text style={{ color: c.brand, fontSize: 13 }}>📅 Pick on a calendar</Text>
+          </Pressable>
           <Pressable onPress={() => set({ day: shiftDay(d.day, 1) })} disabled={d.day >= today()} accessibilityRole="button" accessibilityLabel="A day later" style={({ pressed }) => [stepper(c), d.day >= today() && { opacity: 0.35 }, pressed && { backgroundColor: c.wash }]}>
             <Text style={{ color: c.ink, fontSize: 20 }}>›</Text>
           </Pressable>
         </View>
+        <DayCalendar c={c} open={cal} day={d.day} max={today()} onPick={(x) => set({ day: x })} onClose={() => setCal(false)} title="Planted on" />
         {d.day !== today() && <Pressable onPress={() => set({ day: today() })} accessibilityRole="button"><Text style={{ color: c.brand, fontSize: 14, paddingVertical: 4 }}>Back to today</Text></Pressable>}
       </View>
 

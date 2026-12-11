@@ -388,6 +388,8 @@ class FarmSync:
         except Exception:  # noqa: BLE001 - never stops the farm opening
             pass
         self.lock = threading.Lock()
+        self._quiet: Dict[str, str] = {}   # file parts after a device sighting -> the parts it stands for (stamp)
+        self._quiet_mu = threading.Lock()
         con = self._con()
         try:
             upgrade(con)
@@ -512,17 +514,36 @@ class FarmSync:
         finally:
             con.close()
 
-    def stamp(self) -> str:
-        """Changes whenever the farm does: the farm file's and its write-ahead log's size and last write, and the
-        day (some answers count from today). A copy or a phone asks it often, and downloads only when it changed."""
-        parts = [time.strftime("%Y-%m-%d")]
+    def _file_parts(self) -> str:
+        parts = []
         for f in (self.farm_path, self.farm_path + "-wal"):
             try:
                 st = os.stat(f)
                 parts.append("%d:%d" % (st.st_size, st.st_mtime_ns))
             except OSError:
                 parts.append("-")
-        return hashlib.sha1("|".join(parts).encode()).hexdigest()[:20]
+        return "|".join(parts)
+
+    def stamp(self) -> str:
+        """Changes whenever the farm does: the farm file's and its write-ahead log's size and last write, and the
+        day (some answers count from today). A copy or a phone asks it often, and downloads only when it changed.
+        A device's "last seen" note (written once a minute a device) is not a change: the file as it was after one
+        is taken for the file as it was before it (quiet_write)."""
+        k = self._file_parts()
+        k = self._quiet.get(k, k)
+        return hashlib.sha1((time.strftime("%Y-%m-%d") + "|" + k).encode()).hexdigest()[:20]
+
+    def quiet_write(self, write: Callable[[], Any]) -> Any:
+        """Run a write that changes nothing a copy shows (a device sighting) without moving the stamp."""
+        before = self._file_parts()
+        out = write()
+        after = self._file_parts()
+        if out and after != before:
+            with self._quiet_mu:
+                self._quiet[after] = self._quiet.get(before, before)
+                while len(self._quiet) > 200:
+                    self._quiet.pop(next(iter(self._quiet)))
+        return out
 
     def farm_data(self) -> Dict[str, Any]:
         con = sqlite3.connect(_places.sqlite_uri(self.farm_path), uri=True, timeout=30)
@@ -1381,9 +1402,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if self.is_computer or hmac.compare_digest(given, code.encode()):
                 try:  # the "Where is my farm" list: which phones and computers have synced, and where
                     h = self.headers
-                    _devices.seen(sync.farm_path, str(h.get("X-Device") or ""), "server" if remote else "computer",
-                                  unquote(str(h.get("X-Device-Name") or "")) or None, h.get("X-Device-Kind"), h.get("X-App-Version"),
-                                  h.get("X-Waiting"), synced=self.path.split("?")[0] == "/sync/plants")
+                    sync.quiet_write(lambda: _devices.seen(
+                        sync.farm_path, str(h.get("X-Device") or ""), "server" if remote else "computer",
+                        unquote(str(h.get("X-Device-Name") or "")) or None, h.get("X-Device-Kind"), h.get("X-App-Version"),
+                        h.get("X-Waiting"), synced=self.path.split("?")[0] == "/sync/plants"))
                 except Exception:  # noqa: BLE001 - never stops a request
                     pass
                 return True

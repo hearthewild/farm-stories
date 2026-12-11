@@ -78,7 +78,7 @@ export type CopyState = {
   /** where this computer keeps its copy; the farm's codes, read from the copy (phones use the pairing code) */
   folder?: string; file?: string; computer_code?: string; pairing_code?: string; code_refused?: boolean
   /** changes are made on this computer's copy at once and sent behind the scenes (the server makes the same ids) */
-  local_first?: boolean; failed?: number
+  local_first?: boolean; failed?: number; news_at?: string | null
 }
 /** The farm's computer code (this computer's own screen only): another computer types it to use the farm on a server. */
 export const computerCode = (s: Settings) => call<{ computer_code: string }>(s, '/sync/computer-code')

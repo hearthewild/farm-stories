@@ -9,6 +9,8 @@ import { farmMap, saveRecord, uid, type RecordKind } from '../db'
 import { usePalette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { cannotSend } from '../lib/pick'
+import { DayCalendar } from '../ui/DayCalendar'
+import { sayDay, shiftDay, today } from '../ui/formBits'
 
 export type Places = {
   areas?: { uid: string; name: string | null; layer: string }[]
@@ -20,8 +22,7 @@ export type Places = {
 export const places = (): Places => farmMap<Places>('places') ?? {}
 
 const dir = new Directory(Paths.document, 'media')
-const today = () => new Date().toISOString().slice(0, 10)
-const yesterday = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+const yesterday = () => shiftDay(today(), -1)   // the phone's own day (UTC's is yesterday before 5:30 in India)
 const num = (t: string) => { const v = parseFloat(t.replace(',', '.')); return isNaN(v) ? null : v }
 
 type S = ReturnType<typeof appStyles>
@@ -40,13 +41,19 @@ function Choice<T extends string>({ s, items, on, set }: { s: S; items: [T, stri
 }
 
 function Day({ s, c, day, set }: { s: S; c: ReturnType<typeof usePalette>; day: string; set: (d: string) => void }) {
+  const [cal, setCal] = useState(false)
+  const other = day !== today() && day !== yesterday()
   return (
     <>
       <Text style={s.label}>Day</Text>
       <View style={[s.row, { marginTop: 0, alignItems: 'center' }]}>
         <Choice s={s} items={[[today(), 'Today'], [yesterday(), 'Yesterday']]} on={day} set={set} />
-        <TextInput inputAccessoryViewID={DONE} style={[s.input, { flex: 1 }]} value={day} onChangeText={set} placeholder="2026-12-10" placeholderTextColor={c.faint} />
+        <Pressable onPress={() => setCal(true)} accessibilityRole="button" accessibilityLabel="Choose the day on a calendar"
+          style={[s.input, { flex: 1, justifyContent: 'center' }, other && { borderColor: c.brand }]}>
+          <Text style={{ color: other ? c.ink : c.brand, fontSize: 15 }}>📅 {other ? sayDay(day) : 'Another day…'}</Text>
+        </Pressable>
       </View>
+      <DayCalendar c={c} open={cal} day={day} max={today()} onPick={set} onClose={() => setCal(false)} />
     </>
   )
 }

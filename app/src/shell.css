@@ -3408,3 +3408,7 @@ p.where.away { cursor: default; }
 .bk-now progress { width: 100%; height: 8px; accent-color: var(--brand); }
 .bk-now.ok { color: var(--brand); font-weight: 600; }
 .bk-now.bad { color: var(--warn-ink); font-weight: 600; }
+.where-order .tag { justify-self: start; }
+.copy-sync { margin: 4px 0 0 0; font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--paper); color: var(--brand); cursor: pointer; }
+.copy-sync:disabled { color: var(--muted); cursor: default; }

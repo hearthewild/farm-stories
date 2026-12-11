@@ -66,6 +66,15 @@ class KeptAnswersTest(unittest.TestCase):
         self.ask("POST", "/map/plant", body={"lon": 76.0, "lat": 10.0, "what": "Mango", "planted_on": "2026-12-09"})
         self.assertNotEqual(a, json.loads(self.ask("GET", "/sync/stamp")[2])["stamp"])
 
+    def test_a_device_checking_in_does_not_move_the_stamp(self):
+        st = lambda: json.loads(self.ask("GET", "/sync/stamp")[2])["stamp"]  # noqa: E731
+        a = st()
+        for n in range(3):   # new devices: each sighting is written to the farm file
+            self.ask("GET", "/sync/stamp", {"X-Device": "phone-%016d" % n, "X-Device-Name": "Phone %d" % n})
+        self.assertEqual(a, st())
+        self.ask("POST", "/journal", None, {"text": "real"})
+        self.assertNotEqual(a, st())
+
     def test_hello_says_this_engine_makes_the_same_ids(self):
         out = json.loads(self.ask("GET", "/sync/hello")[2])
         self.assertEqual(out.get("same_ids"), 1)

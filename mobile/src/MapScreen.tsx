@@ -16,7 +16,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { findPlants, plantName } from './lib/story'
 import { searchPlaces, type Place } from './lib/places'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
-import { farmMap, localPlants, localShapes, saveShape, uid, type Geo } from './db'
+import { farmMap, getSetting, localPlants, localShapes, saveShape, setSetting, uid, type Geo } from './db'
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
 import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
 import { useRefresh } from './lib/live'
@@ -25,6 +25,9 @@ import { recent, useFix } from './lib/fix'
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
 type Tool = null | 'walk' | 'tap' | 'pick'   // pick: tap the spot for a new plant
+
+type Group = 'plants' | 'areas' | 'boundary' | 'lines' | 'points'
+const GROUPS: [Group, string][] = [['plants', 'Plants'], ['areas', 'Areas (plots, groves, beds)'], ['boundary', 'Farm boundary'], ['lines', 'Lines (pipes, fences, paths)'], ['points', 'Points (tanks, valves, gates)']]
 
 const KINDS = {
   areas: [['plot', 'Plot'], ['grove', 'Grove'], ['bed', 'Bed'], ['land', 'Farm boundary'], ['water', 'Pond or water'], ['building', 'Building'], ['compost', 'Compost place'], ['nursery', 'Nursery'], ['wild', 'Left wild']],
@@ -147,6 +150,24 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots: add(farmMap<FC>('spots'), 'spots') }
   }, [tick])
 
+  // What the map shows: some like only the plants, or only the pipes; kept on the phone
+  const [hide, setHideRaw] = useState<Set<Group>>(() => new Set((getSetting('map_hide') ?? '').split(',').filter((x): x is Group => GROUPS.some(([g]) => g === x))))
+  const [showPick, setShowPick] = useState(false)
+  const toggle = (g: Group) => setHideRaw((h) => {
+    const n = new Set(h)
+    if (n.has(g)) n.delete(g); else n.add(g)
+    setSetting('map_hide', [...n].join(','))
+    return n
+  })
+  const shownData = useMemo(() => {
+    const keep = (fc: FC, ok: (layer: string) => boolean): FC => ({ ...fc, features: fc.features.filter((f) => ok(String(f.properties?.layer ?? ''))) })
+    return {
+      areas: keep(data.areas, (l) => (l === 'land' ? !hide.has('boundary') : !hide.has('areas'))),
+      lines: hide.has('lines') ? { ...data.lines, features: [] } : data.lines,
+      spots: keep(data.spots, (l) => (l === 'plant_spot' || l === '' ? !hide.has('plants') : !hide.has('points'))),
+    }
+  }, [data, hide])
+
   const bounds = useMemo(() => {
     const cs: number[][] = []
     const land = data.areas.features.filter((f) => f.properties.layer === 'land')
@@ -257,15 +278,15 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         }}>
         <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : { center: [76.5, 12.5], zoom: 6 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
-        <GeoJSONSource id="areas" data={data.areas as any}>
+        <GeoJSONSource id="areas" data={shownData.areas as any}>
           <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['case', ['==', ['get', 'layer'], 'land'], 0.08, 0.28] }} />
           <Layer id="areas-edge" type="line" paint={{ 'line-color': colour('layer'), 'line-width': ['case', ['==', ['get', 'layer'], 'land'], 3, 1.5] }} />
           <Layer id="areas-name" type="symbol" minzoom={16} layout={{ 'text-field': ['coalesce', ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'] }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="lines" data={data.lines as any}>
+        <GeoJSONSource id="lines" data={shownData.lines as any}>
           <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="spots" data={data.spots as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
+        <GeoJSONSource id="spots" data={shownData.spots as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
           <Layer id="spots-dot" type="circle" paint={{
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 19, 7],
             'circle-color': ['case', ['==', ['get', 'layer'], 'plant_spot'], ['case', ['==', ['get', 'status'], 'alive'], '#2d6a4f', '#bcb8b1'], '#4895ef'],
@@ -347,6 +368,33 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           style={({ pressed }) => [s.meBtn, { bottom: panelH + 82, opacity: pressed ? 0.6 : 1 }]}>
           <Text style={s.farmIcon}>⌂</Text>
         </Pressable>
+      )}
+      <Pressable onPress={() => setShowPick((v) => !v)} accessibilityRole="button" accessibilityLabel="Choose what the map shows"
+        style={({ pressed }) => [s.meBtn, { bottom: panelH + (bounds ? 142 : 82), opacity: pressed ? 0.6 : 1 }, hide.size > 0 && { borderWidth: 2, borderColor: c.brand }]}>
+        <Text style={s.farmIcon}>☰</Text>
+      </Pressable>
+      {showPick && (
+        <View style={[s.search, { position: 'absolute', right: 70, bottom: panelH + 22, padding: 10, gap: 8, width: 220 }]}>
+          <Text style={[s.hitName, { fontSize: 15 }]}>Show on the map</Text>
+          {GROUPS.map(([g, label]) => {
+            const on = !hide.has(g)
+            return (
+              <Pressable key={g} onPress={() => toggle(g)} accessibilityRole="switch" accessibilityState={{ checked: on }}
+                style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }, pressed && { opacity: 0.6 }]}>
+                <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: c.brand, backgroundColor: on ? c.brand : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+                  {on && <Text style={{ color: c.onBrand, fontSize: 14, fontWeight: '700' }}>✓</Text>}
+                </View>
+                <Text style={{ color: c.ink, fontSize: 15 }}>{label}</Text>
+              </Pressable>)
+          })}
+          <View style={{ flexDirection: 'row', gap: 14, paddingTop: 2 }}>
+            <Pressable onPress={() => { const all = new Set<Group>(GROUPS.map(([g]) => g).filter((g) => g !== 'plants')); setHideRaw(all); setSetting('map_hide', [...all].join(',')) }} accessibilityRole="button">
+              <Text style={{ color: c.brand, fontSize: 14 }}>Only plants</Text></Pressable>
+            <Pressable onPress={() => { setHideRaw(new Set()); setSetting('map_hide', '') }} accessibilityRole="button">
+              <Text style={{ color: c.brand, fontSize: 14 }}>Show all</Text></Pressable>
+            <Pressable onPress={() => setShowPick(false)} accessibilityRole="button"><Text style={{ color: c.muted, fontSize: 14 }}>Done</Text></Pressable>
+          </View>
+        </View>
       )}
       <Pressable onPress={showMe} disabled={finding} accessibilityRole="button" accessibilityLabel="Show where I am"
         style={({ pressed }) => [s.meBtn, { bottom: panelH + 22, opacity: pressed || finding ? 0.6 : 1 }]}>

@@ -271,9 +271,16 @@ class HomeCopyTest(unittest.TestCase):
     def test_a_phone_entry_on_the_farm_reaches_the_copy(self):
         f, base = self.front()
         f.tick()
+        f.copy.state["news_at"] = None
+        self.req(base, "POST", "/journal", {"text": "Mine"})
+        f.tick()   # sent and copied: only this computer's own change, nothing new to show
+        self.assertIn("Mine", self.journal_texts(f.copy.farm).values())
+        self.assertIsNone(f.state()["news_at"])
+        news = None
         self.server_req("POST", "/journal", {"text": "From the phone"})
         f.tick()   # the stamp moved: copy again
         self.assertIn("From the phone", self.journal_texts(f.copy.farm).values())
+        self.assertNotEqual(f.state()["news_at"], news)   # the app reloads its pages
 
     def test_an_older_server_is_used_as_before(self):
         f, base = self.front()

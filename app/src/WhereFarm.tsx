@@ -2,6 +2,7 @@
 // when it last moved, the last backup, and the phones and computers that have synced, each with when it was last seen
 // and how many changes it still holds. The farm is only ever in one place at a time (scripts/farm-server.sh hand and
 // back), so this is the whole answer to "has everything synced?".
+import { createPortal } from 'react-dom'
 import { useEffect, useState } from 'react'
 import { farmStatus, forgetDevice, renameDevice, type FarmDevice, type FarmStatus, type Settings } from './farm'
 import { ask } from './lib/ask'
@@ -52,7 +53,7 @@ export function WhereFarm({ settings, live, away, onServerCopy, onSendBack }: { 
           {tone === 'bad' ? ' · backup failed' : tone === 'old' ? ' · backup old' : ''}
         </small>
       </button>
-      {open && <WhereSheet settings={settings} st={st} onClose={() => setOpen(false)} onChanged={() => farmStatus(settings).then(setSt).catch(() => {})} onServerCopy={onServerCopy} onSendBack={onSendBack} />}
+      {open && createPortal(<WhereSheet settings={settings} st={st} onClose={() => setOpen(false)} onChanged={() => farmStatus(settings).then(setSt).catch(() => {})} onServerCopy={onServerCopy} onSendBack={onSendBack} />, document.body)}
     </>
   )
 }
