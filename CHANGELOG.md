@@ -1,6 +1,6 @@
 # What changed
 
-## Next (not released yet)
+## 0.9.5 (beta)
 
 **Phone:** Cancel on the log form (and back to the plant it was opened from); Done closes the Sync sheet after a sync.
 
