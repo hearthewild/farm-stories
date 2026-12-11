@@ -90,7 +90,7 @@ you; the table says how to get past it. There's no iPhone app to download (see t
 | **Mac**, macOS 15 or newer (Apple silicon and Intel) | [Download](https://github.com/hearthewild/farm-stories/releases/latest) `Farm-Stories-mac.dmg`, or `Farm-Stories-mac-intel.dmg` for an Intel Mac. The app isn't signed by Apple, so the first time, open it from **System Settings › Privacy & Security › Open Anyway**. [Details](docs/INSTALL.md#mac) |
 | **Windows** 10 and 11 | [Download](https://github.com/hearthewild/farm-stories/releases/latest) the installer. If Windows says it protected your PC, choose **More info › Run anyway**. [Details](docs/INSTALL.md#windows) |
 | **Linux**, 64-bit (Ubuntu 22.04, Debian 12, Fedora 36 or newer) | AppImage or `.deb` from the [releases](https://github.com/hearthewild/farm-stories/releases/latest). [Details](docs/INSTALL.md#linux) |
-| **Android** 8 or newer | Install the APK from the [releases](https://github.com/hearthewild/farm-stories/releases/latest). [Details](docs/INSTALL.md#android) |
+| **Android** 8 or newer | Install the APK from the [releases](https://github.com/hearthewild/farm-stories/releases/latest). [Details](docs/INSTALL.md#android). To get it from Google Play instead, [join the testers](https://groups.google.com/g/farm-stories-testers) (Play needs 12 before the app can be public). |
 | **iPhone** | No app to download. Use Farm Stories in Safari from your own server (it needs a connection to the server), or build the app yourself with a free Apple ID (it has to be rebuilt every 7 days). [Details](docs/INSTALL.md#iphone) |
 | **Your own server** | Run the farm on a small server so every device can reach it. [Self-hosting guide](docs/SELF-HOSTING.md) |
 
