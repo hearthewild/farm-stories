@@ -223,8 +223,11 @@ export const answerItem = (s: Settings, item: string, option: string, plants?: s
 export const readWaiting = (s: Settings) => call<{ waiting: number }>(s, '/journal/read', { method: 'POST' })
 
 // ---------------------------------------------------------------- Settings › AI: the farm's switch and the farmer's own key
-export type AiKey = { set: boolean; source: 'settings' | 'environment' | 'none'; last4: string }
-export type AiSettings = { on: boolean; key: AiKey; model: string; local_model: string; journal_ai: boolean; on_server?: boolean }
+export type AiKey = { set: boolean; source: 'settings' | 'environment' | 'signin' | 'none'; last4: string; signin?: boolean }
+export type AiSettings = {
+  on: boolean; key: AiKey; model: string; local_model: string; journal_ai: boolean; on_server?: boolean
+  local_models?: string[]; claude_model?: string; models?: { id: string; title: string }[]
+}
 export const getAi = (s: Settings) => call<AiSettings>(s, '/ai')
 export const setAiOn = (s: Settings, on: boolean) => call<AiSettings>(s, '/ai', { ...json({ on }), method: 'PUT' })
 export const saveAiKey = (s: Settings, key: string) => call<AiSettings>(s, '/ai/key', { ...json({ key }), method: 'PUT' })

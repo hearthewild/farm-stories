@@ -19,30 +19,40 @@ class KeyTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        env = {"FARMSTORIES_KEYDIR": self.tmp.name}
+        env = {"FARMSTORIES_KEYDIR": self.tmp.name, "ANTHROPIC_CONFIG_DIR": os.path.join(self.tmp.name, "anthropic")}
         p = mock.patch.dict(os.environ, env)
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ANTHROPIC_API_KEY", None)
 
     def test_nothing_set_on_a_new_computer(self):
-        self.assertEqual(ai.key_state(), {"set": False, "source": "none", "last4": ""})
+        self.assertEqual(ai.key_state(), {"set": False, "source": "none", "last4": "", "signin": False})
 
     def test_saved_key_is_private_and_shown_only_by_its_last_four(self):
         st = ai.set_key("  " + KEY + "\n")
-        self.assertEqual(st, {"set": True, "source": "settings", "last4": "AbCd"})
+        self.assertEqual(st, {"set": True, "source": "settings", "last4": "AbCd", "signin": False})
         self.assertNotIn(KEY, json.dumps(st))
         mode = stat.S_IMODE(os.stat(ai.key_file()).st_mode)
         if os.name != "nt":
             self.assertEqual(mode, 0o600)
         self.assertEqual(ai.api_key(), KEY)
-        self.assertEqual(ai.forget_key(), {"set": False, "source": "none", "last4": ""})
+        self.assertEqual(ai.forget_key(), {"set": False, "source": "none", "last4": "", "signin": False})
 
     def test_environment_key_is_used_when_none_saved(self):
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": KEY}):
             self.assertEqual(ai.key_state()["source"], "environment")
             ai.set_key(KEY.replace("AbCd", "WxYz"))
             self.assertEqual(ai.key_state()["last4"], "WxYz")          # the one saved in Settings wins
+
+    def test_a_claude_signin_is_shown_but_never_read(self):
+        d = os.path.join(self.tmp.name, "anthropic", "credentials")
+        os.makedirs(d)
+        with open(os.path.join(d, "default.json"), "w") as f:
+            f.write("{}")
+        self.assertEqual(ai.key_state(), {"set": True, "source": "signin", "last4": "", "signin": True})
+        ai.set_key(KEY)                                   # a key saved in Settings wins over the sign-in
+        st = ai.key_state()
+        self.assertEqual((st["source"], st["signin"]), ("settings", True))
 
     def test_not_a_key(self):
         for bad in ("", "hello", "sk-ant-short", "sk-ant-api03-" + "x" * 30 + " y"):
@@ -81,7 +91,7 @@ class RouteTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
-        p = mock.patch.dict(os.environ, {"FARMSTORIES_KEYDIR": self.tmp.name})
+        p = mock.patch.dict(os.environ, {"FARMSTORIES_KEYDIR": self.tmp.name, "ANTHROPIC_CONFIG_DIR": os.path.join(self.tmp.name, "anthropic")})
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("ANTHROPIC_API_KEY", None)

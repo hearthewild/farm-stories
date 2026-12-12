@@ -65,15 +65,36 @@ def _tail(k: str) -> str:
     return k[-4:] if len(k) >= 12 else ""
 
 
+def signin_dir(home: Optional[str] = None) -> str:
+    """Where `ant auth login` keeps its sign-in (ANTHROPIC_CONFIG_DIR, else ~/.config/anthropic)."""
+    return os.environ.get("ANTHROPIC_CONFIG_DIR") or os.path.join(home or os.path.expanduser("~"), ".config", "anthropic")
+
+
+def signed_in(home: Optional[str] = None) -> bool:
+    """Whether this computer has a Claude sign-in from `ant auth login`. Only looks for the file; never reads it."""
+    d = signin_dir(home)
+    try:
+        with open(os.path.join(d, "active_config"), encoding="utf-8") as f:
+            name = f.read().strip() or "default"
+    except OSError:
+        name = "default"
+    if not all(c.isalnum() or c in "-_." for c in name):
+        return False
+    return os.path.isfile(os.path.join(d, "credentials", name + ".json"))
+
+
 def key_state(home: Optional[str] = None) -> Dict[str, Any]:
-    """What Settings shows: never the key itself, only where it comes from and its last four characters."""
+    """What Settings shows: never the key itself, only where it comes from and its last four characters.
+    source: 'settings' (saved here), 'environment' (ANTHROPIC_API_KEY), 'signin' (`ant auth login`) or 'none'."""
     s = _saved(home)
     if s:
-        return {"set": True, "source": "settings", "last4": _tail(s)}
+        return {"set": True, "source": "settings", "last4": _tail(s), "signin": signed_in(home)}
     e = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if e:
-        return {"set": True, "source": "environment", "last4": _tail(e)}
-    return {"set": False, "source": "none", "last4": ""}
+        return {"set": True, "source": "environment", "last4": _tail(e), "signin": signed_in(home)}
+    if signed_in(home):
+        return {"set": True, "source": "signin", "last4": "", "signin": True}
+    return {"set": False, "source": "none", "last4": "", "signin": False}
 
 
 def set_key(key: str, home: Optional[str] = None) -> Dict[str, Any]:

@@ -2,6 +2,16 @@
 
 ## Next
 
+**Settings › AI at a glance.** A "who does what" table lists every part of the app that can use AI (journal,
+Planner's helper, Plan my farm, farm story, certification ideas, reading papers) and the AI it uses now, under one
+default for the farm and what to do when Claude can't be reached. The offline models are here too: which are
+installed, which this computer can run, and a download button. A Claude sign-in made with `ant auth login` now shows
+as the key in use instead of "No key yet".
+
+**Plan my farm, tidier.** The overview's notes have icons and sit in two columns; the map is as tall as the window
+and stays beside you as you scroll. Click a line in What to plant to keep it picked: its spots stay lit and the map
+moves to them (click again or press Esc to let go).
+
 **Talk about your farm in Claude Desktop, with your own Claude account.** Settings › AI › **Use Claude Desktop
 instead** shows the lines to paste into Claude Desktop's config (with a Copy button and where the file is on a Mac
 and on Windows). Claude can then look at the farm in metres, what grows by layer, the usual weather, your open tasks

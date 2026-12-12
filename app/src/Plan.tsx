@@ -100,9 +100,12 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
   )
 }
 
-function Line({ it, n, busy, decide, focus, setFocus, toPlanner }: { it: PlanItem; n: number; busy: boolean; decide: (s: PlanItem['status']) => void; focus: string | null; setFocus: (u: string | null) => void; toPlanner: () => void }) {
+function Line({ it, n, busy, decide, focus, picked, setFocus, pick, toPlanner }: { it: PlanItem; n: number; busy: boolean; decide: (s: PlanItem['status']) => void; focus: string | null; picked: boolean; setFocus: (u: string | null) => void; pick: () => void; toPlanner: () => void }) {
   return (
-    <article id={`pl-${it.uid}`} className={`fcard planline s-${it.status} ${focus === it.uid ? 'focus' : ''}`} onMouseEnter={() => setFocus(it.uid)} onMouseLeave={() => setFocus(null)}>
+    <article id={`pl-${it.uid}`} className={`fcard planline s-${it.status} ${focus === it.uid ? 'focus' : ''} ${picked ? 'picked' : ''}`} aria-selected={picked}
+      onMouseEnter={() => setFocus(it.uid)} onMouseLeave={() => setFocus(null)}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, select')) pick() }}
+      title={picked ? 'Picked: its spots are lit on the map. Click again to let go.' : 'Click to keep this line lit on the map'}>
       <header>
         <i className="num" style={{ background: HUES[n % HUES.length] }}>{n + 1}</i>
         <div>
@@ -128,6 +131,16 @@ function Line({ it, n, busy, decide, focus, setFocus, toPlanner }: { it: PlanIte
   )
 }
 
+/** A small picture for a note's heading, by its words (the planner names them freely). */
+const NOTE_ICONS: [RegExp, string][] = [
+  [/water|rain|irrigat|drip|well|stream|pond/i, '💧'], [/worr|risk|caution|careful|watch/i, '⚠️'], [/soil|compost|mulch|carbon/i, '🪱'],
+  [/sector|wind|sun|shade|slope|climate|weather|frost|fire/i, '🧭'], [/coffee/i, '☕'], [/bird|wildlife|insect|pollinat|bee/i, '🐦'],
+  [/what i see|now|today|the farm|overview|layout|zone/i, '👀'], [/money|cost|income|price|market|sell/i, '💰'],
+  [/tree|canopy|forest|hedge|windbreak/i, '🌳'], [/pest|disease|weed|invasive/i, '🐛'], [/labour|work|people|time/i, '🧑‍🌾'],
+  [/certif|organic|bird friendly|smithsonian/i, '✅'], [/assum|check|unsure|question/i, '❓'],
+]
+const noteIcon = (title: string) => NOTE_ICONS.find(([re]) => re.test(title))?.[1] ?? '📝'
+
 /** Overview, year by year, month by month: the plan's readable parts on screen. */
 function PlanRead({ parts, tab }: { parts: Parts; tab: 'overview' | 'years' | 'months' }) {
   const now = new Date().getMonth() + 1
@@ -135,9 +148,9 @@ function PlanRead({ parts, tab }: { parts: Parts; tab: 'overview' | 'years' | 'm
     <div className="pr-overview">
       {parts.overview && <p className="serif lede">{parts.overview}</p>}
       {parts.notes.length > 0 && <div className="pr-notes">
-        {parts.notes.map((n, i) => <article key={i} className="pr-note"><h4>{n.title}</h4><p>{n.text}</p></article>)}
+        {parts.notes.map((n, i) => <article key={i} className="pr-note"><h4><span className="pr-ic" aria-hidden>{noteIcon(n.title)}</span>{n.title}</h4><p>{n.text}</p></article>)}
       </div>}
-      {parts.avoid.length > 0 && <div className="pr-avoid"><h4>Never plant here</h4>
+      {parts.avoid.length > 0 && <div className="pr-avoid"><h4><span className="pr-ic" aria-hidden>🚫</span>Never plant here</h4>
         <ul>{parts.avoid.map((x, i) => <li key={i}><b>{x.plant}</b>{x.why && <span> · {x.why}</span>}</li>)}</ul></div>}
       {!parts.overview && !parts.notes.length && <p className="hint">This plan has no overview.</p>}
     </div>
@@ -222,6 +235,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   const [err, setErr] = useState('')
   const [which, setWhich] = useState<string | null>(null)
   const [focus, setFocus] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)   // a line clicked: stays lit on the map until let go
   const [asking, setAsking] = useState(false)
   const [show, setShow] = useState<'all' | 'draft' | 'accepted' | 'declined'>('all')
   const [naming, setNaming] = useState<string | null>(null)
@@ -239,7 +253,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   const mapRef = useRef<maplibregl.Map | null>(null)
   const onMap = useCallback((m: maplibregl.Map | null) => { mapRef.current = m }, [])
   useEffect(() => {   // a spot clicked on the plan's map: show its line
-    const f = (e: Event) => { setTab('lines'); setShow('all'); setTimeout(() => document.getElementById(`pl-${(e as CustomEvent).detail}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }
+    const f = (e: Event) => { setPicked((e as CustomEvent).detail); setTab('lines'); setShow('all'); setTimeout(() => document.getElementById(`pl-${(e as CustomEvent).detail}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }
     window.addEventListener('farmstories:planline', f); return () => window.removeEventListener('farmstories:planline', f)
   }, [])
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(''), 6000); return () => clearTimeout(t) }, [said])
@@ -248,6 +262,21 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   }, [settings, live])
   const plan = useMemo(() => p?.plans.find((x) => x.uid === which) ?? p?.plans[0], [p, which])
   const parts = useMemo(() => (plan ? partsOf(plan) : null), [plan])
+  /** Pick a line (or let it go): it stays lit, and the map moves to its spots. */
+  const pickLine = (uid: string) => {
+    const next = picked === uid ? null : uid
+    setPicked(next)
+    const m = mapRef.current, it = plan?.items.find((x) => x.uid === next)
+    if (!m || !it?.map?.length) return
+    const b = new maplibregl.LngLatBounds()
+    for (const ll of it.map) b.extend(ll as [number, number])
+    m.fitBounds(b, { padding: 80, maxZoom: 19.5, duration: 600 })
+  }
+  useEffect(() => {   // Escape lets a picked line go; a new plan starts with none
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setPicked(null) }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [])
+  useEffect(() => { setPicked(null) }, [plan?.uid])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to plan it.</p></div>
   if (!p) return <div className="page">{err ? <p className="err">{err}</p> : <p className="hint">Opening the plans…</p>}</div>
 
@@ -376,7 +405,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
       {plan ? (
         <section className="plan-body no-print">
           <div className="plan-map fcard">
-            <PlanMap data={data} settings={settings} plan={plan} focus={focus} setFocus={setFocus} onMap={onMap} />
+            <PlanMap data={data} settings={settings} plan={plan} focus={focus ?? picked} setFocus={setFocus} onMap={onMap} />
             <p className="legend"><span className="lg-ring" /> a spot to decide <span className="lg-dot" /> added as planned · numbers match the lines · click a spot to find its line</p>
           </div>
           <div className="plan-lines">
@@ -418,7 +447,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
               {open.length > 1 && <button className="ghost" disabled={busy} onClick={addAll}>Add all {open.length}</button>}
             </div>
             <div className="planlines">
-              {plan.items.map((it, n) => (show === 'all' || it.status === show) && <Line key={it.uid} it={it} n={n} busy={busy} decide={(s) => decide(it.uid, s)} focus={focus} setFocus={setFocus} toPlanner={() => toPlanner([it.uid])} />)}
+              {plan.items.map((it, n) => (show === 'all' || it.status === show) && <Line key={it.uid} it={it} n={n} busy={busy} decide={(s) => decide(it.uid, s)} focus={focus ?? picked} picked={picked === it.uid} setFocus={setFocus} pick={() => pickLine(it.uid)} toPlanner={() => toPlanner([it.uid])} />)}
             </div>
             </>}
           </div>

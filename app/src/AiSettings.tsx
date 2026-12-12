@@ -4,10 +4,67 @@
 // Or no key at all: "Use Claude Desktop instead" adds the farm's connector (`farmstories mcp`) to the farmer's own
 // Claude Desktop, which then talks with them about the farm through their own Claude account.
 import { useEffect, useState } from 'react'
-import { forgetAiKey, getAi, getClaudeDesktopSetup, saveAiKey, setAiOn, testAiKey, type AiSettings, type Settings } from './farm'
+import { forgetAiKey, getAi, getClaudeDesktopSetup, saveAiKey, setAiOn, setReaderModel, testAiKey, type AiSettings, type Settings } from './farm'
+import { OfflineAISetup } from './OfflineAI'
 
 const CONSOLE = 'https://console.anthropic.com'
 const CLAUDE_DOWNLOAD = 'https://claude.ai/download'
+
+/** Every part of the app that can use AI, and whether it can be chosen each time it's used. */
+const USES: { icon: string; what: string; each?: boolean; journal?: boolean }[] = [
+  { icon: '📓', what: 'Journal: reading entries', journal: true },
+  { icon: '💬', what: "Planner's helper" },
+  { icon: '🗺', what: 'Plan my farm', each: true },
+  { icon: '📖', what: 'Farm story', each: true },
+  { icon: '✅', what: 'Certification ideas', each: true },
+  { icon: '📄', what: 'Reading papers (soil tests, certificates)', each: true },
+]
+
+/** Who does what, at a glance: the farm's default AI, what to use when Claude can't be reached, and each part. */
+function WhoDoesWhat({ a, settings, reload }: { a: AiSettings; settings: Settings; reload: () => void }) {
+  const [err, setErr] = useState('')
+  const computers = [...new Set([...(a.local_models ?? []), ...(a.local_model ? [a.local_model] : [])])]
+  const local = a.model === 'local'
+  const title = (id: string) => (a.models ?? []).find((m) => m.id === id)?.title.replace(/ \(.*\)$/, '') ?? id
+  const def = local ? (a.local_model ? `This computer · ${a.local_model}` : 'This computer · no model yet') : title(a.model)
+  const back = local ? '' : a.local_model ? `if Claude can't be reached: this computer · ${a.local_model}` : "if Claude can't be reached: waits"
+  const set = (m: { model?: string; local_model?: string }) => { setErr(''); setReaderModel(settings, m).then(reload).catch((x: Error) => setErr(x.message)) }
+  return (
+    <div className="ai-who">
+      <div className="ai-default">
+        <label>Default AI for this farm
+          <select disabled={!a.on} value={local ? `local:${a.local_model}` : a.model} onChange={(e) => { const v = e.target.value; set(v.startsWith('local:') ? { model: 'local', local_model: v.slice(6) } : { model: v }) }}>
+            {computers.map((m) => <option key={m} value={`local:${m}`}>This computer: {m} (free, private)</option>)}
+            {!computers.length && <option value="local:">This computer (free): download a model below first</option>}
+            {(a.models ?? []).filter((m) => m.id !== 'local').map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
+          </select>
+        </label>
+        {!local && <label>If Claude can't be reached
+          <select disabled={!a.on} value={a.local_model} onChange={(e) => set({ local_model: e.target.value })}>
+            <option value="">Wait until it's back online</option>
+            {computers.map((m) => <option key={m} value={m}>Use this computer: {m}</option>)}
+          </select>
+        </label>}
+      </div>
+      <table className="ai-uses">
+        <thead><tr><th>Part of the app</th><th>Uses now</th></tr></thead>
+        <tbody>
+          {USES.map((u) => {
+            const off = !a.on || (u.journal && !a.journal_ai)
+            return (
+              <tr key={u.what} className={off ? 'off' : ''}>
+                <td><span className="ai-ic" aria-hidden>{u.icon}</span>{u.what}</td>
+                <td>{!a.on ? 'Off (AI is off)' : off ? 'Off (turn it on in the Journal’s settings)'
+                  : <><b>{def}</b>{back && <small> · {back}</small>}{u.each && <small> · or choose Claude or this computer each time</small>}</>}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {err && <p className="err">{err}</p>}
+    </div>
+  )
+}
 
 export function AiCard({ settings }: { settings: Settings }) {
   const [a, setA] = useState<AiSettings | null>(null)
@@ -15,6 +72,7 @@ export function AiCard({ settings }: { settings: Settings }) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState('')
   const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null)
+  const load = () => getAi(settings).then(setA).catch((e: Error) => setErr(e.message))
   useEffect(() => { getAi(settings).then(setA).catch((e: Error) => setErr(e.message)) }, [settings])
   const run = async (what: string, f: () => Promise<AiSettings>, ok?: string) => {
     setBusy(what); setErr(''); setSaid(null)
@@ -37,11 +95,16 @@ export function AiCard({ settings }: { settings: Settings }) {
           features say to turn AI on first.</span>
       </label>
 
+      <h4>Who does what</h4>
+      <WhoDoesWhat a={a} settings={settings} reload={load} />
+
       <h4>Your Claude API key</h4>
       <p className={`ai-key ${a.key.set ? 'on' : ''}`} role="status">
         <i />{a.key.source === 'settings' ? <>A key is saved {where}, ending in <code>…{a.key.last4}</code>.</>
           : a.key.source === 'environment' ? <>Using the key in this computer's <code>ANTHROPIC_API_KEY</code>{a.key.last4 && <>, ending in <code>…{a.key.last4}</code></>}. Save one here to use that instead.</>
+          : a.key.source === 'signin' ? <>Using the Claude sign-in made on {a.on_server ? 'the farm server' : 'this computer'} with <code>ant auth login</code> (a Claude Console account, not a key). Save a key here to use that instead.</>
           : <>No key yet. Claude features need your own key; the computer model (offline) doesn't.</>}
+        {a.key.source === 'settings' && a.key.signin && <small> It is used instead of the Claude sign-in also on {a.on_server ? 'the server' : 'this computer'}.</small>}
       </p>
       <form className="ai-keyform" onSubmit={(e) => { e.preventDefault(); if (key.trim()) run('save', () => saveAiKey(settings, key), 'Saved. Press Test to check it.').then(() => setKey('')) }}>
         <input type="password" autoComplete="off" spellCheck={false} placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} aria-label="Claude API key" />
@@ -68,11 +131,13 @@ export function AiCard({ settings }: { settings: Settings }) {
           <li>Paste it above, press <b>Save</b>, then <b>Test</b>.</li>
         </ol>
         <p className="hint">Treat the key like a password: don't email it or put it in a shared document. If it ever
-          leaks, delete it in the Console (API keys) and make a new one. Prefer no account at all? Set up the computer
-          model under Offline AI in the Journal's settings: free, and nothing leaves the computer.</p>
+          leaks, delete it in the Console (API keys) and make a new one. Prefer no account at all? Use a computer model
+          (below): free, and nothing leaves the computer.</p>
       </details>
 
       <ClaudeDesktop settings={settings} aiOn={a.on} />
+
+      <div className="ai-offline"><OfflineAISetup settings={settings} onModel={load} /></div>
     </div>
   )
 }

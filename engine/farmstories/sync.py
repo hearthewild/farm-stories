@@ -741,7 +741,9 @@ class FarmSync:
             if body is not None and "on" in body:
                 _ai.set_on(con, bool(body["on"]))
             return {"on": _ai.on(con), "key": _ai.key_state(), "model": _journal.get_model(con),
-                    "local_model": _journal.get_local_model(con), "journal_ai": _journal.ai_reads(con)}
+                    "local_model": _journal.get_local_model(con), "journal_ai": _journal.ai_reads(con),
+                    "local_models": _journal.local_models(), "claude_model": _journal.claude_model(con),
+                    "models": [{"id": k, "title": v} for k, v in _journal.MODELS.items()]}
         finally:
             con.close()
 
