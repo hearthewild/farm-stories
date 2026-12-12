@@ -56,9 +56,90 @@ with `ant auth login` on that computer. A key saved in Settings wins over both.
 
 ## Can I use my Claude Pro or Max subscription instead?
 
-No. Anthropic's rules don't allow apps that other people install to use someone's Claude.ai subscription (Pro or
-Max), or Claude Code's sign-in, unless Anthropic has approved the app. Apps like Farm Stories use an API key from the
-Console. This holds even when each person would use their own subscription.
+Not inside Farm Stories. Anthropic's rules don't allow apps that other people install to use someone's Claude.ai
+subscription (Pro or Max), or Claude Code's sign-in, unless Anthropic has approved the app. The features above use an
+API key from the Console. This holds even when each person would use their own subscription.
+
+What you can do is the other way round: add Farm Stories to **your own Claude Desktop**, and talk with Claude about the
+farm there. Claude Desktop does the talking, with your own Claude account (Free, Pro or Max); Farm Stories never uses
+it. See the next section.
+
+## Use Claude Desktop instead (the Farm Stories connector)
+
+Farm Stories comes with a small local connector, `farmstories mcp`: an [MCP](https://modelcontextprotocol.io) server
+that Claude Desktop starts on your computer. Claude Desktop asks it about the farm while you talk, and can save a plan
+for you to look at in the app.
+
+### Set it up (about 3 minutes)
+
+1. Install [Claude Desktop](https://claude.ai/download) and sign in with your own Claude account.
+2. In Farm Stories, open **Settings › AI › Use Claude Desktop instead**. It shows the exact lines to paste, with a
+   **Copy** button. They start this computer's Farm Stories engine, for example:
+
+   ```json
+   {
+     "mcpServers": {
+       "farm-stories": {
+         "command": "/Applications/Farm Stories.app/Contents/Resources/engine/bin/python3",
+         "args": ["-X", "utf8", "-m", "farmstories", "mcp"],
+         "env": { "PYTHONPATH": "…" }
+       }
+     }
+   }
+   ```
+
+3. In Claude Desktop, open **Settings › Developer › Edit Config**. It opens `claude_desktop_config.json`:
+
+   | Computer | File |
+   |---|---|
+   | Mac | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+   | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+
+   Paste the lines. If the file already has `"mcpServers"`, add only the `"farm-stories"` part inside it.
+4. Save, then **quit and restart Claude Desktop**. Farm Stories shows up among its tools.
+5. Keep Farm Stories open while you talk, and ask, for example, "Look at my farm and suggest what to plant for birds
+   before the rains."
+
+After moving or reinstalling Farm Stories, copy the lines again: they name where its engine is.
+
+### How it finds the farm
+
+While a farm is open, Farm Stories notes its address on this computer (`http://127.0.0.1:8787`) and its pairing
+code in your private settings folder, beside the API key: `~/.config/farmstories/this-computer.json` on a Mac or
+Linux, `%APPDATA%\Farm Stories\this-computer.json` on Windows, readable only by you. The note goes when the farm
+closes. The connector reads it at each question, so it follows whichever farm is open. Nothing goes in Claude
+Desktop's config but where the engine is. When the farm lives on your server, the connector talks to this computer's
+Farm Stories, which passes the plan on to the server.
+
+For people who run the engine themselves: `farmstories mcp --farm FARM.gpkg` reads a farm file directly, read-only
+(it can't save plans then), and `farmstories mcp --url URL` talks to an engine at URL with its pairing code in
+`FARMSTORIES_CODE`.
+
+### What the connector can see
+
+| Tool | What Claude gets |
+|---|---|
+| `farm_layout` | The farm as a plan in metres from its south-west corner: size, each area's size, middle and outline, every plant's kind and place, what grows, the usual weather and each area's soil with the crops that fit it (the same as the planner sees, [PLAN.md](PLAN.md)) |
+| `what_grows` | Each layer (canopy, sub-canopy, shrub…) with its kinds, how many grow and how many are planned |
+| `usual_weather` | Rain and warmth by month, rain in a normal year; from your records, when the rains usually begin, when you usually plant and how long the growing season runs |
+| `open_tasks` | Open tasks in the Planner: title, due day, priority, list, the first line of notes, steps done |
+| `recent_journal` | Notes you wrote in the last 60 days (up to a year when asked), newest first: the day and the first 280 characters |
+
+It **never** sees the farm's place on the map, its name, land records or threatened plants. The farm's name (and its
+shorter forms, like the name without "Farm") becomes "the farm"; numbers that look like a map position become
+"[place]"; a threatened plant's name becomes "[protected plant]", wherever they appear, journal notes and tasks
+included. The farm's own day-book entries, photos, papers, the vault, money, people and the phones are not shared.
+
+### What the connector can do
+
+One thing: `propose_plan` saves a plan (overview, notes, years, months, plants to avoid and the planting lines) as a
+**draft** in **Plan my farm**, marked as from Claude Desktop. Nothing is planted, put on the map or added to the
+Planner until you accept lines there with the app's own buttons. It can't change or delete anything else.
+
+### The AI switch
+
+With **Use AI on this farm** off (Settings › AI), the farm answers none of the connector's questions and saves no
+plans: Claude Desktop is told to turn AI on first.
 
 ## What Claude is shown
 

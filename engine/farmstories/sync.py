@@ -131,6 +131,10 @@ code. The phone sends that code with every request.
   GET  /plan                       Plan my farm: drafts, their lines and the goals to choose from
   POST /plan/draft                 ask for a plan {goals, note, use: auto|claude|local}
   PUT  /plan/item/<uid>            accept, decline or undo a line {status}
+  GET  /claude/<part>              the Claude Desktop connector (`farmstories mcp`, connector.py, docs/AI.md), this
+                                   computer or the farm's computers only: layout, growing, weather, tasks, journal?days=;
+                                   POST /claude/plan {plan, goals?, note?, name?} stores a draft plan by claude-desktop;
+                                   GET /claude/setup the lines for claude_desktop_config.json. Refused with AI off.
   GET  /harvest/insights           what shaped each crop's harvest: weather, wildlife, plant age and care in its key windows
   PUT  /plan/<uid> {name}          name a plan; POST /plan/<uid>/copy {name?} a copy to try another version;
                                    DELETE /plan/<uid>; POST /plan/<uid>/planner {items?} its lines become Planner tasks
@@ -202,6 +206,7 @@ from . import biodiversity as _bio
 from . import weather as _weather
 from . import farmer as _farmer
 from . import planner as _planner
+from . import connector as _connector
 from . import certs as _certs
 from . import birds as _birds
 from . import story as _story
@@ -1766,6 +1771,24 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_story.get))
             if url.path == "/plan":
                 return self._send(200, sync.read(_planner.plans))
+            if url.path.startswith("/claude/"):   # the Claude Desktop connector (connector.py): never a phone
+                if not self._farm_computer():
+                    return self._send(403, {"error": "The Claude Desktop connector works on the farm's computer."})
+                part = url.path[len("/claude/"):]
+                if part == "setup":
+                    return self._send(200, {"config": _connector.desktop_config()})
+                if part not in _connector.PARTS:
+                    return self._send(404, {"error": "not found"})
+                kw = {}
+                if part == "journal":
+                    try:
+                        kw["days"] = int((parse_qs(url.query).get("days") or ["60"])[0])
+                    except ValueError:
+                        return self._send(400, {"error": "days is a number"})
+                try:
+                    return self._send(200, sync.read(lambda con: _connector.read(con, part, **kw)))
+                except _journal.ReaderUnavailable as ex:
+                    return self._send(403, {"error": str(ex), "ai_off": True})
             if url.path == "/places/search":  # find a village or town by name, for the map (sends only the words)
                 try:
                     return self._send(200, {"places": _placesearch.search((parse_qs(url.query).get("q") or [""])[0])})
@@ -2303,6 +2326,20 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 if self._json() is None:
                     return
                 return self._send(200, _ai.test_key())
+            if self.path == "/claude/plan":   # Claude Desktop proposes a plan: drafts only (connector.py)
+                if not self._farm_computer():
+                    return self._send(403, {"error": "The Claude Desktop connector works on the farm's computer."})
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, sync.write(
+                        _connector.propose, body.get("plan"), body.get("goals") or [], str(body.get("note") or ""),
+                        str(body.get("name") or "")))
+                except _journal.ReaderUnavailable as ex:
+                    return self._send(403, {"error": str(ex), "ai_off": True})
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
             if self.path == "/plan/draft":
                 body = self._json()
                 if body is None:

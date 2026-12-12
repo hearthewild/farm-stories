@@ -1,10 +1,13 @@
 // Settings › AI: one switch for every AI feature on this farm, and the farmer's own Claude API key.
 // The key is kept on the computer where the farm lives (the farmer's own config folder), never in the farm file, its
 // backups or on phones; Farm Stories ships without one, so each person brings their own (docs/AI.md).
+// Or no key at all: "Use Claude Desktop instead" adds the farm's connector (`farmstories mcp`) to the farmer's own
+// Claude Desktop, which then talks with them about the farm through their own Claude account.
 import { useEffect, useState } from 'react'
-import { forgetAiKey, getAi, saveAiKey, setAiOn, testAiKey, type AiSettings, type Settings } from './farm'
+import { forgetAiKey, getAi, getClaudeDesktopSetup, saveAiKey, setAiOn, testAiKey, type AiSettings, type Settings } from './farm'
 
 const CONSOLE = 'https://console.anthropic.com'
+const CLAUDE_DOWNLOAD = 'https://claude.ai/download'
 
 export function AiCard({ settings }: { settings: Settings }) {
   const [a, setA] = useState<AiSettings | null>(null)
@@ -68,6 +71,58 @@ export function AiCard({ settings }: { settings: Settings }) {
           leaks, delete it in the Console (API keys) and make a new one. Prefer no account at all? Set up the computer
           model under Offline AI in the Journal's settings: free, and nothing leaves the computer.</p>
       </details>
+
+      <ClaudeDesktop settings={settings} aiOn={a.on} />
     </div>
+  )
+}
+
+/** Use Claude Desktop instead: the lines to paste into its config, with where that file is on a Mac and on Windows. */
+function ClaudeDesktop({ settings, aiOn }: { settings: Settings; aiOn: boolean }) {
+  const [cfg, setCfg] = useState('')
+  const [err, setErr] = useState('')
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    getClaudeDesktopSetup(settings).then((r) => setCfg(JSON.stringify(r.config, null, 2))).catch((e: Error) => setErr(e.message))
+  }, [settings])
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(cfg); setCopied(true); setTimeout(() => setCopied(false), 2500) }
+    catch { setErr('Copying was refused here: select the lines and copy them yourself.') }
+  }
+  return (
+    <details className="set-more ai-desktop">
+      <summary>Use Claude Desktop instead</summary>
+      <p className="hint">Already have a Claude account (Free, Pro or Max)? Add Farm Stories to your own Claude Desktop
+        and talk with Claude about this farm there, with no API key. Claude Desktop does the talking, through your own
+        account; Farm Stories only answers its questions about the farm.</p>
+      {!aiOn && <p className="err" role="status">Turn on <b>Use AI on this farm</b> above first: while it's off, the
+        farm doesn't answer Claude Desktop.</p>}
+      <ol className="set-steps">
+        <li>Install <a href={CLAUDE_DOWNLOAD} target="_blank" rel="noreferrer">Claude Desktop ↗</a> and sign in.</li>
+        <li>In Claude Desktop, open <b>Settings › Developer › Edit Config</b>. It opens the file
+          <code> claude_desktop_config.json</code>:
+          <ul>
+            <li>Mac: <code>~/Library/Application Support/Claude/claude_desktop_config.json</code></li>
+            <li>Windows: <code>%APPDATA%\Claude\claude_desktop_config.json</code></li>
+          </ul>
+        </li>
+        <li>Paste these lines into it. If the file already has <code>"mcpServers"</code>, add only the
+          <code> "farm-stories"</code> part inside it.
+          {err && <p className="err">{err}</p>}
+          {cfg && <div className="ai-config">
+            <pre aria-label="Lines for claude_desktop_config.json">{cfg}</pre>
+            <button type="button" className="ghost" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+          </div>}
+        </li>
+        <li>Save the file, then <b>quit and restart Claude Desktop</b>. Farm Stories shows up under its tools.</li>
+        <li>Keep Farm Stories open while you talk, and ask, for example: "Look at my farm and suggest what to plant
+          for birds before the rains."</li>
+      </ol>
+      <p className="hint">Claude sees the farm in metres from one corner, what grows by layer, the usual weather, your
+        open tasks and short bits of recent journal notes: never the farm's map position, its name, land records or
+        threatened plants. It can save a plan as a draft in Plan my farm, and nothing more: nothing is planted or
+        added to the Planner until you accept lines there. The lines start this computer's Farm Stories; after moving
+        or reinstalling the app, copy them again.</p>
+    </details>
   )
 }

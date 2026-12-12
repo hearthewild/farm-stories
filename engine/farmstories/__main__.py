@@ -5,6 +5,9 @@
   report  FARM.gpkg
   serve   FARM.gpkg [--port 8787] [--new-code]   phone sync on the farm Wi-Fi
           [--host 127.0.0.1 --remote]            on a server behind a private network (docs/SELF-HOSTING.md)
+  mcp     [--farm FARM.gpkg | --url URL]            the Claude Desktop connector, on stdio (docs/AI.md): the farm
+          open in Farm Stories on this computer, or a farm file read-only, or an engine at URL (its pairing code in
+          FARMSTORIES_CODE)
   demo    OUT.gpkg [--force | --refresh DAYS] [--today YYYY-MM-DD]
           write the made-up demo farm (nothing in it is real); --refresh makes a demo farm already there again once
           it is DAYS old, so its records reach yesterday (a file that is not a demo farm is never replaced)
@@ -67,6 +70,24 @@ def _local_name() -> str:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", name or "") or name.lower() == "localhost":
         return ""
     return name + ".local"
+
+
+def _note_for_claude_desktop(port: int, code: str) -> None:
+    """The Claude Desktop connector (`farmstories mcp`) finds the farm open on this computer from this note, kept in
+    the farmer's private settings folder while the farm runs (connector.py)."""
+    try:
+        from .connector import note_engine
+        note_engine(port, code)
+    except OSError as ex:  # the farm runs on without it; only the connector can't find it
+        print("Note for Claude Desktop not written: %s" % ex)
+
+
+def _forget_for_claude_desktop() -> None:
+    try:
+        from .connector import forget_engine
+        forget_engine()
+    except OSError:
+        pass
 
 
 def _print_report(rep: dict) -> None:
@@ -213,7 +234,13 @@ def main(argv=None) -> int:
     dm.add_argument("--refresh", type=int, metavar="DAYS",
                     help="a demo farm already there is made again once it is this many days old; else it is kept")
     dm.add_argument("--today", help="build it as if today were this day (YYYY-MM-DD)")
+    mc = sub.add_parser("mcp", help="the Claude Desktop connector: a local MCP server on stdio (docs/AI.md)")
+    mc.add_argument("--farm", default="", help="read this farm file directly, read-only (no plans saved)")
+    mc.add_argument("--url", default="", help="a farm engine's address (its pairing code in FARMSTORIES_CODE)")
     args = ap.parse_args(argv)
+    if args.cmd == "mcp":
+        from .mcp_server import main as mcp_main
+        return mcp_main(args.farm, args.url, os.environ.get("FARMSTORIES_CODE", ""))
     if args.cmd == "computer-code":
         from .homecopy import computer_code
         print(computer_code(args.farm))
@@ -255,6 +282,7 @@ def main(argv=None) -> int:
             return 2
         code = new_code()
         srv = serve_copy(args.copy, args.server, server_code, code, "127.0.0.1", args.port, args.seed)
+        _note_for_claude_desktop(args.port, code)
         print("Farm Stories is using the farm on %s, with this computer's copy in %s." % (args.server, args.copy))
         print("Pairing code: %s" % code)
         sys.stdout.flush()
@@ -271,6 +299,7 @@ def main(argv=None) -> int:
         except KeyboardInterrupt:
             pass
         finally:
+            _forget_for_claude_desktop()
             srv.server_close()
             srv.front.stopping.set()
             srv.front.stop_inner()
@@ -287,6 +316,8 @@ def main(argv=None) -> int:
             return 3
         code = _sync_code(args.farm, args.new_code)
         srv = make_server(args.farm, code, args.host, args.port, remote=args.remote)
+        if not args.remote:
+            _note_for_claude_desktop(args.port, code)
         if args.remote:  # a server's output goes to its logs: never the pairing code there
             print("Farm Stories is serving %s:%d for a private network (remote: no vault, no undo list, "
                   "no weather-station, satellite, backup or email jobs). Phones use the farm's usual pairing code."
@@ -315,6 +346,7 @@ def main(argv=None) -> int:
         except KeyboardInterrupt:
             pass
         finally:
+            _forget_for_claude_desktop()
             srv.server_close()
             srv.farm_sync.close()  # the write-ahead log folded back into the farm file
     return 0

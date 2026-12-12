@@ -1,5 +1,6 @@
 # The engine runs on the standard library; these add the AI reader, the encrypted vault and drone photo maps.
 anthropic        # MIT: Claude, when the farmer chooses it
+mcp              # MIT: the official Model Context Protocol SDK, for `farmstories mcp` (Claude Desktop, docs/AI.md)
 # cryptography, Apache-2.0 or BSD-3-Clause: AES-256-GCM and scrypt for the vault (48 is its last with Intel Mac wheels)
 cryptography; sys_platform != "darwin" or platform_machine != "x86_64"
 cryptography<49; sys_platform == "darwin" and platform_machine == "x86_64"

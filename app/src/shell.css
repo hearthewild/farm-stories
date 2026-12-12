@@ -183,6 +183,10 @@ button.big { padding: 10px 20px; font-size: 1.0312rem; }
 .ai-key.on i { background: var(--brand); }
 .ai-keyform { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
 .ai-keyform input { flex: 1 1 260px; font: .9375rem ui-monospace, monospace; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.ai-desktop ul { margin: 4px 0; padding-left: 18px; }
+.ai-config { position: relative; margin: 6px 0; }
+.ai-config pre { margin: 0; padding: 10px 12px; padding-right: 72px; overflow-x: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font: .8125rem/1.45 ui-monospace, monospace; white-space: pre; user-select: text; }
+.ai-config button { position: absolute; top: 6px; right: 6px; }
 .planline { padding: 16px 18px; display: grid; gap: 8px; }
 .planline.focus { box-shadow: 0 0 0 2px var(--brand), var(--lift); }
 .planline header { display: flex; gap: 12px; align-items: start; }

@@ -230,6 +230,8 @@ export const setAiOn = (s: Settings, on: boolean) => call<AiSettings>(s, '/ai', 
 export const saveAiKey = (s: Settings, key: string) => call<AiSettings>(s, '/ai/key', { ...json({ key }), method: 'PUT' })
 export const forgetAiKey = (s: Settings) => call<AiSettings>(s, '/ai/key', { method: 'DELETE' })
 export const testAiKey = (s: Settings) => call<{ ok: boolean; words: string }>(s, '/ai/key/test', json({}))
+/** The lines for Claude Desktop's claude_desktop_config.json that start this computer's farm connector (docs/AI.md). */
+export const getClaudeDesktopSetup = (s: Settings) => call<{ config: Record<string, unknown> }>(s, '/claude/setup')
 /** Open Settings at a section (e.g. 'ai'), from anywhere in the app. */
 export const openSettings = (section: string) => window.dispatchEvent(new CustomEvent('farmstories:settings', { detail: section }))
 

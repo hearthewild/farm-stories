@@ -2,6 +2,13 @@
 
 ## Next
 
+**Talk about your farm in Claude Desktop, with your own Claude account.** Settings › AI › **Use Claude Desktop
+instead** shows the lines to paste into Claude Desktop's config (with a Copy button and where the file is on a Mac
+and on Windows). Claude can then look at the farm in metres, what grows by layer, the usual weather, your open tasks
+and recent journal notes, never the farm's map position, name, land records or threatened plants. It can save a plan
+as a draft in Plan my farm; nothing is planted or added to the Planner until you accept lines there. No API key
+needed: Farm Stories never uses your Claude account ([docs/AI.md](docs/AI.md#use-claude-desktop-instead-the-farm-stories-connector)).
+
 **Settings › AI.** One switch turns every AI feature on or off for the farm. When it's off, nothing is sent to Claude
 or the computer model, and the planner says to turn AI on first. **Your own Claude API key** goes here too: paste,
 test, replace or remove it, with the steps to make one in the Claude Console. Farm Stories ships without a key; each
