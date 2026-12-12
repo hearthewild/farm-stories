@@ -256,7 +256,7 @@ def ideas(con: sqlite3.Connection, cert: str, key: str, use: str = "auto", ask: 
                 raise _journal.ReaderUnavailable("no computer model: install Ollama and a model, or choose Claude in the journal's settings")
             out = _planner._local(local, IDEAS_SCHEMA)(system, user)
         else:
-            out = _planner._claude(model if model != "local" else "claude-opus-5-5", IDEAS_SCHEMA, "low")(system, user)
+            out = _planner._claude(_journal.claude_model(con), IDEAS_SCHEMA, "low")(system, user)
     else:
         out = ask(system, user)
     p = _get(con, cert, key)

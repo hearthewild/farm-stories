@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
-import * as Location from 'expo-location'
+import { noFixWhy, quickFix } from '../ui/formBits'
 import { Directory, File, Paths } from 'expo-file-system'
 import { usePalette } from '../theme'
 import { LogEntry, Plant, nearestPlants, plantCount, recentEntries, saveEntry, searchPlants, uid } from '../db'
@@ -43,12 +43,10 @@ type Fix = { lat: number; lon: number; acc: number | null }
 
 const mediaDir = new Directory(Paths.document, 'media')
 
-async function getFix(): Promise<Fix | null> {
+/** Where the record was made: a position from the last 2 minutes, else the satellites, waiting up to `waitSeconds`. */
+async function getFix(waitSeconds = 20, onWait?: (n: number) => void): Promise<Fix | null> {
   try {
-    const perm = await Location.requestForegroundPermissionsAsync()
-    if (!perm.granted) return null
-    const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false })
-    return { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy ?? null }
+    return await quickFix(120, { waitSeconds, onWait })
   } catch {
     return null // no GPS fix (e.g. indoors)
   }
@@ -114,8 +112,8 @@ export function LogScreen() {
   }
 
   const nearMe = async () => {
-    const fix = await getFix()
-    if (!fix) return Alert.alert('No GPS fix yet. Try again outdoors.')
+    const fix = await getFix(90)
+    if (!fix) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
     if (!plantCount()) return Alert.alert('Sync once with the computer to get your plant list.')
     setNear(nearestPlants(fix.lat, fix.lon))
   }

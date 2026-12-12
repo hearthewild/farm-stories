@@ -16,19 +16,58 @@ export function metres(a: [number, number], b: [number, number]): number {
   return Math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 110540)
 }
 
-/** A few seconds of GPS, keeping the best fixes: steadier than one reading under trees. */
-export async function steadyFix(seconds = 5): Promise<Fix | null> {
+export type FixWait = { waitSeconds?: number; onWait?: (seconds: number) => void; stop?: { current: boolean } }
+
+/** Location is allowed and switched on. (Not Google's "Location Accuracy" dialog: it also asks to share location
+ *  data with Google; the message says to switch location on instead.) */
+async function gpsReady(): Promise<boolean> {
   const perm = await Location.requestForegroundPermissionsAsync()
-  if (!perm.granted) return null
+  if (!perm.granted) return false
+  return Location.hasServicesEnabledAsync().catch(() => true)
+}
+
+/** Some seconds of GPS, keeping the best fixes: steadier than one reading under trees. It first waits for the
+ *  satellites, up to `waitSeconds` (90): a phone without a SIM or mobile data gets no help finding them (no assisted
+ *  GPS), and its first fix in a while can take a minute or two even in the open. `onWait` is told each second of that
+ *  wait, so the screen can say so. */
+export async function steadyFix(seconds = 5, o: FixWait = {}): Promise<Fix | null> {
+  if (!(await gpsReady())) return null
   const fixes: Fix[] = []
+  let first = 0
   const sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 500, distanceInterval: 0 },
-    (p) => fixes.push({ lon: p.coords.longitude, lat: p.coords.latitude, acc: p.coords.accuracy ?? 99 }))
-  await new Promise((r) => setTimeout(r, seconds * 1000))
-  sub.remove()
-  if (!fixes.length) return null
+    (p) => { if (!first) first = Date.now(); fixes.push({ lon: p.coords.longitude, lat: p.coords.latitude, acc: p.coords.accuracy ?? 99 }) })
+  const start = Date.now(), wait = (o.waitSeconds ?? 90) * 1000
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 500))
+      if (o.stop?.current) return null
+      if (first && Date.now() - first >= seconds * 1000) break
+      if (!first && Date.now() - start >= wait) return null
+      if (!first && Date.now() - start >= 3000) o.onWait?.(Math.round((Date.now() - start) / 1000))
+    }
+  } finally { sub.remove() }
   const best = [...fixes].sort((a, b) => a.acc - b.acc).slice(0, Math.max(1, Math.ceil(fixes.length / 2)))
   return { lon: best.reduce((s, f) => s + f.lon, 0) / best.length, lat: best.reduce((s, f) => s + f.lat, 0) / best.length, acc: Math.round(best[best.length - 1].acc) }
 }
+
+/** One quick position: a recent one the phone already has (`maxAgeSeconds`), else the first fix, waiting as above. */
+export async function quickFix(maxAgeSeconds: number, o: FixWait = {}): Promise<Fix | null> {
+  if (!(await gpsReady())) return null
+  const last = await Location.getLastKnownPositionAsync({ maxAge: maxAgeSeconds * 1000, requiredAccuracy: 100 }).catch(() => null)
+  if (last) return { lon: last.coords.longitude, lat: last.coords.latitude, acc: Math.round(last.coords.accuracy ?? 99) }
+  return steadyFix(0, o)
+}
+
+/** Why there is no fix, in plain words: location not allowed, switched off, or the satellites not found yet. */
+export async function noFixWhy(): Promise<[string, string]> {
+  const perm = await Location.getForegroundPermissionsAsync().catch(() => null)
+  if (!perm?.granted) return ['Location is off for Farm Stories', 'Allow it in the phone\'s Settings › Apps › Farm Stories › Location (or Permissions).']
+  if (!(await Location.hasServicesEnabledAsync().catch(() => true))) return ['Location is switched off', 'Turn on Location in the phone\'s quick settings, then try again.']
+  return ['No GPS fix yet', 'The phone is still looking for satellites. Stand in the open with the app on screen and try again: the first fix can take a few minutes on a phone without a SIM or mobile data; after that it is quick.']
+}
+
+/** The words while waiting for the satellites. */
+export const waitingWords = (s: number) => `Looking for satellites… ${s} s. Stay in the open; the first fix can take a minute or two.`
 
 export function Field({ c, label, ...p }: { c: Palette; label: string } & React.ComponentProps<typeof TextInput>) {
   return (

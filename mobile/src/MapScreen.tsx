@@ -7,7 +7,7 @@
 // Everything is saved on the phone at once and goes to the computer with the next sync.
 // Tap a plant to read its story; search finds one by name or number and shows it.
 import { DoneBar } from './ui/DoneBar'
-import { Btn, Chip, Field, metres, sayDay, steadyFix, type Fix } from './ui/formBits'
+import { Btn, Chip, Field, metres, noFixWhy, quickFix, sayDay, steadyFix, waitingWords, type Fix } from './ui/formBits'
 import { PlantForm, newDraft, type PlantDraft } from './screens/PlantHere'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -78,14 +78,15 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const showMe = async () => {
     setFinding(true)
     try {
-      const perm = await Location.requestForegroundPermissionsAsync()
-      if (perm.status !== 'granted') return Alert.alert('Location is off for Farm Stories', 'Turn it on in Settings › Farm Stories › Location to see where you are on the map.')
-      setGpsOn((n) => n + 1)
       const m = me
       if (m && recent(m, 10000)) return cam.current?.flyTo({ center: [m.lon, m.lat], zoom: 19, duration: 900 })
-      const p = (await Location.getLastKnownPositionAsync({ maxAge: 15000 })) ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false }))
-      cam.current?.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 19, duration: 900 })
-    } catch { Alert.alert('No GPS fix yet. Try again in the open.') } finally { setFinding(false) }
+      // a position from the last 5 minutes, else wait for the satellites (a phone without a SIM can take a minute or two)
+      const p = await quickFix(300, { onWait: (n) => setBusy(waitingWords(n)) })
+      setBusy('')
+      setGpsOn((n) => n + 1)
+      if (!p) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
+      cam.current?.flyTo({ center: [p.lon, p.lat], zoom: 19, duration: 900 })
+    } catch { const [t, why] = await noFixWhy(); Alert.alert(t, why) } finally { setFinding(false); setBusy('') }
   }
   // read the phone's farm map again on coming into view and after any sync (the quiet one at home too); saving bumps it
   const [saves, setTick] = useState(0)
@@ -95,7 +96,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   // from the phone's fused GPS, once a second while the map is open; iOS keeps the map's own dot, which is smooth.
   const [gpsOn, setGpsOn] = useState(0)    // bumped when permission is given, to start watching
   const me = useFix(gpsOn)
-  const meFC = useMemo(() => (me ? { type: 'Feature', geometry: { type: 'Point', coordinates: [me.lon, me.lat] }, properties: {} } : null), [me])
+  const meFC = me ? { type: 'Feature', geometry: { type: 'Point', coordinates: [me.lon, me.lat] }, properties: {} } : null   // the React Compiler memoizes it
 
   // A short note at the top after saving ("Lychee saved here…"), and a ring on what was saved.
   const [note, setNote] = useState('')
@@ -275,7 +276,13 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     for (const f of data.spots.features) { const u = f.properties.planting_uid; if (typeof u === 'string') w[u] = f.geometry.coordinates as [number, number] }
     return w
   }, [data])
-  const pointHere = async () => { setBusy('Finding where you stand… keep still'); const f = await steadyFix(4); setBusy(''); if (!f) return Alert.alert('No GPS fix yet. Try again in the open.'); setForm({ kind: 'point', fix: f }) }
+  const pointHere = async () => {
+    setBusy('Finding where you stand… keep still')
+    const f = await steadyFix(4, { onWait: (n) => setBusy(waitingWords(n)) })
+    setBusy('')
+    if (!f) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
+    setForm({ kind: 'point', fix: f })
+  }
 
   const saved = (what?: string, at?: [number, number]) => {
     setForm(null); setTool(null); setPts([]); stopWalk(); setTick((n) => n + 1); onSaved()

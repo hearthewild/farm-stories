@@ -246,7 +246,8 @@ def _claude(model: str, schema: Optional[Dict[str, Any]] = None, effort: str = "
         except anthropic.APIStatusError as ex:
             if ex.status_code >= 500:
                 raise _journal.ReaderUnavailable("Claude had a problem (%d); try again" % ex.status_code) from ex
-            raise
+            msg = getattr(ex, "message", "") or str(ex)
+            raise _journal.ReaderUnavailable("Claude couldn't take this (%d: %s)" % (ex.status_code, msg[:200])) from ex
         if resp.stop_reason == "refusal":
             raise ValueError("Claude declined this request")
         if resp.stop_reason == "max_tokens":
@@ -297,7 +298,7 @@ def draft(con: sqlite3.Connection, goals: List[str], note: str = "", ask: Option
     system = SYSTEM + ("\n" + PDC if des.get("pdc") else "")
     by = "test"
     if ask is None:
-        model = _journal.get_model(con)
+        model = _journal.claude_model(con)      # "Claude only" with the computer model chosen in Settings: Opus
         local = _journal.get_local_model(con)
         if use == "local" or (use == "auto" and _journal.get_model(con) == "local"):
             if not local:

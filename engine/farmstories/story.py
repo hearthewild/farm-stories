@@ -251,7 +251,7 @@ def write(con: sqlite3.Connection, use: str = "auto", ask: Optional[Callable] = 
                 raise _journal.ReaderUnavailable("no computer model chosen in Settings")
             story, by = _planner._local(local, SCHEMA)(SYSTEM, user), "local:" + local
         else:
-            model = _journal.get_model(con)
+            model = _journal.claude_model(con)
             try:
                 story, by = _planner._claude(model, SCHEMA, "medium")(SYSTEM, user), model
             except _journal.ReaderUnavailable:

@@ -54,6 +54,12 @@ def get_model(con: sqlite3.Connection) -> str:
     return r[0] if r and r[0] in MODELS else DEFAULT_MODEL
 
 
+def claude_model(con: sqlite3.Connection) -> str:
+    """The Claude model to ask when Claude is wanted: the chosen one, or Opus when the computer model is chosen."""
+    m = get_model(con)
+    return m if m != "local" else "claude-opus-5-5"
+
+
 OLLAMA = "http://127.0.0.1:11434"
 
 

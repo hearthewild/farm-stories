@@ -14,6 +14,18 @@ place it with two points, at its real size. AutoCAD's own DWG format can't be re
 **Phone: irrigation zones look as on the desktop**: a faint wash and a thin dashed edge, no name, so they no longer
 look like plots.
 
+**Phone: finding where you stand waits for the satellites.** A phone without a SIM or mobile data gets no help
+finding the GPS satellites, so its first fix can take a minute or two even in the open; the app gave up after a few
+seconds with "No GPS fix yet". Now the map's location button, **Point**, **Plant here** and **Near me** wait up to 90
+seconds, saying "Looking for satellites… 25 s", and use a position the phone found in the last few minutes at once.
+When there's still no fix, it says why: location not allowed for the app, location switched off, or the
+satellites not found yet, with what helps.
+
+**Fixed: "Claude only" in the planner said "Cannot reach the farm"** when this computer's model was chosen for the
+journal in Settings: the planner sent that choice to Claude as a model name. It now asks Claude Opus, and anything
+else Claude refuses comes back as a message instead of a dropped connection. The farm story and certification
+ideas had the same slip.
+
 ## 0.9.5 (beta)
 
 **Phone: choose the map's kinds one by one** (☰ on the map): each kind of area (boundary, plots, groves, beds,

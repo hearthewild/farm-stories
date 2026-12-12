@@ -13,7 +13,7 @@ import { plantName, plantings } from '../lib/story'
 import { cannotSend } from '../lib/pick'
 import { HeightMeasure } from '../ui/HeightMeasure'
 import { DayCalendar } from '../ui/DayCalendar'
-import { Btn, Chip, Field, metres, sayDay, shiftDay, steadyFix, stepper, today } from '../ui/formBits'
+import { Btn, Chip, Field, metres, noFixWhy, sayDay, shiftDay, steadyFix, stepper, today, waitingWords } from '../ui/formBits'
 
 const mediaDir = new Directory(Paths.document, 'media')
 
@@ -58,13 +58,15 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
   const set = (x: Partial<PlantDraft>) => setD((o) => ({ ...o, ...x }))
   const [measuring, setMeasuring] = useState(false)
   const [locating, setLocating] = useState(draft.where === 'gps' && !draft.at)
+  const [waitWords, setWaitWords] = useState('')
 
   // GPS: only when chosen, and a fix that comes after the farmer switched to the map is dropped.
   const locate = async (again: boolean) => {
     if (again) setLocating(true)
-    const f = await steadyFix()
-    setLocating(false)
-    if (!f) return Alert.alert('No GPS fix yet', 'Try again in the open, or pick the spot on the map.')
+    setWaitWords('')
+    const f = await steadyFix(5, { onWait: (n) => setWaitWords(waitingWords(n)) })
+    setLocating(false); setWaitWords('')
+    if (!f) { const [t, why] = await noFixWhy(); return Alert.alert(t, `${why} Or pick the spot on the map.`) }
     setD((o) => (o.where === 'gps' ? { ...o, at: f } : o))
   }
   useEffect(() => {   // once, when the form opens on GPS
@@ -189,7 +191,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
         </View>
         <Text style={{ color: c.ink, fontSize: 14 }}>
           {d.where === 'gps'
-            ? (locating ? 'Finding where you stand… keep still' : d.at ? `Your spot, fixed to ±${d.at.acc} m.` : 'No GPS fix yet.')
+            ? (locating ? (waitWords || 'Finding where you stand… keep still') : d.at ? `Your spot, fixed to ±${d.at.acc} m.` : 'No GPS fix yet.')
             : d.at ? 'The spot you picked on the map.' : 'Not picked yet.'}
           {!locating && (d.where === 'map' || !d.at) && (
             <Text onPress={d.where === 'map' ? useMap : useGps} style={{ color: c.brand, fontWeight: '600' }}>{d.where === 'map' ? (d.at ? '  Change it' : '  Pick it') : '  Try again'}</Text>)}

@@ -30,6 +30,19 @@ class PlannerTest(unittest.TestCase):
         self.con.close()
         self.tmp.cleanup()
 
+    def test_claude_only_with_the_computer_model_chosen_asks_a_real_claude_model(self):
+        # Settings' reader is "this computer" (stored as "local"); "Claude only" must not send "local" to Claude
+        self.con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('journal_model', 'local')")
+        asked = []
+        real = P._claude
+        P._claude = lambda model, *a, **k: (asked.append(model), self.fake)[1]
+        try:
+            plan = P.draft(self.con, ["birds"], use="claude")["plans"][0]
+        finally:
+            P._claude = real
+        self.assertEqual(asked, ["claude-opus-5-5"])
+        self.assertTrue(plan["items"])
+
     def fake(self, system, user):
         self.seen = {"system": system, "user": user}
         return {"summary": "Fill the gaps.", "items": [
