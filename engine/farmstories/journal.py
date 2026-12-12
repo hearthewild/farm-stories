@@ -104,6 +104,9 @@ def set_model(con: sqlite3.Connection, model: str) -> None:
 
 def ai_reads(con: sqlite3.Connection) -> bool:
     """Whether any AI reads the journal. Off, entries are only kept as written and nothing is filed from them."""
+    from . import ai as _ai
+    if not _ai.on(con):                 # AI switched off for the whole farm (Settings › AI)
+        return False
     r = con.execute("SELECT value FROM farm_meta WHERE key='journal_ai'").fetchone()
     if r:
         return r[0] != "off"
@@ -276,7 +279,8 @@ def claude_reader(model: str):
     except ImportError as ex:  # the engine runs without it; entries just wait
         raise ReaderUnavailable("the Claude library is not installed (pip install anthropic)") from ex
 
-    client = anthropic.Anthropic()  # ANTHROPIC_API_KEY or an `ant auth login` profile
+    from . import ai as _ai
+    client = _ai.client()  # the farmer's key from Settings, else ANTHROPIC_API_KEY or an `ant auth login` profile
 
     def read(text: str, date: str, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
         user = ("Entry date: %s\n\nThe farm:\n%s\n\n<entry>\n%s\n</entry>"

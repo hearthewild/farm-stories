@@ -142,6 +142,10 @@ def read_outlines(data: bytes, name: str, near: Optional[Tuple[float, float]] = 
     if low.endswith(".dwg") or data[:4] in (b"AC10", b"AC15", b"AC18", b"AC21", b"AC24", b"AC27", b"AC32"):
         raise ValueError("that's AutoCAD's own DWG format, which the app can't read: ask the surveyor for a DXF "
                          "(every CAD program saves one: File › Save As › DXF)")
+    if data[:5] == b"%PDF-" or low.endswith((".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic")) or \
+            data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n":
+        raise ValueError("that's a picture of the land (a PDF or a photo), not a map file: use Sketch on the map to "
+                         "put it in its place and trace the boundary over it")
     if low.endswith(".dxf"):
         from . import drawing
         return drawing.read_drawing(data, near)

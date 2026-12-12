@@ -1581,7 +1581,8 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
                     q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
                     if q.get("kind") in VAULT_KINDS or q.get("vault") in ("1", "true"):
                         return self.vault_paper(body)
-                if front.local_first and (m == "GET" or local_first_ok(m, self.path)):
+                ai = path == "/ai" or path.startswith("/ai/")   # AI settings live where the AI runs: the server
+                if front.local_first and (m == "GET" and not ai or local_first_ok(m, self.path)):
                     return self.offline(m, path, body)   # made here at once; the farm gets it behind the scenes
                 if front.online:
                     try:

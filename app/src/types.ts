@@ -277,7 +277,12 @@ export type PlanItem = {
   /** its task in the Planner, once sent there */
   task?: { uid: string; due: string | null; status: string } | null
 }
-export type Plan = { uid: string; at: string; name: string; goals: string[]; note?: string; summary?: string; by: string; items: PlanItem[]; copied_from?: string }
+export type Plan = {
+  uid: string; at: string; name: string; goals: string[]; note?: string; summary?: string; by: string; items: PlanItem[]; copied_from?: string
+  // the readable parts (plans drafted from 12 Dec 2026; older ones have only the summary)
+  notes?: { title: string; text: string }[]; years?: { when: string; steps: string[] }[]
+  months?: { month: number; steps: string[] }[]; avoid?: { plant: string; why: string }[]
+}
 export type PlanLayout = {
   size_m: [number, number]
   areas: { name: string; kind: string; size_m2: number; middle: [number, number]; outline: [number, number][] }[]

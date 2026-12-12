@@ -43,9 +43,21 @@ LAYERS = ["canopy", "sub-canopy", "shrub", "herb", "ground cover", "root", "clim
 
 SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "required": ["summary", "items"],
+    "required": ["overview", "notes", "years", "months", "avoid", "items"],
     "properties": {
-        "summary": {"type": "string"},
+        "overview": {"type": "string"},
+        "notes": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["title", "text"],
+            "properties": {"title": {"type": "string"}, "text": {"type": "string"}}}},
+        "years": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["when", "steps"],
+            "properties": {"when": {"type": "string"}, "steps": {"type": "array", "items": {"type": "string"}}}}},
+        "months": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["month", "steps"],
+            "properties": {"month": {"type": "integer"}, "steps": {"type": "array", "items": {"type": "string"}}}}},
+        "avoid": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["plant", "why"],
+            "properties": {"plant": {"type": "string"}, "why": {"type": "string"}}}},
         "items": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
             "required": ["what", "count", "layer", "area", "points", "spacing_m", "season", "why", "goal", "guild"],
@@ -85,9 +97,19 @@ Rules:
   them, say why and what the soil needs first. "soil_from" is own_test, test_of_area_around (the test of a larger area
   it lies in), test_of_same_named_record, whole_farm_test, one_area_test, estimate (the public soil map, not a test)
   or none. When it is estimate or none, say in the summary that a soil test would make the plan surer.
-- If something on the farm worries you (a monoculture, a bare slope, a thirsty plant in a dry spot), say so in the
-  summary.
+- If something on the farm worries you (a monoculture, a bare slope, a thirsty plant in a dry spot), say so in a note.
 - Speak plainly, in short sentences. No marketing words.
+
+Besides the lines, the plan has parts the farmer reads and prints, each kept short and easy to scan:
+- "overview": two or three sentences: what you see and the plan's main idea.
+- "notes": 3 to 8 short notes, each with a title of 1 to 4 words ("Worries", "Soil", "Water", "Wind and sectors",
+  "Certification", "Coffee"...) and 1 to 4 sentences. Anything you assumed and want checked goes here.
+- "years": the succession, step by step: "Year 1", "Year 2", "Years 4-6"... each with 2 to 6 steps, one action each.
+- "months": all 12 months of the coming year (month 1 = January), each with 1 to 4 steps for this farm and its
+  weather: when to collect seed, dig, plant, mulch, water, weed, cut back, take cuttings.
+- "avoid": plants never to plant here (invasive or wrong for this place), each with a short why. Can be empty.
+Steps are short commands ("Plant vetiver slips along the west edge"), not paragraphs. Put no year or month plan in
+the overview or the notes.
 """
 PDC = """The farmer holds a Permaculture Design Certificate. Use permaculture design language where it helps: zones 0-5
 (zone 0 is the home), sectors (sun, wind, water, fire, wildlife, views), guilds, stacking functions, edges, succession,
@@ -224,7 +246,8 @@ def _claude(model: str, schema: Optional[Dict[str, Any]] = None, effort: str = "
         import anthropic
     except ImportError as ex:
         raise _journal.ReaderUnavailable("the Claude library is not installed (pip install anthropic)") from ex
-    client = anthropic.Anthropic()
+    from . import ai as _ai
+    client = _ai.client()   # the farmer's key from Settings, else ANTHROPIC_API_KEY or an `ant auth login` sign-in
 
     def ask(system: str, user: str) -> Dict[str, Any]:
         args = dict(model=model, max_tokens=32000, system=system, thinking={"type": "adaptive"},
@@ -298,6 +321,8 @@ def draft(con: sqlite3.Connection, goals: List[str], note: str = "", ask: Option
     system = SYSTEM + ("\n" + PDC if des.get("pdc") else "")
     by = "test"
     if ask is None:
+        from . import ai as _ai
+        _ai.require(con)
         model = _journal.claude_model(con)      # "Claude only" with the computer model chosen in Settings: Opus
         local = _journal.get_local_model(con)
         if use == "local" or (use == "auto" and _journal.get_model(con) == "local"):
@@ -341,9 +366,31 @@ def _store(con, grid, ctx, goals, note, out, by) -> Dict[str, Any]:
              json.dumps(where), it.get("season"), it.get("why"), it.get("goal"),
              json.dumps({"layer": it.get("layer"), "guild": it.get("guild"), "order": i}), now, now, "planner"))
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", ("plan:" + plan_uid, json.dumps(
-        {"at": now, "goals": goals, "note": note, "summary": out.get("summary"), "by": by, "name": _default_name(goals)})))
+        {"at": now, "goals": goals, "note": note, "summary": out.get("overview") or out.get("summary"), "by": by,
+         "name": _default_name(goals), **_parts(out)})))
     con.commit()
     return plans(con, plan_uid)
+
+
+def _parts(out: Dict[str, Any]) -> Dict[str, Any]:
+    """The plan's readable parts, tidied: notes, years, the 12 months, what to avoid (older plans have none)."""
+    s = lambda v, n=600: str(v or "").strip()[:n]
+    notes = [{"title": s(x.get("title"), 60), "text": s(x.get("text"), 900)} for x in out.get("notes") or []
+             if isinstance(x, dict) and s(x.get("text"))][:10]
+    years = [{"when": s(x.get("when"), 40), "steps": [s(t, 300) for t in x.get("steps") or [] if s(t)][:8]}
+             for x in out.get("years") or [] if isinstance(x, dict) and x.get("steps")][:12]
+    months: Dict[int, List[str]] = {}
+    for x in out.get("months") or []:
+        try:
+            m = int(x.get("month"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if 1 <= m <= 12:
+            months.setdefault(m, []).extend(s(t, 300) for t in x.get("steps") or [] if s(t))
+    avoid = [{"plant": s(x.get("plant"), 120), "why": s(x.get("why"), 300)} for x in out.get("avoid") or []
+             if isinstance(x, dict) and s(x.get("plant"))][:12]
+    return {"notes": notes, "years": years, "avoid": avoid,
+            "months": [{"month": m, "steps": months[m][:6]} for m in sorted(months)]}
 
 
 def _default_name(goals: List[str]) -> str:

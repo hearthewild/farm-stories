@@ -249,6 +249,8 @@ def ideas(con: sqlite3.Connection, cert: str, key: str, use: str = "auto", ask: 
     title = _certs.STANDARDS.get(it["cert"].get("std") or "", {}).get("title", "organic")
     user = "Certification: %s.\nThe step: %s.\nWhat the certifier looks for: %s." % (title, it["what"], it["proof"])
     if ask is None:
+        from . import ai as _ai
+        _ai.require(con)
         model = _journal.get_model(con)
         if use == "local" or (use == "auto" and model == "local"):
             local = _journal.get_local_model(con)

@@ -451,6 +451,8 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     } catch (e) { setErr((e as Error).message); setKgis((k) => k && { ...k, busy: false }) }
   }
   const openFile = async (file: File) => {
+    // a PDF or a photo of the land is a sketch to trace over, not a map file
+    if (/\.(pdf|jpe?g|png|webp)$/i.test(file.name) || /^(application\/pdf|image\/)/.test(file.type)) return showSketch(file)
     stopTool()
     try {
       const r = await readOutlines(settings, file)

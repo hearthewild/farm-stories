@@ -2,6 +2,19 @@
 
 ## Next
 
+**Settings › AI.** One switch turns every AI feature on or off for the farm. When it's off, nothing is sent to Claude
+or the computer model, and the planner says to turn AI on first. **Your own Claude API key** goes here too: paste,
+test, replace or remove it, with the steps to make one in the Claude Console. Farm Stories ships without a key; each
+person brings their own. The key is kept on the computer where the farm lives, in your private settings folder,
+never in the farm file, backups or phones ([docs/AI.md](docs/AI.md)).
+
+**Plans you can read and print.** A new plan comes in parts: a short overview, notes under headings, year by year,
+all 12 months, and what never to plant. They sit in tabs beside the map (Overview, Year by year, Month by month, What
+to plant). Older plans are split the same way. **Print** puts it all on paper, with the plan's tasks from the Planner
+and their steps.
+
+**A PDF or a photo picked with File on the map** opens in Sketch, to trace over, instead of an error.
+
 **Trace over a sketch of the land** (desktop map, **Sketch**): a PDF (an FMB, a village map, a surveyor's plan) or a
 photo of a paper sketch. Put it in its place with two points (click a corner on the sketch, then where it really is;
 then a second one), make it see-through, and draw the boundary and plots over it. Shown on this computer only; the

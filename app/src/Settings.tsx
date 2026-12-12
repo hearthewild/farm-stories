@@ -10,6 +10,7 @@ import { CHOICES, getUnits, IMPERIAL, METRIC, setUnits, type Units } from './lib
 import { LocationBox } from './Location'
 import { MailSettingsBox } from './Mail'
 import { BackupBox } from './Backup'
+import { AiCard } from './AiSettings'
 import { FarmOSBox } from './FarmOS'
 import { setTextSize, textSize, TEXT_SIZES } from './lib/textsize'
 import { farmLabel, hasHost, hostAlone, hostPick, hostStop, revealFile, SERVER, shortPath, type FarmHost } from './lib/farmhost'
@@ -20,6 +21,7 @@ const I = (d: string) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d}
 const SECTIONS: Sec[] = [
   { id: 'farm', title: 'Your farm', blurb: 'Which farm this app talks to', icon: I('M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z') },
   { id: 'place', title: 'Location', blurb: 'GPS point for weather and rain records', icon: I('M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12zM12 12.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z'), needsFarm: true },
+  { id: 'ai', title: 'AI', blurb: 'On or off, and your own Claude API key', icon: I('M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8zM18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM5 15l.6 1.4L7 17l-1.4.6L5 19l-.6-1.4L3 17l1.4-.6z'), needsFarm: true },
   { id: 'maps', title: 'Maps', blurb: 'Map backgrounds', icon: I('M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14') },
   { id: 'money', title: 'Money', blurb: 'Currencies for the books', icon: I('M4 7h16v10H4zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM4 10h2M18 14h2'), needsFarm: true },
   { id: 'units', title: 'Units', blurb: 'Metric or imperial on this computer', icon: I('M3 17l14-14 4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2') },
@@ -199,7 +201,7 @@ function UnitsCard() {
   )
 }
 
-export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onNewFarm }: { settings: Settings; onSave: (s: Settings) => void; onClose: () => void; host: FarmHost | null; onOpenFarm: (p?: string) => void; onNewFarm?: () => void }) {
+export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onNewFarm, start }: { settings: Settings; onSave: (s: Settings) => void; onClose: () => void; host: FarmHost | null; onOpenFarm: (p?: string) => void; onNewFarm?: () => void; start?: string }) {
   const [s, setS] = useState(settings)
   useEffect(() => setS(settings), [settings])
   const [at, setAt] = useState('farm')
@@ -216,6 +218,7 @@ export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onN
     el.querySelectorAll('.set-card').forEach((c) => io.observe(c)); return () => io.disconnect()
   }, [])
   const go = (id: string) => { setAt(id); body.current?.querySelector(`#set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  useEffect(() => { if (start) setTimeout(() => body.current?.querySelector(`#set-${start}`)?.scrollIntoView({ block: 'start' }), 50) }, [start])
   const card = (id: string, child: ReactNode) => { const x = SECTIONS.find((q) => q.id === id)!; return <Card key={id} s={x} open={!x.needsFarm || live}>{child}</Card> }
   return (
     <div className="scrim" onClick={onClose}>
@@ -241,6 +244,7 @@ export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onN
               <p className="hint">In the engine folder run <code>{serveCommand()}</code>, then copy the pairing code it prints.</p></details>
           </>)}
           {card('place', <LocationBox settings={settings} />)}
+          {card('ai', <AiCard settings={settings} />)}
           {card('maps', <MapsCard />)}
           {card('money', <MoneyCard settings={settings} />)}
           {card('units', <UnitsCard />)}

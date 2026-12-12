@@ -7,10 +7,11 @@ import * as maplibregl from 'maplibre-gl'
 import { baseStyle, useSatellite, type Basemap } from './basemaps'
 import { BasemapPicker } from './map/Basemaps'
 import { withFarm } from './farmLayers'
-import { copyPlan, decidePlan, draftPlan, dropPlan, getPlans, planToPlanner, renamePlan, setDesigner, type Settings } from './farm'
+import { copyPlan, decidePlan, draftPlan, dropPlan, getAi, getPlans, getTasks, openSettings, planToPlanner, renamePlan, setDesigner, type Settings } from './farm'
+import { MONTHS, partsOf, type Parts } from './lib/planParts'
 import { printPage } from './Certs'
 import { ask as confirm } from './lib/ask'
-import type { FarmData, Plan, PlanItem, Plans } from './types'
+import type { FarmData, Plan, PlanItem, Plans, Task } from './types'
 
 const HUES = ['#2f7d4f', '#c2702a', '#3f6fb5', '#a04a8a', '#8a8a22', '#2a8f8f', '#b5484a', '#6b5bb5', '#5f7f2a', '#9a6a3a', '#3a7f6a', '#7a4a2a']
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -40,7 +41,7 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     m.on('click', 'plan-pts', (e: maplibregl.MapLayerMouseEvent) => {
       const u = e.features?.[0]?.properties?.uid
-      if (u) { setFocus(String(u)); document.getElementById(`pl-${u}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+      if (u) { setFocus(String(u)); window.dispatchEvent(new CustomEvent('farmstories:planline', { detail: String(u) })) }
     })
     m.on('mouseenter', 'plan-pts', () => (m.getCanvas().style.cursor = 'pointer'))
     m.on('mouseleave', 'plan-pts', () => (m.getCanvas().style.cursor = ''))
@@ -127,16 +128,62 @@ function Line({ it, n, busy, decide, focus, setFocus, toPlanner }: { it: PlanIte
   )
 }
 
-/** The plan on paper: the map as it is on screen, then every line with a box to tick in the field. */
-function PlanSheet({ plan, goals, snap }: { plan: Plan; goals: Record<string, string>; snap: string | null }) {
+/** Overview, year by year, month by month: the plan's readable parts on screen. */
+function PlanRead({ parts, tab }: { parts: Parts; tab: 'overview' | 'years' | 'months' }) {
+  const now = new Date().getMonth() + 1
+  if (tab === 'overview') return (
+    <div className="pr-overview">
+      {parts.overview && <p className="serif lede">{parts.overview}</p>}
+      {parts.notes.length > 0 && <div className="pr-notes">
+        {parts.notes.map((n, i) => <article key={i} className="pr-note"><h4>{n.title}</h4><p>{n.text}</p></article>)}
+      </div>}
+      {parts.avoid.length > 0 && <div className="pr-avoid"><h4>Never plant here</h4>
+        <ul>{parts.avoid.map((x, i) => <li key={i}><b>{x.plant}</b>{x.why && <span> · {x.why}</span>}</li>)}</ul></div>}
+      {!parts.overview && !parts.notes.length && <p className="hint">This plan has no overview.</p>}
+    </div>
+  )
+  if (tab === 'years') return parts.years.length ? (
+    <ol className="pr-years">
+      {parts.years.map((y, i) => <li key={i}><b>{y.when}</b><ul>{y.steps.map((t, j) => <li key={j}>{t}</li>)}</ul></li>)}
+    </ol>
+  ) : <p className="hint">This plan has no year-by-year steps. Draft a new plan to get them.</p>
+  const by = new Map(parts.months.map((m) => [m.month, m.steps]))
+  return parts.months.length ? (
+    <div className="pr-months">
+      {MONTHS.map((name, i) => (
+        <article key={name} className={`pr-month ${i + 1 === now ? 'now' : ''} ${by.get(i + 1)?.length ? '' : 'empty'}`}>
+          <h4>{name}{i + 1 === now && <small> · now</small>}</h4>
+          {by.get(i + 1)?.length ? <ul>{by.get(i + 1)!.map((t, j) => <li key={j}>{t}</li>)}</ul> : <p className="faint">Nothing special</p>}
+        </article>
+      ))}
+    </div>
+  ) : <p className="hint">This plan has no month-by-month steps. Draft a new plan to get them.</p>
+}
+
+/** The plan on paper, all of it in one place: overview and notes, the map, year by year, the 12 months, every line
+ *  with a box to tick in the field, and the plan's tasks in the Planner with their steps. */
+function PlanSheet({ plan, goals, snap, parts, tasks }: { plan: Plan; goals: Record<string, string>; snap: string | null; parts: Parts; tasks: Task[] }) {
   const word = { draft: 'To decide', accepted: 'Added', declined: 'Left out' } as const
+  const by = new Map(parts.months.map((m) => [m.month, m.steps]))
   return (
     <section className="print-only plan-sheet">
       <p className="ps-eyebrow">Plan my farm · printed {when(new Date().toISOString())}</p>
       <h1>{plan.name}</h1>
       <p className="ps-meta">Drafted {when(plan.at)} by {byWho(plan.by)} · {plan.goals.map((g) => goals[g] ?? g).join(' · ')}</p>
-      {plan.summary && <p className="ps-sum">{plan.summary}</p>}
+      {parts.overview && <p className="ps-sum">{parts.overview}</p>}
       {snap && <img className="ps-map" src={snap} alt="The plan on the farm map" />}
+      {parts.notes.length > 0 && <div className="ps-notesgrid">
+        {parts.notes.map((n, i) => <div key={i}><b>{n.title}</b> {n.text}</div>)}
+      </div>}
+      {parts.years.length > 0 && <>
+        <h2>Year by year</h2>
+        <table><tbody>{parts.years.map((y, i) => <tr key={i}><th scope="row">{y.when}</th><td>{y.steps.join(' · ')}</td></tr>)}</tbody></table>
+      </>}
+      {parts.months.length > 0 && <>
+        <h2>Month by month</h2>
+        <table className="ps-months"><tbody>{MONTHS.map((m, i) => <tr key={m}><td className="ps-box">☐</td><th scope="row">{m}</th><td>{(by.get(i + 1) ?? []).join(' · ') || '·'}</td></tr>)}</tbody></table>
+      </>}
+      <h2>What to plant</h2>
       <table>
         <thead><tr><th aria-label="Done" /><th>#</th><th>What</th><th>Where</th><th>When</th><th>Why</th><th>Now</th></tr></thead>
         <tbody>
@@ -153,6 +200,14 @@ function PlanSheet({ plan, goals, snap }: { plan: Plan; goals: Record<string, st
           ))}
         </tbody>
       </table>
+      {tasks.length > 0 && <>
+        <h2>In the Planner</h2>
+        <table className="ps-tasks"><tbody>{tasks.map((t) => (
+          <tr key={t.uid}><td className="ps-box">{t.status === 'done' ? '☑' : '☐'}</td><th scope="row">{dueWord(t.due)}</th>
+            <td><b>{t.title}</b>{t.attrs.steps?.length ? <><br /><span>{t.attrs.steps.map((x) => (x.done ? '✓ ' : '') + x.text).join(' · ')}</span></> : null}</td></tr>
+        ))}</tbody></table>
+      </>}
+      {parts.avoid.length > 0 && <p className="ps-avoid"><b>Never plant here:</b> {parts.avoid.map((x) => x.plant + (x.why ? ` (${x.why})` : '')).join('; ')}</p>}
       <div className="ps-notes"><b>Notes from the field</b></div>
     </section>
   )
@@ -172,19 +227,33 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   const [naming, setNaming] = useState<string | null>(null)
   const [said, setSaid] = useState('')
   const [snap, setSnap] = useState<string | null>(null)
+  const [tab, setTab] = useState<'overview' | 'years' | 'months' | 'lines'>('overview')
+  const [printTasks, setPrintTasks] = useState<Task[]>([])
+  const [aiOn, setAiOn] = useState(true)
+  useEffect(() => {   // AI on or off for the farm (Settings › AI), again whenever it changes there
+    if (!live) return
+    const look = () => getAi(settings).then((a) => setAiOn(a.on)).catch(() => setAiOn(true))
+    look()
+    window.addEventListener('farmstories:ai', look); return () => window.removeEventListener('farmstories:ai', look)
+  }, [settings, live])
   const mapRef = useRef<maplibregl.Map | null>(null)
   const onMap = useCallback((m: maplibregl.Map | null) => { mapRef.current = m }, [])
+  useEffect(() => {   // a spot clicked on the plan's map: show its line
+    const f = (e: Event) => { setTab('lines'); setShow('all'); setTimeout(() => document.getElementById(`pl-${(e as CustomEvent).detail}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }
+    window.addEventListener('farmstories:planline', f); return () => window.removeEventListener('farmstories:planline', f)
+  }, [])
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(''), 6000); return () => clearTimeout(t) }, [said])
   useEffect(() => {
     if (live) getPlans(settings).then(setP).catch((e: Error) => setErr(e.message))
   }, [settings, live])
   const plan = useMemo(() => p?.plans.find((x) => x.uid === which) ?? p?.plans[0], [p, which])
+  const parts = useMemo(() => (plan ? partsOf(plan) : null), [plan])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to plan it.</p></div>
   if (!p) return <div className="page">{err ? <p className="err">{err}</p> : <p className="hint">Opening the plans…</p>}</div>
 
   const ask = async () => {
     setBusy(true); setErr('')
-    try { const out = await draftPlan(settings, goals, note, use); setP(out); setWhich(out.plans[0]?.uid ?? null); setAsking(false); setShow('all') } catch (e) { setErr((e as Error).message) }
+    try { const out = await draftPlan(settings, goals, note, use); setP(out); setWhich(out.plans[0]?.uid ?? null); setAsking(false); setShow('all'); setTab('overview') } catch (e) { setErr((e as Error).message) }
     setBusy(false)
   }
   const decide = async (uid: string, s: PlanItem['status']) => {
@@ -226,7 +295,15 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   const toPlanner = (items?: string[]) => plan && run(() => planToPlanner(settings, plan.uid, items),
     (o) => { const n = (o as Plans & { added: number }).added; return n ? `${n} ${n === 1 ? 'task' : 'tasks'} added to the Planner, in the list \u201c🌱 ${plan.name}\u201d, each due when its season starts.` : 'Those lines are in the Planner already.' })
   // The map is drawn by the graphics card, so it is pictured first, then the page prints with the picture.
-  const print = () => {
+  const print = async () => {
+    const want = new Set(plan?.items.map((i) => i.task?.uid).filter(Boolean) as string[])
+    if (want.size) {
+      try {
+        const [o, d] = await Promise.all([getTasks(settings), getTasks(settings, { done: true })])
+        const seen = new Map([...o.tasks, ...d.tasks].filter((t) => want.has(t.uid)).map((t) => [t.uid, t]))
+        setPrintTasks([...seen.values()].sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9')))
+      } catch { setPrintTasks([]) }
+    } else setPrintTasks([])
     const m = mapRef.current
     if (!m) { printPage(); return }
     m.once('render', () => {
@@ -238,7 +315,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
 
   return (
     <div className="page plan">
-      {plan && <PlanSheet plan={plan} goals={p.goals} snap={snap} />}
+      {plan && parts && <PlanSheet plan={plan} goals={p.goals} snap={snap} parts={parts} tasks={printTasks} />}
       <div className="fp-head plan-top no-print">
         <div>
           <p className="eyebrow">Plan my farm</p>
@@ -287,8 +364,10 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
               </button>
             ))}
           </div>
-          <button className="solid big" disabled={busy || !goals.length} onClick={ask}>{busy ? 'Drafting… (a minute or two)' : 'Draft a plan'}</button>
+          <button className="solid big" disabled={busy || !goals.length || !aiOn} onClick={ask}>{busy ? 'Drafting… (a minute or two)' : 'Draft a plan'}</button>
         </div>
+        {!aiOn && <p className="plan-aioff" role="status">Drafting a plan needs AI, which is turned off for this farm.
+          <button className="solid" onClick={() => { openSettings('ai'); }}>Turn on AI in Settings</button></p>}
         {err && <p className="err">{err}</p>}
         <p className="hint">The planner sees the farm in metres from one corner, what grows where and the usual weather. It never sees the farm's name, its place on the map, land records or rare plants.</p>
         {plan && <button className="ghost" onClick={() => setAsking(false)}>Back to the plan</button>}
@@ -321,11 +400,16 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
                 </div>
                 {said && <p className="ok plan-said" role="status">{said}{said.includes('Planner') && go && <> <button className="link" onClick={() => go('planner')}>Open the Planner</button></>}</p>}
                 {err && !showAsk && <p className="err">{err}</p>}
-                {plan.summary && <p className="serif lede">{plan.summary}</p>}
                 <div className="plan-progress"><span style={{ width: `${plan.items.length ? (accepted / plan.items.length) * 100 : 0}%` }} /></div>
                 <p className="hint">{accepted} of {plan.items.length} lines added{planned ? `: ${planned} planned plants on the farm` : ''}. Added plants go into the farm's planting records as planned (dashed on the map) and become living plants when you log the planting.</p>
               </div>
             </header>
+            <nav className="plan-tabs" role="tablist" aria-label="The plan">
+              {([['overview', 'Overview'], ['years', 'Year by year'], ['months', 'Month by month'], ['lines', `What to plant (${plan.items.length})`]] as const).map(([k, l]) =>
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+            </nav>
+            {tab !== 'lines' && parts && <PlanRead parts={parts} tab={tab} />}
+            {tab === 'lines' && <>
             <div className="plan-tools">
               <div className="seg" role="radiogroup" aria-label="Show">
                 {([['all', 'All'], ['draft', `To decide (${open.length})`], ['accepted', `Added (${accepted})`], ['declined', 'Left out']] as const).map(([k, l]) =>
@@ -336,6 +420,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
             <div className="planlines">
               {plan.items.map((it, n) => (show === 'all' || it.status === show) && <Line key={it.uid} it={it} n={n} busy={busy} decide={(s) => decide(it.uid, s)} focus={focus} setFocus={setFocus} toPlanner={() => toPlanner([it.uid])} />)}
             </div>
+            </>}
           </div>
         </section>
       ) : (

@@ -43,6 +43,23 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(asked, ["claude-opus-5-5"])
         self.assertTrue(plan["items"])
 
+    def test_plan_parts_are_kept_tidy(self):
+        def ask(system, user):
+            out = self.fake(system, user)
+            out.pop("summary")
+            return dict(out, overview="Young food forest; fill the gaps.",
+                        notes=[{"title": "Soil", "text": "Sandy; add compost."}, {"title": "x", "text": ""}],
+                        years=[{"when": "Year 1", "steps": ["Plant the windbreak", ""]}],
+                        months=[{"month": 6, "steps": ["Plant trees"]}, {"month": 1, "steps": ["Harvest pepper"]},
+                                {"month": 13, "steps": ["never"]}],
+                        avoid=[{"plant": "Lantana", "why": "invasive"}])
+        plan = P.draft(self.con, ["birds"], ask=ask)["plans"][0]
+        self.assertEqual(plan["summary"], "Young food forest; fill the gaps.")
+        self.assertEqual(plan["notes"], [{"title": "Soil", "text": "Sandy; add compost."}])
+        self.assertEqual(plan["years"], [{"when": "Year 1", "steps": ["Plant the windbreak"]}])
+        self.assertEqual([m["month"] for m in plan["months"]], [1, 6])
+        self.assertEqual(plan["avoid"][0]["plant"], "Lantana")
+
     def fake(self, system, user):
         self.seen = {"system": system, "user": user}
         return {"summary": "Fill the gaps.", "items": [

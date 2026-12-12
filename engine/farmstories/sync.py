@@ -174,6 +174,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import ai as _ai
 from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
@@ -727,6 +728,17 @@ class FarmSync:
                 raise SyncError(str(ex))
             finally:
                 con.close()
+
+    def ai_settings(self, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Settings › AI: the farm's switch, the key's state (never the key) and the models chosen."""
+        con = self._con()
+        try:
+            if body is not None and "on" in body:
+                _ai.set_on(con, bool(body["on"]))
+            return {"on": _ai.on(con), "key": _ai.key_state(), "model": _journal.get_model(con),
+                    "local_model": _journal.get_local_model(con), "journal_ai": _journal.ai_reads(con)}
+        finally:
+            con.close()
 
     def journal_model(self, body: Dict[str, Any]) -> Dict[str, Any]:
         con = self._con()
@@ -1591,6 +1603,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, {"papers": sync.read(_docread.to_check, self._vault_dir())})
             if url.path == "/soil":
                 return self._send(200, {"tests": sync.read(_docread.soil)})
+            if url.path == "/ai":   # Settings › AI (the key only as where it comes from and its last 4 characters)
+                if not self._farm_computer():
+                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                return self._send(200, dict(sync.ai_settings(), on_server=remote))
             if url.path == "/journal/offline-ai":   # Ollama, models, this computer's memory and disk (docs/JOURNAL.md)
                 if not self._farm_computer():
                     return self._send(403, {"error": "Set up offline AI on the farm's computer."})
@@ -2281,6 +2297,12 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
                 return self._send(200, sync.read(_cropfit.advice))
+            if self.path == "/ai/key/test":
+                if not self._farm_computer():
+                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                if self._json() is None:
+                    return
+                return self._send(200, _ai.test_key())
             if self.path == "/plan/draft":
                 body = self._json()
                 if body is None:
@@ -2588,6 +2610,19 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_planner.decide, uid, str(body.get("status"))))
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
+            if self.path in ("/ai", "/ai/key"):
+                if not self._farm_computer():
+                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    if self.path == "/ai/key":
+                        _ai.set_key(str(body.get("key") or ""))
+                        return self._send(200, dict(sync.ai_settings(), on_server=remote))
+                    return self._send(200, dict(sync.ai_settings(body), on_server=remote))
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
             if self.path == "/journal/model":
                 body = self._json()
                 if body is None:
@@ -2609,6 +2644,11 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def do_DELETE(self) -> None:
             if not self._authed():
                 return
+            if self.path == "/ai/key":
+                if not self._farm_computer():
+                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                _ai.forget_key()
+                return self._send(200, dict(sync.ai_settings(), on_server=remote))
             m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})/moments/([0-9a-zA-Z_-]{8,64})", self.path)
             if m:
                 try:

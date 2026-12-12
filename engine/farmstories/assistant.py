@@ -110,6 +110,8 @@ def chat(con: sqlite3.Connection, text: str, use: str = "auto", ask: Optional[Ca
     user = (talk + "\n\n" if talk else "") + "Farmer: " + text
     model_used = "stand-in"
     if ask is None:
+        from . import ai as _ai
+        _ai.require(con)
         model = _journal.get_model(con)
         if use == "local" or (use == "auto" and model == "local"):
             local = _journal.get_local_model(con)

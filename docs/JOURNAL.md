@@ -39,7 +39,7 @@ never to add anything the entry doesn't say.
 Sent to Claude: the entry's words, its date, and the living plants' labels,
 nicknames, kinds and areas. Never sent: land records (owners, survey numbers,
 patta), threatened species, the farm's name, positions. Each farm uses its own
-Claude account (`ant auth login` or `ANTHROPIC_API_KEY`).
+Claude account: your own API key in Settings › AI (see [AI.md](AI.md)), or `ant auth login` / `ANTHROPIC_API_KEY`.
 
 ## Models
 

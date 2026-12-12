@@ -190,6 +190,11 @@ export default function App() {
   }, [useHost, openFarm])
   const [loadErr, setLoadErr] = useState('')
   const [showSettings, setShowSettings] = useState(false)
+  const [settingsAt, setSettingsAt] = useState<string | undefined>()
+  useEffect(() => {   // any page can open Settings at a section (openSettings('ai'))
+    const f = (e: Event) => { setSettingsAt(String((e as CustomEvent).detail || '')); setShowSettings(true) }
+    window.addEventListener('farmstories:settings', f); return () => window.removeEventListener('farmstories:settings', f)
+  }, [])
   // the farm on the server (docs/SELF-HOSTING.md): connecting to it, and sending a farm here back to it
   const [serverSheet, setServerSheet] = useState<'' | 'connect' | 'send' | 'new'>('')
   // undo for the whole app: Recent changes, and a page re-read after an undo so it shows what was put back
@@ -395,7 +400,7 @@ export default function App() {
         ? <NewFarm onClose={() => setServerSheet('')} onDone={(h) => { setServerSheet(''); setShowSettings(false); useHost(h) }} />
         : null
   const settingsSheet = showSettings && (
-    <SettingsPanel settings={settings} host={host} onOpenFarm={openFarm} onNewFarm={() => setServerSheet('new')} onClose={() => setShowSettings(false)}
+    <SettingsPanel settings={settings} host={host} onOpenFarm={openFarm} onNewFarm={() => setServerSheet('new')} onClose={() => { setShowSettings(false); setSettingsAt(undefined) }} start={settingsAt}
       onSave={(s) => { saveSettings(s); setSettings(s) }} />
   )
 

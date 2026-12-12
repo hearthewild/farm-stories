@@ -18,6 +18,7 @@ from collections import Counter, defaultdict
 from typing import Any, Callable, Dict, List, Optional
 
 from . import counts as _c
+from . import ai as _ai
 from . import journal as _journal
 from . import planner as _planner
 from .sightings import THREAT
@@ -245,6 +246,8 @@ def write(con: sqlite3.Connection, use: str = "auto", ask: Optional[Callable] = 
         user = "The farm's records:\n" + json.dumps(f, ensure_ascii=False)
         if ask is not None:
             story, by = ask(SYSTEM, user), "test"
+        elif not _ai.on(con):
+            raise _journal.ReaderUnavailable(_ai.OFF_WORDS)
         elif use == "local" or (use == "auto" and _journal.get_model(con) == "local"):
             local = _journal.get_local_model(con)
             if not local:

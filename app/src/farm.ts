@@ -222,6 +222,17 @@ export const answerItem = (s: Settings, item: string, option: string, plants?: s
 
 export const readWaiting = (s: Settings) => call<{ waiting: number }>(s, '/journal/read', { method: 'POST' })
 
+// ---------------------------------------------------------------- Settings › AI: the farm's switch and the farmer's own key
+export type AiKey = { set: boolean; source: 'settings' | 'environment' | 'none'; last4: string }
+export type AiSettings = { on: boolean; key: AiKey; model: string; local_model: string; journal_ai: boolean; on_server?: boolean }
+export const getAi = (s: Settings) => call<AiSettings>(s, '/ai')
+export const setAiOn = (s: Settings, on: boolean) => call<AiSettings>(s, '/ai', { ...json({ on }), method: 'PUT' })
+export const saveAiKey = (s: Settings, key: string) => call<AiSettings>(s, '/ai/key', { ...json({ key }), method: 'PUT' })
+export const forgetAiKey = (s: Settings) => call<AiSettings>(s, '/ai/key', { method: 'DELETE' })
+export const testAiKey = (s: Settings) => call<{ ok: boolean; words: string }>(s, '/ai/key/test', json({}))
+/** Open Settings at a section (e.g. 'ai'), from anywhere in the app. */
+export const openSettings = (section: string) => window.dispatchEvent(new CustomEvent('farmstories:settings', { detail: section }))
+
 export const setReaderModel = (s: Settings, m: { model?: string; local_model?: string; ai?: boolean }) =>
   call<{ model: string; local_model: string; ai: boolean }>(s, '/journal/model', { ...json(m), method: 'PUT' })
 

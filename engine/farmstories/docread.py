@@ -178,6 +178,8 @@ def read(con: sqlite3.Connection, uid: str, media_dir: str, vault_dir: Optional[
     if ask is not None:
         out, by = ask(SYSTEM, _blocks(data, ext, text, q)), "test"
     else:
+        from . import ai as _ai
+        _ai.require(con)
         def local():
             m = _journal.get_local_model(con)
             if not m:
