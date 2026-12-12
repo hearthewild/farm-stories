@@ -52,7 +52,7 @@ PYTHON_SHA256 = {
 # requirements.txt: docs/DEVELOPING.md). A build installs exactly these, never whatever PyPI has that day.
 LOCK = os.path.join(ENGINE, "requirements.lock")
 PIP_LOCKED = ["--only-binary=:all:", "--require-hashes", "-r", LOCK]
-CHECK = ("import farmstories.sync, farmstories.backup, cryptography, rasterio, numpy, pypdf, openpyxl, anthropic, "
+CHECK = ("import farmstories.sync, farmstories.backup, cryptography, rasterio, numpy, pypdf, openpyxl, ezdxf, anthropic, "
          "sqlite3, ssl, zoneinfo; zoneinfo.ZoneInfo('Asia/Kolkata'); "
          "print('engine ok: Python', __import__('platform').python_version(), 'SQLite', sqlite3.sqlite_version)")
 

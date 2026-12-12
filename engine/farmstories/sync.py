@@ -1948,13 +1948,18 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(400, {"error": "that place isn't a latitude and longitude"})
             m = re.fullmatch(r"/map/outlines\?name=([^&]{1,160})", self.path)
             if m:
-                # the outlines in a KML, KMZ or GeoJSON file (the file is the body): only read, nothing is kept until
+                # the outlines in a KML, KMZ, GeoJSON or DXF file (the file is the body): only read, nothing is kept until
                 # the farmer saves one on the map (/map/shapes)
                 raw = self._body(_boundary.MAX_FILE)
                 if raw is None:
                     return
                 try:
-                    return self._send(200, _boundary.read_outlines(raw, unquote(m.group(1))))
+                    near = None
+                    if unquote(m.group(1)).lower().endswith(".dxf"):     # a drawing in a map grid needs the farm's place
+                        here = sync.read(_location.get)
+                        if here.get("lat") is not None:
+                            near = (float(here["lat"]), float(here["lon"]))
+                    return self._send(200, _boundary.read_outlines(raw, unquote(m.group(1)), near))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             m = re.fullmatch(r"/map/(split|merge)|/map/shapes/(areas|spots|lines)/([0-9a-zA-Z_-]{6,64})/revert", self.path)

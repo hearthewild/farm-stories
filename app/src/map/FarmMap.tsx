@@ -22,6 +22,8 @@ import { ThreeDHint } from './ThreeDHint'
 import { PlaceSearch } from './PlaceSearch'
 import { NewPlant } from '../plant/NewPlant'
 import { getContours, type ContourSet } from './drone'
+import Placer, { type Placeable } from './Placer'
+import { openSketch } from './sketch'
 import { contourLabels, contourPaint, contourSummary } from './contourLabels'
 
 type Tool = 'look' | 'area' | 'line' | 'point' | 'plant' | 'move' | 'measure' | 'measure-area' | 'reshape' | 'split' | 'join' | 'drawfor'
@@ -97,6 +99,11 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const [kgis, setKgis] = useState<{ survey: string; mapMiddle: boolean; busy: boolean } | null>(null)
   const [groveIdeas, setGroveIdeas] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  // a sketch (PDF page, photo) to trace over, or a surveyor's drawing in their own grid: being put in its place
+  const [place, setPlace] = useState<Placeable | null>(null)
+  const [placing, setPlacing] = useState(false)
+  const sketchFile = useRef<File | null>(null)
+  const sketchInput = useRef<HTMLInputElement>(null)
   const [joinSet, setJoinSet] = useState<string[]>([])
   const [kinds, setKinds] = useState<Kinds | null>(null)
   const [rev, setRev] = useState(0)
@@ -374,6 +381,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     editor.current?.stop()
     setGroveIdeas(false)
     setTool('look'); setToolFor(null); setDraftSize(''); setNewShape(null); setNewPlant(null); setJoinSet([]); setFileOutlines(null); setFromFile(null); setKgis(null)
+    setPlace((p) => (p?.kind === 'image' && !placing ? p : null))
     ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
   }
   // the corners and edges to snap to: the same list until the farm changes, so the snapper can keep their places
@@ -446,9 +454,38 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     stopTool()
     try {
       const r = await readOutlines(settings, file)
+      if (r.local) {
+        if (lookOf(basemap) !== 'satellite') setBasemap('satellite')
+        setPlace({ kind: 'drawing', shapes: r.local.shapes, lines: r.local.lines, unit: r.local.unit, size: r.local.size_m, notes: r.notes })
+        return
+      }
       if (r.outlines.length === 1 && !r.notes.length) pickOutline(r.outlines[0], true)
       else { setOutlineFind(''); setFileOutlines(r) }
     } catch (e) { setErr((e as Error).message) }
+  }
+  // a placed drawing's shapes: checked and measured by the engine like a file's, then picked the same way
+  const placedShapes = async (fc: GeoJSON.FeatureCollection) => {
+    try {
+      const r = await readOutlines(settings, new File([JSON.stringify(fc)], 'placed.geojson', { type: 'application/geo+json' }))
+      setPlace(null)
+      if (r.outlines) { setOutlineFind(''); setFileOutlines({ outlines: r.outlines, notes: r.notes }) }
+    } catch (e) { setErr((e as Error).message) }
+  }
+  const showSketch = async (file: File, page = 1) => {
+    if (page === 1) stopTool()
+    setErr('')
+    try {
+      const old = place?.kind === 'image' ? place.url : null
+      const sk = await openSketch(file, page)
+      sketchFile.current = file
+      if (lookOf(basemap) !== 'satellite') setBasemap('satellite')
+      setPlace({ kind: 'image', ...sk })
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 2000)
+    } catch (e) { setErr((e as Error).message) }
+  }
+  const closePlace = () => {
+    if (place?.kind === 'image') { const u = place.url; setTimeout(() => URL.revokeObjectURL(u), 2000) }
+    setPlace(null)
   }
   const featureOf = (r: ShapeRef): Feature | undefined => {
     const src = r.table === 'areas' ? data['areas.geojson'] : r.table === 'lines' ? data['lines.geojson'] : data['spots.geojson']
@@ -548,13 +585,14 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   }
 
   // ---- clicks, and dragging a plant or point
-  const stateRef = useRef({ tool, pick, joinSet, shape, live })
-  stateRef.current = { tool, pick, joinSet, shape, live }
+  const stateRef = useRef({ tool, pick, joinSet, shape, live, placing })
+  stateRef.current = { tool, pick, joinSet, shape, live, placing }
   useEffect(() => {
     if (!map) return
     const hits = (pt: maplibregl.PointLike) => map.queryRenderedFeatures(pt, { layers: CLICKABLE.filter((l) => map.getLayer(l)) })
     const click = (e: maplibregl.MapMouseEvent) => {
       const st = stateRef.current
+      if (st.placing) return                  // the clicks are the Placer's
       if (st.tool === 'plant') {
         setNewPlant({ lon: e.lngLat.lng, lat: e.lngLat.lat })
         ;(map.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }, properties: {} }] })
@@ -600,6 +638,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           { type: 'Feature', geometry: { type: 'Point', coordinates: [e.lngLat.lng, e.lngLat.lat] }, properties: {} }] })
         return
       }
+      if (st.placing) return
       if (st.tool === 'look' || st.tool === 'move' || st.tool === 'join') {
         const hs = hits(e.point)
         const on = st.tool === 'move' ? hs.some((x) => x.layer.id === 'plants' || x.layer.id === 'points') : hs.length > 0
@@ -625,7 +664,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     // right-click: a small menu of what to do with the plant (or shape) under the mouse
     const ctx = (e: maplibregl.MapMouseEvent) => {
       const st = stateRef.current
-      if (st.tool !== 'look' || st.pick) return
+      if (st.tool !== 'look' || st.pick || st.placing) return
       e.preventDefault()
       const hs = hits(e.point)
       const plant = hs.find((x) => x.properties?.last_planting_uid)
@@ -732,15 +771,20 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           {toolBtn('line', 'Line', 'Draw a line: a fence, path, pipe, swale…', 'M4 19L10 9l4 5 6-10')}
           {toolBtn('point', 'Point', 'Mark a point: a tank, valve, hive, gate…', 'M12 21s-6-6.5-6-11a6 6 0 1112 0c0 4.5-6 11-6 11zM12 12a2 2 0 100-4 2 2 0 000 4z')}
           <button onClick={() => fileInput.current?.click()} disabled={!live}
-            title="Bring in an outline from a file: KML or KMZ (Google Earth, Bhuvan, Karnataka's village maps) or GeoJSON (QGIS). Read on this farm's own computer; only the outline you save is kept.">
+            title="Bring in an outline from a file: KML or KMZ (Google Earth, Bhuvan, Karnataka's village maps), GeoJSON (QGIS) or a surveyor's CAD drawing (DXF). Read on this farm's own computer; only the outline you save is kept.">
             <svg viewBox="0 0 24 24" aria-hidden><path d="M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M9 14l3 3 3-3" /></svg><span>File</span></button>
+          <button className={place?.kind === 'image' ? 'on' : ''} onClick={() => sketchInput.current?.click()}
+            title="Trace over a sketch of the land: a PDF (FMB, village map, a surveyor's plan) or a photo of a paper sketch. You put it in its place by two points; it's shown on this computer only and isn't kept.">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M4 4h16v16H4zM4 15l5-5 4 4 3-3 4 4M8 20l4-6" /></svg><span>Sketch</span></button>
+          <input ref={sketchInput} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void showSketch(f) }} />
           <button className={kgis ? 'on' : ''} onClick={() => { if (kgis) stopTool(); else { stopTool(); setKgis({ survey: '', mapMiddle: false, busy: false }) } }} disabled={!live}
             title="Karnataka only: find a survey number's outline on K-GIS (Government of Karnataka). Nothing is sent until you press its button.">
             <svg viewBox="0 0 24 24" aria-hidden><path d="M4 5h16v14H4zM8 9h3M8 13h8M15 9h1" /></svg><span>Survey no.</span></button>
           <button className={groveIdeas ? 'on' : ''} onClick={() => { const on = !groveIdeas; stopTool(); setGroveIdeas(on) }} disabled={!live}
             title="Suggest groves from the plants standing together, or blocks from the lie of the land. Nothing is saved until you add them.">
             <svg viewBox="0 0 24 24" aria-hidden><path d="M7 14a4 4 0 118 0M12 18v3M5 21h14M17 6l1-2 1 2 2 1-2 1-1 2-1-2-2-1z" /></svg><span>Groves</span></button>
-          <input ref={fileInput} type="file" hidden accept=".kml,.kmz,.geojson,.json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/geo+json"
+          <input ref={fileInput} type="file" hidden accept=".kml,.kmz,.geojson,.json,.dxf,.dwg,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz,application/geo+json"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void openFile(f) }} />
           {toolBtn('plant', 'Plant', 'Add a plant where you click', 'M12 21V11M12 11c0-4 3-7 7-7 0 4-3 7-7 7zM12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z')}
           {toolBtn('move', 'Move', 'Drag a plant or a point to where it really is', 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3')}
@@ -782,6 +826,10 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
             <p className="hint">The button sends {kgis.mapMiddle ? 'the middle of the map' : 'the farm’s place'} (to find the village) and this survey number to K-GIS, over the internet. The outline found is for your records, not for legal use; the survey number isn’t kept with it.</p>
             <div className="sp-row"><button className="solid" disabled={!/\d/.test(kgis.survey) || kgis.busy} aria-busy={kgis.busy}>{kgis.busy ? 'Asking K-GIS…' : 'Send to K-GIS and find it'}</button><button type="button" className="ghost" onClick={stopTool}>Cancel</button></div>
           </form>
+        )}
+        {place && map && (
+          <Placer key={place.kind === 'image' ? 'sketch' : 'drawing'} map={map} item={place} onPlacing={setPlacing} onClose={closePlace} onShapes={placedShapes}
+            onPage={(n) => sketchFile.current && void showSketch(sketchFile.current, n)} />
         )}
         {groveIdeas && (
           <GroveSuggest settings={settings} map={map} onCancel={stopTool}

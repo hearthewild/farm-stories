@@ -1,5 +1,19 @@
 # What changed
 
+## Next
+
+**Trace over a sketch of the land** (desktop map, **Sketch**): a PDF (an FMB, a village map, a surveyor's plan) or a
+photo of a paper sketch. Put it in its place with two points (click a corner on the sketch, then where it really is;
+then a second one), make it see-through, and draw the boundary and plots over it. Shown on this computer only; the
+sketch isn't kept.
+
+**A surveyor's CAD drawing (DXF)** comes in with **File**, like a KML: its closed shapes (lines drawn one by one are
+joined), with their layer names. In UTM near the farm it goes straight to its place; in the surveyor's own grid you
+place it with two points, at its real size. AutoCAD's own DWG format can't be read: the app asks for a DXF.
+
+**Phone: irrigation zones look as on the desktop**: a faint wash and a thin dashed edge, no name, so they no longer
+look like plots.
+
 ## 0.9.5 (beta)
 
 **Phone: choose the map's kinds one by one** (☰ on the map): each kind of area (boundary, plots, groves, beds,

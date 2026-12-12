@@ -53,8 +53,24 @@ papers and is never sent anywhere unless the farmer presses a button that says s
   area's name when it is saved, so it doesn't end up outside the vault.
 - **Works offline:** once the outline is in, nothing else is needed. The download from a portal is a one-time step
   the farmer does themselves.
-- **Where there is only a PDF** (Kerala, Maharashtra, Tamil Nadu): draw over the satellite picture with the PDF
-  beside you, or walk the boundary with the phone's GPS. Tracing over a placed PDF could come later.
+- **Where there is only a PDF or a paper sketch** (Kerala, Maharashtra, Tamil Nadu's FMB, a surveyor's plan):
+  **Map › Sketch** shows a PDF page or a photo of the sketch on the map. The farmer puts it in its place with two
+  points (a corner on the sketch, then where it really is; then a second), which moves, turns and sizes it; makes it
+  see-through; and draws the boundary and plots over it with Area and Line. pdf.js (Mozilla, Apache-2.0) draws the
+  PDF on the farm's own computer; the sketch is only shown, never kept or sent. A photo's sideways turn (EXIF) is
+  followed. Or walk the boundary with the phone's GPS.
+- **A surveyor's CAD drawing (DXF)**: **Map › File** reads it with ezdxf (MIT) in the engine. Closed polylines,
+  circles and lines drawn one by one that close a loop become outlines, named by their layer ("BOUNDARY", "PLOT").
+  The drawing's unit comes from the file ($INSUNITS; metres when it doesn't say, and the app says so). Where it goes:
+  - in **UTM** (WGS 84) within 40 km of the farm's place (the farm's zone or one either side): straight to its place;
+  - in **latitude and longitude** near the farm: the same;
+  - in the **surveyor's own grid** (or with no farm place set): the farmer places it with the same two points, at its
+    real size (only moved and turned; untick to let it be sized too, and the app says how far it had to be stretched).
+  Then its shapes are offered like a file's outlines. A layer name that looks like a survey number is treated the
+  same way as in a KML.
+- **AutoCAD's own DWG** is a closed format with no permissively licensed reader: the app asks for a DXF (every CAD
+  program saves one). LibreDWG (GPL-3, compatible with the AGPL) could come later if farmers ask, but it would have
+  to be built for each platform and struggles with newer DWG versions.
 
 ## Karnataka: "Find by survey number" (built)
 
@@ -78,8 +94,8 @@ redistributes the data.
 
 ## Later
 
-Tracked in [issue #44](https://github.com/hearthewild/farm-stories/issues/44) (more states, Karnataka's subdivisions,
-tracing over a PDF sketch); comments there with a state's service and its terms are welcome.
+Tracked in [issue #44](https://github.com/hearthewild/farm-stories/issues/44) (more states, Karnataka's subdivisions);
+tracing over a PDF sketch and DXF drawings are built. Comments there with a state's service and its terms are welcome.
 
 Ask TNGIS (through the contact page on its site) whether a parcel service could be approved for a free farm-records app. Any
 other state that publishes a documented parcel service could be added the same way, **for that state only**, with

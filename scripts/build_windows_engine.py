@@ -38,7 +38,7 @@ EMBED_SHA256 = {
 }
 # The engine's packages and all they need, each pinned with its hashes (docs/DEVELOPING.md)
 LOCK = os.path.join(ENGINE, "requirements.lock")
-CHECK = ("import farmstories.sync, farmstories.backup, cryptography, rasterio, numpy, pypdf, openpyxl, anthropic, "
+CHECK = ("import farmstories.sync, farmstories.backup, cryptography, rasterio, numpy, pypdf, openpyxl, ezdxf, anthropic, "
          "sqlite3, ssl, zoneinfo; zoneinfo.ZoneInfo('Asia/Kolkata'); "
          "print('engine ok: Python', __import__('platform').python_version(), 'SQLite', sqlite3.sqlite_version)")
 

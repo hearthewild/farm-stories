@@ -294,9 +294,11 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : { center: [76.5, 12.5], zoom: 6 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
         <GeoJSONSource id="areas" data={shownData.areas as any}>
-          <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['case', ['==', ['get', 'layer'], 'land'], 0.08, 0.28] }} />
-          <Layer id="areas-edge" type="line" paint={{ 'line-color': colour('layer'), 'line-width': ['case', ['==', ['get', 'layer'], 'land'], 3, 1.5] }} />
-          <Layer id="areas-name" type="symbol" minzoom={16} layout={{ 'text-field': ['coalesce', ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'] }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
+          <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['match', ['get', 'layer'], 'land', 0.08, 'irrigation_zone', 0.06, 0.28] }} />
+          {/* irrigation zones as on the desktop: a faint wash and a thin dashed edge, no name, so they don't look like plots */}
+          <Layer id="areas-edge" type="line" filter={['!=', ['get', 'layer'], 'irrigation_zone']} paint={{ 'line-color': colour('layer'), 'line-width': ['case', ['==', ['get', 'layer'], 'land'], 3, 1.5] }} />
+          <Layer id="zones-edge" type="line" filter={['==', ['get', 'layer'], 'irrigation_zone']} paint={{ 'line-color': '#2878b5', 'line-width': 1.2, 'line-dasharray': [1, 1.5] }} />
+          <Layer id="areas-name" type="symbol" minzoom={16} filter={['!=', ['get', 'layer'], 'irrigation_zone']} layout={{ 'text-field': ['coalesce', ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'] }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
         </GeoJSONSource>
         <GeoJSONSource id="lines" data={shownData.lines as any}>
           <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />

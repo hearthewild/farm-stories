@@ -132,17 +132,30 @@ def is_kml(data: bytes, name: str) -> bool:
     return b"<kml" in data[:4096] or data.lstrip()[:1] == b"<"
 
 
-def read_outlines(data: bytes, name: str) -> Dict[str, Any]:
-    """The outlines in a KML, KMZ or GeoJSON file, each with its size, largest first. Raises ValueError, in plain
-    words, when the file can't be read or holds no outline."""
+def read_outlines(data: bytes, name: str, near: Optional[Tuple[float, float]] = None) -> Dict[str, Any]:
+    """The outlines in a KML, KMZ, GeoJSON or DXF file, each with its size, largest first. Raises ValueError, in
+    plain words, when the file can't be read or holds no outline. A DXF in a surveyor's own grid comes back as
+    {"local": ...} instead, for the map to place (see drawing.py); `near` is the farm's (lat, lon), to tell."""
     if not data:
         raise ValueError("that file is empty")
+    low = name.lower()
+    if low.endswith(".dwg") or data[:4] in (b"AC10", b"AC15", b"AC18", b"AC21", b"AC24", b"AC27", b"AC32"):
+        raise ValueError("that's AutoCAD's own DWG format, which the app can't read: ask the surveyor for a DXF "
+                         "(every CAD program saves one: File › Save As › DXF)")
+    if low.endswith(".dxf"):
+        from . import drawing
+        return drawing.read_drawing(data, near)
     try:
         found = list(_kml_outlines(data, name) if is_kml(data, name) else _geojson_outlines(data))
     except ValueError:
         raise                       # already in plain words
     except Exception:  # noqa: BLE001 - a broken zip, a strange encoding: say so plainly
-        raise ValueError("that file couldn't be read: is it a KML, KMZ or GeoJSON?")
+        raise ValueError("that file couldn't be read: is it a KML, KMZ, GeoJSON or DXF?")
+    return finish_outlines(found)
+
+
+def finish_outlines(found: List[Tuple[Optional[str], List[List[float]], int]], extra: Optional[List[str]] = None) -> Dict[str, Any]:
+    """(name, ring in longitude and latitude, holes) to the list the map offers: checked, measured, largest first."""
     outs: List[Dict[str, Any]] = []
     skipped = holes = 0
     for label, ring, h in found:
@@ -173,4 +186,4 @@ def read_outlines(data: bytes, name: str) -> Dict[str, Any]:
         notes.append("%d shape%s too small or broken to use" % (skipped, "" if skipped == 1 else "s"))
     if holes:
         notes.append("holes inside an outline aren't kept: draw them as their own areas")
-    return {"outlines": outs, "notes": notes}
+    return {"outlines": outs, "notes": (extra or []) + notes}

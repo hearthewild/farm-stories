@@ -692,11 +692,13 @@ export const plantHere = (s: Settings, b: NewPlantBody) =>
 export const getFields = (s: Settings, layer: string) => call<{ fields: FieldDef[] }>(s, `/map/fields/${encodeURIComponent(layer)}`)
 export const setFields = (s: Settings, layer: string, fields: FieldDef[], geometry: string) =>
   call<{ fields: FieldDef[] }>(s, `/map/fields/${encodeURIComponent(layer)}`, { ...json({ fields, geometry }), method: 'PUT' })
-/** An outline found in a KML, KMZ or GeoJSON file. `survey_like`: its name looks like a survey number (private). */
+/** An outline found in a KML, KMZ, GeoJSON or DXF file. `survey_like`: its name looks like a survey number (private). */
 export type FileOutline = { name: string | null; survey_like: boolean; geometry: Geom; area_m2: number; perimeter_m: number; huge: boolean }
 /** The outlines in a boundary file (the file is the body). Only read: nothing is kept until one is saved with saveShape. */
+/** A surveyor's drawing (DXF) in their own grid: its closed shapes in metres, for the map to place (map/Placer.tsx). */
+export type LocalDrawing = { unit: string; shapes: { name: string | null; ring: number[][]; area_m2: number }[]; lines: number[][][]; size_m: number[] }
 export const readOutlines = (s: Settings, f: File) =>
-  call<{ outlines: FileOutline[]; notes: string[] }>(s, `/map/outlines?name=${encodeURIComponent(f.name || 'boundary.kml')}`,
+  call<{ outlines: FileOutline[]; notes: string[]; local?: undefined } | { local: LocalDrawing; notes: string[]; outlines?: undefined }>(s, `/map/outlines?name=${encodeURIComponent(f.name || 'boundary.kml')}`,
     { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } })
 /** Karnataka only: a survey number's outline from K-GIS. Sends the farm's place (or lat/lon, the middle of the map)
  * and the survey number to K-GIS, so it is asked only on a button that says so. */

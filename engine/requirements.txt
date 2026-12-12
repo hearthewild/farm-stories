@@ -5,6 +5,7 @@ cryptography; sys_platform != "darwin" or platform_machine != "x86_64"
 cryptography<49; sys_platform == "darwin" and platform_machine == "x86_64"
 pypdf            # BSD-3-Clause: the text in a PDF, for the laptop model
 openpyxl         # MIT: the cells in a spreadsheet, for the laptop model
+ezdxf            # MIT: a surveyor's CAD drawing (DXF), for the farm's boundary
 rasterio         # BSD-3-Clause (its wheels carry GDAL and PROJ, both MIT): drone photo maps and surface models
 numpy            # BSD-3-Clause: the same, for the pixels
 tzdata           # Apache-2.0: time zone names (Asia/Kolkata); Windows has none of its own, and the bundled engines

@@ -40,11 +40,16 @@ class KgisError(Exception):
 
 
 def utm43n_to_lonlat(e: float, n: float) -> Tuple[float, float]:
-    """UTM zone 43 North (WGS 84) to longitude and latitude: the usual series, right to well under a metre."""
+    """UTM zone 43 North (WGS 84) to longitude and latitude."""
+    return utm_to_lonlat(e, n, 43)
+
+
+def utm_to_lonlat(e: float, n: float, zone: int, south: bool = False) -> Tuple[float, float]:
+    """UTM (WGS 84) to longitude and latitude: the usual series, right to well under a metre."""
     a, f, k0 = 6378137.0, 1 / 298.257223563, 0.9996
     e2 = f * (2 - f)
     ep2 = e2 / (1 - e2)
-    x, m = e - 500000.0, n / k0
+    x, m = e - 500000.0, (n - (10_000_000.0 if south else 0.0)) / k0
     mu = m / (a * (1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256))
     e1 = (1 - math.sqrt(1 - e2)) / (1 + math.sqrt(1 - e2))
     p1 = (mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * math.sin(2 * mu) + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * math.sin(4 * mu)
@@ -56,7 +61,7 @@ def utm43n_to_lonlat(e: float, n: float) -> Tuple[float, float]:
     d = x / (n1 * k0)
     lat = p1 - (n1 * t / r1) * (d ** 2 / 2 - (5 + 3 * t1 + 10 * c1 - 4 * c1 ** 2 - 9 * ep2) * d ** 4 / 24
                                + (61 + 90 * t1 + 298 * c1 + 45 * t1 ** 2 - 252 * ep2 - 3 * c1 ** 2) * d ** 6 / 720)
-    lon = 75.0 + math.degrees((d - (1 + 2 * t1 + c1) * d ** 3 / 6
+    lon = zone * 6 - 183.0 + math.degrees((d - (1 + 2 * t1 + c1) * d ** 3 / 6
                                + (5 - 2 * c1 + 28 * t1 - 3 * c1 ** 2 + 8 * ep2 + 24 * t1 ** 2) * d ** 5 / 120) / c)
     return lon, math.degrees(lat)
 

@@ -1817,6 +1817,9 @@ button.ghost[aria-busy="true"]::after { border-color: var(--brand); border-right
 .fm-err { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: 62px; max-width: 480px; padding: 10px 14px; color: var(--vermilion); display: flex; gap: 8px; align-items: flex-start; }
 .fm-form { position: absolute; z-index: 5; top: 62px; right: 52px; width: 300px; padding: 14px 16px; display: grid; gap: 8px; }
 .fm-form h3 { margin: 0; font: 600 1.125rem var(--title); color: var(--brand); }
+/* a placed sketch: a small card out of the drawing hint's way, low on the right */
+.fm-placer.placed { top: auto; bottom: 110px; width: 250px; padding: 10px 12px; gap: 6px; }
+.fm-placer.placed h3 { font-size: 1rem; }
 .fm-outlines { display: grid; gap: 4px; max-height: 260px; overflow: auto; }
 .fm-outlines button { text-align: left; }
 .fm-form label, .sp-form label { display: grid; gap: 3px; font-size: .875rem; color: var(--muted); }
