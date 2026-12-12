@@ -2,6 +2,14 @@
 
 ## Next
 
+**Computer models: delete and update.** Settings › AI lists every model installed on the computer, with its size and
+whether it's in use. **Delete…** removes one after asking. Once a day Farm Stories asks Ollama's library whether a
+newer version is out (a few hundred bytes); if so, an **Update** button appears. **Update models by themselves** is
+there too, off unless you turn it on, since an update can be several GB.
+
+**Sketch: turn, size and move it by hand.** Besides the two-point placing, a sketch can now be turned (a slider and
+1° or 5° steps), made bigger or smaller, and dragged into place, before or after the two points.
+
 **Settings › AI at a glance.** A "who does what" table lists every part of the app that can use AI (journal,
 Planner's helper, Plan my farm, farm story, certification ideas, reading papers) and the AI it uses now, under one
 default for the farm and what to do when Claude can't be reached. The offline models are here too: which are

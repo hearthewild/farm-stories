@@ -573,8 +573,13 @@ export type FarmOSStatus = {
 }
 export const getOfflineAI = (s: Settings) => call<OfflineAI>(s, '/journal/offline-ai')
 /** Download one model through Ollama: only after the farmer said yes to the size and the data use. */
-export const pullModel = (s: Settings, model: string) =>
-  call<OfflineAI['pull']>(s, '/journal/offline-ai/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, confirm: true }) })
+export const pullModel = (s: Settings, model: string, update = false) =>
+  call<OfflineAI['pull']>(s, '/journal/offline-ai/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, confirm: true, update }) })
+/** Remove an installed model: only after the farmer said yes. */
+export const deleteModel = (s: Settings, model: string) =>
+  call<{ deleted: string }>(s, '/journal/offline-ai/delete', json({ model, confirm: true }))
+/** Look for newer versions now ({check: true}) or set whether they're fetched by themselves ({auto}). */
+export const modelUpdates = (s: Settings, b: { check?: boolean; auto?: boolean }) => call<OfflineAI>(s, '/journal/offline-ai/updates', json(b))
 export const getFarmOS = (s: Settings) => call<FarmOSStatus>(s, '/import/farmos')
 export const startFarmOS = (s: Settings, url: string, username: string, password: string) =>
   call<FarmOSStatus>(s, '/import/farmos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, username, password }) })

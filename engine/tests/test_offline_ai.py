@@ -196,3 +196,58 @@ class WaitsQuietlyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstalledModelsTest(unittest.TestCase):
+    """Deleting a model and looking for newer versions: only on a yes, and nothing downloads by itself unless chosen."""
+
+    def setUp(self):
+        self.con = sqlite3.connect(":memory:")
+        self.con.execute("CREATE TABLE farm_meta (key TEXT PRIMARY KEY, value TEXT)")
+        offline_ai.UPDATES = offline_ai.Updates()
+
+    def test_library_address(self):
+        self.assertEqual(offline_ai._manifest_url("qwen3:14b"), offline_ai.REGISTRY + "library/qwen3/manifests/14b")
+        self.assertEqual(offline_ai._manifest_url("llama3.2"), offline_ai.REGISTRY + "library/llama3.2/manifests/latest")
+        self.assertEqual(offline_ai._manifest_url("someone/model:7b"), offline_ai.REGISTRY + "someone/model/manifests/7b")
+        self.assertIsNone(offline_ai._manifest_url("hf.co/x/y:q4"))
+
+    def test_newer_version_is_a_different_fingerprint(self):
+        have = [{"name": "qwen3:14b", "digest": "aaa", "size_gb": 9.3}, {"name": "llama3.2:latest", "digest": "bbb", "size_gb": 2}]
+        newer = offline_ai.UPDATES.check(force=True, have=have, fetch=lambda url: "aaa" if "qwen3" in url else "ccc")
+        self.assertEqual(newer, {"qwen3:14b": False, "llama3.2:latest": True})
+        st = offline_ai.UPDATES.state()
+        self.assertTrue(st["checked"])
+        self.assertEqual(st["error"], "")
+        # within a day nothing is asked again
+        self.assertEqual(offline_ai.UPDATES.check(have=have, fetch=lambda url: self.fail("asked again")), newer)
+
+    def test_library_unreachable_says_so(self):
+        have = [{"name": "qwen3:14b", "digest": "aaa", "size_gb": 9.3}]
+        offline_ai.UPDATES.check(force=True, have=have, fetch=lambda url: None)
+        self.assertIn("Couldn't reach", offline_ai.UPDATES.state()["error"])
+        self.assertIsNone(offline_ai.UPDATES.state()["checked"])
+
+    def test_automatic_updates_are_off_unless_chosen(self):
+        self.assertFalse(offline_ai.auto_updates(self.con))
+        offline_ai.set_auto_updates(self.con, True)
+        self.assertTrue(offline_ai.auto_updates(self.con))
+        offline_ai.set_auto_updates(self.con, False)
+        self.assertFalse(offline_ai.auto_updates(self.con))
+
+    def test_delete_needs_a_yes_and_unchooses_the_model(self):
+        gone = []
+        with self.assertRaises(ValueError):
+            offline_ai.delete(self.con, "qwen3:14b", False, run=gone.append)
+        self.assertEqual(gone, [])
+        journal.set_local_model(self.con, "qwen3:14b")
+        offline_ai.delete(self.con, "qwen3:14b", True, run=gone.append)
+        self.assertEqual(gone, ["qwen3:14b"])
+        self.assertIsNone(self.con.execute("SELECT 1 FROM farm_meta WHERE key='journal_local_model'").fetchone())
+
+    def test_update_of_an_installed_model(self):
+        ran = threading.Event()
+        st = offline_ai.Pull().start("llama3.2:latest", True, sysinfo={"ram_gb": 32, "disk_free_gb": 100},
+                                     run=lambda m: ran.set(), update=True)
+        self.assertEqual(st["model"], "llama3.2:latest")
+        self.assertTrue(ran.wait(2))

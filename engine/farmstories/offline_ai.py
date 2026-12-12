@@ -4,8 +4,15 @@ The journal and the Planner read with a model on the computer that runs the engi
 Farm Stories never downloads a model on its own: `pull` runs only when the farmer presses the button, after seeing the
 size, the data warning and what this computer can manage.
 
-  GET  /journal/offline-ai        check(): Ollama, the models there, this computer's memory and disk, each model's fit
-  POST /journal/offline-ai/pull   {model, confirm: true}: download one model from the table, in the background
+  GET  /journal/offline-ai          check(): Ollama, the models there, this computer's memory and disk, each model's fit
+  POST /journal/offline-ai/pull     {model, confirm: true}: download one model from the table, in the background;
+                                    {model, confirm: true, update: true}: fetch a newer version of an installed one
+  POST /journal/offline-ai/delete   {model, confirm: true}: remove an installed model, only when asked
+  POST /journal/offline-ai/updates  {check: true}: ask Ollama's library now; {auto: true|false}: the farm's choice
+
+Updates: once a day (and when asked) the engine asks Ollama's library for each installed model's fingerprint, a few
+hundred bytes; a different one means a newer version. It is downloaded only when the farmer presses Update, or by
+itself when they turned on "Update models by themselves" (off unless chosen: an update can be several GB).
 """
 from __future__ import annotations
 
@@ -46,6 +53,10 @@ INSTALL = [
     "Install it like any other app and open it once: it then runs quietly in the background.",
     "Come back here and press Check again.",
 ]
+
+
+REGISTRY = "https://registry.ollama.ai/v2/"
+UPDATE_EVERY_S = 24 * 3600
 
 
 def row(model: str) -> Optional[Dict[str, Any]]:
@@ -199,15 +210,21 @@ class Pull:
             self.state.update(kw)
 
     def start(self, model: str, confirm: bool, sysinfo: Optional[Dict[str, Any]] = None,
-              run: Optional[Any] = None) -> Dict[str, Any]:
+              run: Optional[Any] = None, update: bool = False) -> Dict[str, Any]:
         m = row(model)
+        if update:                       # a newer version of a model already here (any model Ollama has)
+            have = {x["name"]: x for x in installed()} if run is None else {model: {"size_gb": 0}}
+            if model not in have:
+                raise ValueError("that model isn't installed")
+            m = m or {"model": model, "download_gb": have[model]["size_gb"]}
         if not m:
             raise ValueError("choose one of the models listed")
         if not confirm:
             raise ValueError("nothing downloads without your yes: press Download again to confirm")
-        f = fit(m, sysinfo if sysinfo is not None else system())
-        if not f["disk_ok"]:
-            raise ValueError(f["words"])
+        if not update:                   # an update only fetches what changed, and the model already runs here
+            f = fit(m, sysinfo if sysinfo is not None else system())
+            if not f["disk_ok"]:
+                raise ValueError(f["words"])
         if run is None and not ollama()["running"]:
             raise ValueError("Ollama isn't running on this computer: open it, then try again")
         with self.lock:
@@ -235,12 +252,159 @@ class Pull:
                               **({"completed": int(msg["completed"]), "total": int(msg["total"])}
                                  if msg.get("total") else {}))
             self._set(running=False, done=True, status="success")
+            UPDATES.forget(model)
         except Exception as ex:   # noqa: BLE001 - every failure becomes words on the page
             self._set(running=False, error="The download stopped: %s. Press Download to carry on where it "
                                            "left off." % (str(ex) or ex.__class__.__name__))
 
 
 PULL = Pull()
+
+
+# ------------------------------------------------------------------ installed models: delete, and newer versions
+
+def installed() -> List[Dict[str, Any]]:
+    """The models Ollama has: name, size and fingerprint (digest)."""
+    try:
+        with urllib.request.urlopen(_journal.OLLAMA + "/api/tags", timeout=3) as r:
+            ms = json.loads(r.read()).get("models", [])
+    except (OSError, ValueError):
+        return []
+    return sorted(({"name": m["name"], "size_gb": round(int(m.get("size") or 0) / GB, 1), "digest": m.get("digest") or ""}
+                   for m in ms), key=lambda x: x["name"])
+
+
+def _manifest_url(name: str) -> Optional[str]:
+    """Where Ollama's library keeps a model's manifest: qwen3:14b -> library/qwen3/manifests/14b."""
+    base, _, tag = name.partition(":")
+    if not base or "." in base.split("/")[0] and "/" in base:        # another registry: not checked
+        return None
+    path = base if "/" in base else "library/" + base
+    return REGISTRY + "%s/manifests/%s" % (path, tag or "latest")
+
+
+def latest_digest(name: str, fetch: Optional[Any] = None) -> Optional[str]:
+    """The fingerprint of the newest version in Ollama's library (None if it couldn't be asked)."""
+    url = _manifest_url(name)
+    if not url:
+        return None
+    if fetch:
+        return fetch(url)
+    import hashlib
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.docker.distribution.manifest.v2+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            head = r.headers.get("ollama-content-digest")
+            body = r.read()
+        return (head or hashlib.sha256(body).hexdigest()).replace("sha256:", "")
+    except (OSError, ValueError):
+        return None
+
+
+class Updates:
+    """Which installed models have a newer version, asked at most once a day unless the farmer asks."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.newer: Dict[str, bool] = {}
+        self.checked = 0.0
+        self.error = ""
+
+    def forget(self, model: str) -> None:
+        with self.lock:
+            self.newer.pop(model, None)
+
+    def check(self, force: bool = False, have: Optional[List[Dict[str, Any]]] = None,
+              fetch: Optional[Any] = None) -> Dict[str, bool]:
+        import time
+        with self.lock:
+            if not force and time.time() - self.checked < UPDATE_EVERY_S:
+                return dict(self.newer)
+        have = installed() if have is None else have
+        newer, asked, failed = {}, 0, 0
+        for m in have:
+            d = latest_digest(m["name"], fetch)
+            if d is None:
+                failed += 1
+                continue
+            asked += 1
+            newer[m["name"]] = bool(m["digest"]) and d != m["digest"]
+        with self.lock:
+            self.newer = newer
+            self.checked = time.time() if asked or not have else self.checked
+            self.error = "Couldn't reach Ollama's library to look for updates." if failed and not asked else ""
+            return dict(self.newer)
+
+    def state(self) -> Dict[str, Any]:
+        import datetime as _dt
+        with self.lock:
+            at = _dt.datetime.fromtimestamp(self.checked, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if self.checked else None
+            return {"newer": dict(self.newer), "checked": at, "error": self.error}
+
+
+UPDATES = Updates()
+
+
+def auto_updates(con: Any) -> bool:
+    """Whether the farmer chose to have models updated by themselves (off unless chosen)."""
+    r = con.execute("SELECT value FROM farm_meta WHERE key='ai_model_updates'").fetchone()
+    return bool(r and r[0] == "auto")
+
+
+def set_auto_updates(con: Any, yes: bool) -> bool:
+    con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('ai_model_updates', ?)", ("auto" if yes else "ask",))
+    con.commit()
+    return yes
+
+
+def delete(con: Any, model: str, confirm: bool, run: Optional[Any] = None) -> Dict[str, Any]:
+    """Remove an installed model from Ollama, only on the farmer's yes. A model the farm had chosen is unchosen, so
+    the best one left (if any) is used instead."""
+    model = (model or "").strip()
+    if not confirm:
+        raise ValueError("nothing is deleted without your yes: press Delete again to confirm")
+    if PULL.status().get("running") and PULL.status().get("model") == model:
+        raise ValueError("this model is downloading: wait for it to finish first")
+    if run is None:
+        if model not in [m["name"] for m in installed()]:
+            raise ValueError("that model isn't installed")
+        req = urllib.request.Request(_journal.OLLAMA + "/api/delete", method="DELETE",
+                                     data=json.dumps({"model": model}).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30):
+                pass
+        except OSError as ex:
+            raise ValueError("Ollama couldn't delete it: %s" % ex)
+    else:
+        run(model)
+    if con is not None:
+        r = con.execute("SELECT value FROM farm_meta WHERE key='journal_local_model'").fetchone()
+        if r and r[0] == model:
+            con.execute("DELETE FROM farm_meta WHERE key='journal_local_model'")
+            con.commit()
+    UPDATES.forget(model)
+    return {"deleted": model}
+
+
+def daily(con_fn: Any) -> None:
+    """Once a day: look for newer versions; when the farm chose it, fetch them one at a time."""
+    if not ollama()["running"]:
+        return
+    newer = UPDATES.check()
+    con = con_fn()
+    try:
+        auto = auto_updates(con)
+    finally:
+        con.close()
+    if auto and not PULL.status().get("running"):
+        for name, yes in sorted(newer.items()):
+            if yes:
+                try:
+                    PULL.start(name, True, update=True)
+                    print("offline AI: updating %s by itself (the farm chose automatic updates)" % name)
+                except ValueError as ex:
+                    print("offline AI: couldn't update %s: %s" % (name, ex))
+                break
 
 
 def check(con: Any = None) -> Dict[str, Any]:
@@ -251,6 +415,12 @@ def check(con: Any = None) -> Dict[str, Any]:
     fits = [fit(m, s) for m in MODELS]
     for f in fits:
         f["installed"] = any(h == f["model"] or h.startswith(f["model"] + "-") for h in have)
+    chosen = _journal.get_local_model(con) if con is not None and have else ""
+    up = UPDATES.state()
+    here = [dict(m, listed=bool(row(m["name"])), in_use=m["name"] == chosen, newer=up["newer"].get(m["name"]))
+            for m in installed()] if o["running"] else []
+    for m in here:
+        m.pop("digest", None)
     return {"ollama": o, "installed": have, "system": s, "models": fits, "suggest": suggest(fits),
-            "heavy": HEAVY, "data": DATA, "install_steps": INSTALL, "pull": PULL.status(),
-            "chosen": _journal.get_local_model(con) if con is not None and have else ""}
+            "heavy": HEAVY, "data": DATA, "install_steps": INSTALL, "pull": PULL.status(), "chosen": chosen,
+            "here": here, "updates": dict(up, auto=auto_updates(con) if con is not None else False, newer=None)}

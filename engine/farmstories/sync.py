@@ -838,6 +838,20 @@ class FarmSync:
                     return
         self._watch(loop)
 
+    def watch_models(self) -> None:
+        """Once a day: look for newer versions of the computer models, and fetch them if the farm chose that."""
+        def loop() -> None:
+            if self.stopping.wait(120):      # let the farm open first
+                return
+            while not self.stopping.is_set():
+                try:
+                    _offline_ai.daily(self._con)
+                except Exception as ex:  # never stops the engine; tried again tomorrow
+                    print("offline AI updates: %s" % ex)
+                if self.stopping.wait(6 * 3600):
+                    return
+        self._watch(loop)
+
     def watch_birds(self) -> None:
         """Keep the birds up to date by themselves: the farm's recorders every 10 minutes, Hear The Wild every hour."""
         def loop() -> None:
@@ -1262,6 +1276,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         sync.watch_backup()
     if not copy:
         sync.watch_inat()
+        sync.watch_models()
     if not remote and not copy:
         sync.watch_satellite()
 
@@ -2285,15 +2300,32 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_planner.to_planner, m.group(1), items))
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/journal/offline-ai/pull":   # {model, confirm: true}: only when the farmer asks
+            if self.path == "/journal/offline-ai/pull":   # {model, confirm: true[, update: true]}: only when the farmer asks
                 if not self._farm_computer():
                     return self._send(403, {"error": "Set up offline AI on the farm's computer."})
                 body = self._json()
                 if body is None:
                     return
                 try:
-                    return self._send(202, _offline_ai.PULL.start(str(body.get("model") or ""), body.get("confirm") is True))
+                    return self._send(202, _offline_ai.PULL.start(str(body.get("model") or ""), body.get("confirm") is True,
+                                                                  update=body.get("update") is True))
                 except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
+            if self.path in ("/journal/offline-ai/delete", "/journal/offline-ai/updates"):   # only when the farmer asks
+                if not self._farm_computer():
+                    return self._send(403, {"error": "Set up offline AI on the farm's computer."})
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    if self.path.endswith("/delete"):
+                        return self._send(200, sync.write(_offline_ai.delete, str(body.get("model") or ""), body.get("confirm") is True))
+                    if "auto" in body:
+                        sync.write(_offline_ai.set_auto_updates, bool(body["auto"]))
+                    if body.get("check") is True:
+                        _offline_ai.UPDATES.check(force=True)
+                    return self._send(200, dict(sync.read(_offline_ai.check), on_server=remote))
+                except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/import/farmos":   # {url, username, password}: read farmOS once, in the background
                 if not self._farm_computer():   # (a computer's copy never gets here: it passes this on to the server)

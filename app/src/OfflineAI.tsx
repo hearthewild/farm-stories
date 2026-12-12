@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getOfflineAI, pullModel, type Settings } from './farm'
+import { deleteModel, getOfflineAI, modelUpdates, pullModel, type Settings } from './farm'
 import type { OfflineAI, OfflineModel } from './types'
 
 const gb = (x: number | null) => (x == null ? '?' : `${Math.round(x * 10) / 10} GB`)
@@ -10,6 +10,8 @@ export function OfflineAISetup({ settings, onModel }: { settings: Settings; onMo
   const [err, setErr] = useState('')
   const [ask, setAsk] = useState<OfflineModel | null>(null)
   const [busy, setBusy] = useState(false)
+  const [drop, setDrop] = useState<string | null>(null)       // a model the farmer pressed Delete on: asks first
+  const [said, setSaid] = useState('')
 
   const load = useCallback(() => getOfflineAI(settings).then((x) => { setO(x); setErr('') }).catch((x: Error) => setErr(x.message)), [settings])
   useEffect(() => { load() }, [load])
@@ -33,6 +35,24 @@ export function OfflineAISetup({ settings, onModel }: { settings: Settings; onMo
     setBusy(true)
     pullModel(settings, m.model).then(() => { setAsk(null); return load() }).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
   }
+
+  const here = o.here ?? []
+  const up = o.updates
+  const update = (name: string) => {
+    setBusy(true); setSaid('')
+    pullModel(settings, name, true).then(() => load()).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
+  }
+  const remove = (name: string) => {
+    setBusy(true); setSaid('')
+    deleteModel(settings, name).then(() => { setDrop(null); setSaid(`${name} was deleted.`); onModel(); return load() })
+      .catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
+  }
+  const updates = (b: { check?: boolean; auto?: boolean }) => {
+    setBusy(true); setSaid('')
+    modelUpdates(settings, b).then((x) => { setO(x); if (b.check) setSaid(Object.values(x.here ?? []).some((m) => m.newer) ? 'A newer version is out: see Update below.' : 'All up to date.') })
+      .catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
+  }
+  const others = here.filter((m) => m.name !== drop).map((m) => m.name)
 
   return (
     <div className="oai">
@@ -58,6 +78,48 @@ export function OfflineAISetup({ settings, onModel }: { settings: Settings; onMo
         <p className="oai-ok">✓ Ollama is running{o.installed.length ? `, with ${o.installed.join(', ')}` : ', with no model yet'}.</p>
       )}
 
+      {here.length > 0 && (
+        <div className="oai-here">
+          <h4>Installed on {o.on_server ? 'the server' : 'this computer'}</h4>
+          <ul>
+            {here.map((m) => (
+              <li key={m.name}>
+                <div>
+                  <b>{m.name}</b> <span className="hint">{gb(m.size_gb)}</span>
+                  {m.in_use && <span className="oai-tag">In use</span>}
+                  <p className="oai-words">{m.newer ? '↑ A newer version is out.' : m.newer === false ? '✓ Up to date.' : 'Not checked for updates yet.'}</p>
+                </div>
+                <div className="oai-buttons">
+                  {m.newer && <button className="solid small" disabled={busy || pulling} onClick={() => update(m.name)}>Update</button>}
+                  <button className="ghost small danger" disabled={busy || (pulling && o.pull.model === m.name)} onClick={() => setDrop(m.name)}>Delete…</button>
+                </div>
+                {drop === m.name && (
+                  <div className="oai-ask" role="alertdialog" aria-label={`Delete ${m.name}?`}>
+                    <p><b>Delete {m.name}?</b> It frees {gb(m.size_gb)} on {where}. You can download it again later.</p>
+                    {m.in_use && <p>The journal and the other AI parts use it now: {others.length ? `they'll use ${others[0]} instead.` : 'with no other model here, they wait until you download one or choose Claude.'}</p>}
+                    <div className="oai-buttons">
+                      <button className="solid danger" disabled={busy} onClick={() => remove(m.name)}>Yes, delete it</button>
+                      <button className="ghost" onClick={() => setDrop(null)}>Keep it</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {up && (
+            <div className="oai-updates">
+              <p className="hint">{up.checked ? `Looked for updates ${new Date(up.checked).toLocaleString()}.` : 'Updates are looked for once a day.'}{' '}
+                <button className="link" disabled={busy} onClick={() => updates({ check: true })}>Check now</button></p>
+              {up.error && <p className="err">{up.error}</p>}
+              <label className="check">
+                <input type="checkbox" checked={up.auto} disabled={busy} onChange={(e) => updates({ auto: e.target.checked })} />
+                <span>Update models by themselves <small className="hint">An update can be several GB, so only if {where} is on Wi-Fi or a wired connection, not mobile data. Off, you get an Update button instead.</small></span>
+              </label>
+            </div>
+          )}
+          {said && <p className="oai-ok" role="status">{said}</p>}
+        </div>
+      )}
       {pulling && (
         <div className="oai-pull" role="status">
           <p>Downloading {o.pull.model}: {pct}%{o.pull.status && !o.pull.status.startsWith('pulling') ? ` (${o.pull.status})` : ''}. You can keep using the app; it carries on in the background.</p>

@@ -29,6 +29,14 @@ const back = (f: Fit, m: XY): XY => {
 }
 /** The drawing's own points (an image's pixels have y going down). */
 const imgP = (x: number, y: number): XY => [x, -y]
+/** The middle of the sketch or drawing, in its own points: what turning and sizing by hand go around. */
+const middle = (item: Placeable): XY => item.kind === 'image' ? imgP(item.w / 2, item.h / 2) : [item.size[0] / 2, item.size[1] / 2]
+/** Change the turn and size while keeping the point P where it is on the map. */
+const around = (f: Fit, P: XY, th: number, sc: number): Fit => {
+  const C = fwd(f, P), c = Math.cos(th), sn = Math.sin(th)
+  return { ...f, th, s: sc, tx: C[0] - sc * (c * P[0] - sn * P[1]), ty: C[1] - sc * (sn * P[0] + c * P[1]) }
+}
+const deg = (th: number) => { const d = ((th * 180 / Math.PI) % 360 + 540) % 360 - 180; return Math.round(d * 10) / 10 }
 
 const SRC = 'placer-img', LINES = 'placer-lines', MARKS = 'placer-marks'
 const empty = { type: 'FeatureCollection' as const, features: [] }
@@ -51,8 +59,9 @@ export default function Placer({ map, item, onPlacing, onClose, onShapes, onPage
   const [b, setB] = useState<XY | null>(null)
   const [see, setSee] = useState(0.6)
   const [keepSize, setKeepSize] = useState(item.kind === 'drawing')
+  const [drag, setDrag] = useState(false)             // move it by dragging, instead of moving the map
   const fitRef = useRef(fit); fitRef.current = fit
-  const st = useRef({ step, a, b, keepSize }); st.current = { step, a, b, keepSize }
+  const st = useRef({ step, a, b, keepSize, drag }); st.current = { step, a, b, keepSize, drag }
 
   useEffect(() => { onPlacing(step !== 'placed') }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPlacing(false), []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -134,6 +143,7 @@ export default function Placer({ map, item, onPlacing, onClose, onShapes, onPage
     }
     const click = (e: maplibregl.MapMouseEvent) => {
       const s = st.current, f = fitRef.current
+      if (s.drag) return                          // dragging it, not picking points
       if (s.step === 'a') { setA(snap(e)); setStep('a-map') }
       else if (s.step === 'a-map' && s.a) {
         const now = fwd(f, s.a), want = toM(f, e.lngLat)
@@ -156,6 +166,26 @@ export default function Placer({ map, item, onPlacing, onClose, onShapes, onPage
     map.getCanvas().style.cursor = step === 'placed' ? '' : 'crosshair'
     return () => { map.off('click', click); map.getCanvas().style.cursor = '' }
   }, [map, item, step])
+
+  // ---- by hand: drag it to move it (the map stands still meanwhile)
+  useEffect(() => {
+    if (!drag) return
+    map.dragPan.disable()
+    let from: XY | null = null
+    const down = (e: maplibregl.MapMouseEvent) => { from = toM(fitRef.current, e.lngLat); e.preventDefault() }
+    const move = (e: maplibregl.MapMouseEvent) => {
+      if (!from) return
+      const f = fitRef.current, now = toM(f, e.lngLat)
+      setFit({ ...f, tx: f.tx + now[0] - from[0], ty: f.ty + now[1] - from[1] }); from = now
+    }
+    const up = () => { from = null }
+    map.on('mousedown', down); map.on('mousemove', move); map.on('mouseup', up)
+    map.getCanvas().style.cursor = 'move'
+    return () => { map.off('mousedown', down); map.off('mousemove', move); map.off('mouseup', up); map.dragPan.enable(); map.getCanvas().style.cursor = '' }
+  }, [map, drag])
+  const turnTo = (th: number) => setFit((f) => around(f, middle(item), th, f.s))
+  const turnBy = (d: number) => turnTo(fit.th + d * Math.PI / 180)
+  const sizeBy = (k: number) => setFit((f) => around(f, middle(item), f.th, f.s * k))
 
   const again = () => { setA(null); setB(null); setStep('a') }
   const send = () => {
@@ -188,6 +218,26 @@ export default function Placer({ map, item, onPlacing, onClose, onShapes, onPage
           {Array.from({ length: Math.min(item.pages ?? 1, 200) }, (_, i) => <option key={i} value={i + 1}>{i + 1} of {item.pages}</option>)}</select></label>
       )}
       <label>See through<input type="range" min={0.15} max={1} step={0.05} value={see} onChange={(e) => setSee(Number(e.target.value))} /></label>
+      <div className="sp-hand" role="group" aria-label="Turn, size and move by hand">
+        <label>Turn <b>{deg(fit.th)}°</b>
+          <input type="range" min={-180} max={180} step={0.5} value={deg(fit.th)} onChange={(e) => turnTo(Number(e.target.value) * Math.PI / 180)} aria-label="Turn it" />
+        </label>
+        <div className="sp-row">
+          <button className="ghost small" onClick={() => turnBy(5)} title="Turn 5° anticlockwise">↺ 5°</button>
+          <button className="ghost small" onClick={() => turnBy(1)} title="Turn 1° anticlockwise">↺ 1°</button>
+          <button className="ghost small" onClick={() => turnBy(-1)} title="Turn 1° clockwise">1° ↻</button>
+          <button className="ghost small" onClick={() => turnBy(-5)} title="Turn 5° clockwise">5° ↻</button>
+        </div>
+        {!(item.kind === 'drawing' && keepSize) && <div className="sp-row">
+          <span className="hint">Size</span>
+          <button className="ghost small" onClick={() => sizeBy(1 / 1.1)} title="10% smaller">−10%</button>
+          <button className="ghost small" onClick={() => sizeBy(1 / 1.02)} title="2% smaller">−2%</button>
+          <button className="ghost small" onClick={() => sizeBy(1.02)} title="2% bigger">+2%</button>
+          <button className="ghost small" onClick={() => sizeBy(1.1)} title="10% bigger">+10%</button>
+        </div>}
+        <label className="sp-check"><input type="checkbox" checked={drag} onChange={(e) => setDrag(e.target.checked)} /> Drag it to move it (the map stays still)</label>
+        <p className="hint">Or let the four clicks above do it: two points on {what} and where they really are turn and size it for you.</p>
+      </div>
       {item.kind === 'drawing' && step !== 'placed' && (
         <label className="sp-check"><input type="checkbox" checked={keepSize} onChange={(e) => setKeepSize(e.target.checked)} /> Keep its real size (only move and turn it)</label>
       )}

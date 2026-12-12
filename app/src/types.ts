@@ -491,4 +491,7 @@ export type OfflineAI = {
   pull: { model: string | null; running: boolean; done: boolean; error: string | null; status: string; completed: number; total: number }
   chosen: string
   on_server: boolean
+  /** The models Ollama has (any, not only the table's), each with whether a newer version is out (null: not asked yet). */
+  here?: { name: string; size_gb: number; listed: boolean; in_use: boolean; newer: boolean | null | undefined }[]
+  updates?: { checked: string | null; error: string; auto: boolean }
 }

@@ -194,6 +194,15 @@ button.big { padding: 10px 20px; font-size: 1.0312rem; }
 .ai-uses tr.off td { color: var(--muted); }
 .ai-ic { display: inline-block; width: 1.6em; }
 .ai-offline { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.oai-here { margin: 10px 0 14px; }
+.oai-here h4 { margin: 0 0 6px; font: 600 .9375rem var(--sans); }
+.oai-here ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.oai-here li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.oai-here li > div:first-child { flex: 1 1 260px; }
+.oai-here .oai-ask { flex-basis: 100%; }
+.oai-updates { margin-top: 10px; }
+.oai-updates .check { display: flex; gap: 8px; align-items: start; font-size: .9375rem; }
+.oai-updates .check small { display: block; }
 .ai-switch { display: flex; gap: 10px; align-items: start; font-size: .9688rem; line-height: 1.5; margin: 0 0 14px; }
 .ai-switch input { margin-top: 4px; }
 .ai-set h4 { margin: 6px 0 6px; font: 600 1rem var(--sans); }
@@ -3520,3 +3529,11 @@ p.where.away { cursor: default; }
 .wf-old summary, .wf-manage summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
 .wf-move { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .wf-move .hint { margin: 0; }
+.oai-here .solid.danger { background: var(--warn, #b5484a); border-color: var(--warn, #b5484a); color: #fff; }
+
+/* Sketch: turn, size and move it by hand */
+.sp-hand { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.sp-hand label { display: grid; gap: 2px; }
+.sp-hand .sp-row { margin-top: 0; gap: 4px; }
+.sp-hand .sp-row button { padding: 3px 7px; }
+.fm-placer.placed .sp-hand .hint:last-child { display: none; }
