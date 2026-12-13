@@ -241,6 +241,7 @@ from . import terrain as _terrain
 from xml.etree.ElementTree import ParseError as ET_ParseError
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import journalroutes as _journalroutes
 from . import forecast as _forecast
 from . import expenses as _exp
 from . import currency as _currency
@@ -280,7 +281,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes,)
+ROUTES = (_taskroutes, _journalroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1539,9 +1540,14 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if self.is_computer or hmac.compare_digest(given, code.encode()):
                 try:  # the "Where is my farm" list: which phones and computers have synced, and where
                     h = self.headers
+                    name, kind = unquote(str(h.get("X-Device-Name") or "")) or None, h.get("X-Device-Kind")
+                    if self._here() and kind != "phone":
+                        # the desktop app on this very computer: listed under the computer's own name, as its copy
+                        # was when the farm lived on the server, so the list shows this computer once
+                        name, kind = _hc.computer_name(), "computer"
                     sync.quiet_write(lambda: _devices.seen(
                         sync.farm_path, str(h.get("X-Device") or ""), "server" if remote else "computer",
-                        unquote(str(h.get("X-Device-Name") or "")) or None, h.get("X-Device-Kind"), h.get("X-App-Version"),
+                        name, kind, h.get("X-App-Version"),
                         h.get("X-Waiting"), synced=self.path.split("?")[0] == "/sync/plants"))
                 except Exception:  # noqa: BLE001 - never stops a request
                     pass
@@ -1637,17 +1643,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
                 return self._send(200, {"ideas": ideas, "themes": _names.themes()})
-            if url.path == "/journal":
-                try:
-                    return self._send(200, sync.journal({k: v[0] for k, v in parse_qs(url.query).items()}))
-                except (SyncError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/journal/([0-9a-zA-Z-]{8,64})/versions", url.path)
-            if m:
-                try:
-                    return self._send(200, {"versions": sync.read(_journal.versions, m.group(1))})
-                except KeyError:
-                    return self._send(404, {"error": "no such entry"})
             if url.path == "/sources":
                 return self._send(200, sync.sources())
             if url.path == "/farm/inaturalist/feed":
@@ -2506,27 +2501,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.plan_draft(body))
                 except SyncError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/journal/read":
-                return self._send(200, {"waiting": sync.read_waiting()})
-            if self.path == "/journal/fill":
-                return self._send(200, sync.write(_daybook.fill))
-            m = re.fullmatch(r"/journal/([0-9a-zA-Z-]{8,64})/read", self.path)
-            if m:
-                try:
-                    return self._send(200, sync.journal_read_one(m.group(1)))
-                except KeyError:
-                    return self._send(404, {"error": "no such entry, or it was read already"})
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/journal", "/journal/answer"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    fn = sync.journal_save if self.path == "/journal" else sync.journal_answer
-                    return self._send(200, fn(body, device))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path != "/sync/events":
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_JSON)
@@ -2544,42 +2518,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if self._routes("put", self.path):
                 return
-            if self.path == "/journal/auto":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    out = sync.write(_daybook.set_settings, body)
-                    # the days themselves are written on another thread: not part of this change (nor of its undo)
-                    sync._watch(lambda: sync.write(_daybook.fill))
-                    return self._send(200, out)
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/journal/([0-9a-zA-Z-]{8,64})/media\?name=([^&]{1,160})(?:&caption=([^&]{0,300}))?(?:&taken=([0-9T:+-]{10,25}))?$", self.path)
-            if m:
-                raw = self._body(200 * 1024 * 1024)
-                if raw is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_journal.add_media, sync.media_dir, m.group(1), unquote(m.group(2)),
-                                                      raw, unquote(m.group(3)) if m.group(3) else None, m.group(4)))
-                except KeyError:
-                    return self._send(404, {"error": "no such entry"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/journal/([0-9a-zA-Z-]{8,64})", self.path)
-            if m and m.group(1) not in ("model", "auto"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.journal_change(m.group(1), body))
-                except KeyError:
-                    return self._send(404, {"error": "no such entry"})
-                except _journal.Stale as ex:  # changed elsewhere since this device saw it: nothing overwritten
-                    return self._send(409, {"error": str(ex)})
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})", self.path)
             if m:
                 body = self._json()
@@ -2809,14 +2747,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, dict(sync.ai_settings(body), on_server=remote))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/journal/model":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.journal_model(body))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             if not self.path.startswith("/sync/media/"):
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_MEDIA)
@@ -2895,15 +2825,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_planner.remove, m.group(1)))
                 except ValueError:
                     return self._send(404, {"error": "no such plan"})
-            m = re.match(r"^/journal/([0-9a-zA-Z-]{8,64})$", self.path)
-            if m:
-                base = str(self.headers.get("X-Base-Rev") or "")[:32] or None
-                try:
-                    return self._send(200, sync.write(_journal.delete_entry, m.group(1), base))
-                except KeyError:
-                    return self._send(404, {"error": "no such entry"})
-                except _journal.Stale as ex:  # changed elsewhere since this device saw it: kept
-                    return self._send(409, {"error": str(ex)})
             m = re.match(r"^/docs/([0-9a-f-]{36})$", self.path)
             if m:
                 try:
