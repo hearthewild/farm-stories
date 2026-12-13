@@ -2,6 +2,9 @@
 
 ## Next
 
+**Fixed: the Switches page was squeezed into a column one word wide.** Its page style shared a name with the map
+legend's colour swatches.
+
 **Talk a plan over with the planner (new).** A plan has a **💬 Talk it over** tab: ask why ("why these trees?") or
 ask for a change ("move the fruit trees closer to the house", "fewer plants that need watering"). The planner that
 drafted it answers; a change redraws the lines still to decide and the plan's overview, years and months, while lines

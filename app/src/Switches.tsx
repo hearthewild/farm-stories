@@ -17,7 +17,7 @@ const left = (until: string, now: number) => {
 }
 
 const STYLE = `
-.sw { max-width: 980px; }
+.switches { max-width: 980px; }
 .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; margin: 12px 0 22px; }
 .sw-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .sw-card.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset; }
@@ -116,7 +116,7 @@ export function Switches({ settings }: { settings: Settings }) {
 
   const showSetup = setup || (c != null && !c.on)
   return (
-    <div className="page sw">
+    <div className="page switches">
       <style>{STYLE}</style>
       <p className="hint">Valves, motors and lights on the farm, switched through Home Assistant. Phones switch them too, through the farm. A valve or a motor is only ever switched on for a number of minutes, and the motor won't start while every valve is closed.</p>
       {err && <p className="err" onClick={() => setErr('')}>{err}</p>}
