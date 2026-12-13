@@ -195,15 +195,10 @@ from . import whatsapp as _whatsapp
 from . import homecopy as _hc
 from . import ids as _ids
 from . import __version__ as _version
-from . import harvestwhy as _harvestwhy
 from . import daybook as _daybook
 from . import web as _web
 from . import plants as _plants
-from . import survival as _survival
-from . import plantdb as _plantdb
 from . import changes as _changes
-from . import soilgrids as _sg
-from . import cropfit as _cropfit
 from . import backup as _backup
 from . import places as _places
 from . import names as _names
@@ -222,8 +217,8 @@ from . import mail as _mail
 from . import guidelines as _guidelines
 from . import inspection as _inspection
 from . import terrain as _terrain
-from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import plantroutes as _plantroutes
 from . import bookroutes as _bookroutes
 from . import planroutes as _planroutes
 from . import airoutes as _airoutes
@@ -269,7 +264,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1628,17 +1623,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, {"stamp": sync.stamp()})
             if url.path == "/sync/plants":
                 return self._send_kept(lambda: {"plants": sync.plants()})
-            if url.path == "/sync/names":
-                q = parse_qs(url.query)
-                try:
-                    shuffle = int((q.get("shuffle") or ["0"])[0]) % 1000
-                    theme = (q.get("theme") or [""])[0] or None
-                    if theme and theme not in {t["id"] for t in _names.themes()}:
-                        raise SyncError("unknown theme")
-                    ideas = sync.name_ideas((q.get("planting") or [""])[0], shuffle=shuffle, theme=theme)
-                except (SyncError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex)})
-                return self._send(200, {"ideas": ideas, "themes": _names.themes()})
             if url.path == "/sources":
                 return self._send(200, sync.sources())
             if url.path == "/farm/inaturalist/feed":
@@ -1668,8 +1652,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_solar.day, d))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if url.path == "/soil":
-                return self._send(200, {"tests": sync.read(_docread.soil)})
             if url.path == "/farm/kind":
                 name = (parse_qs(url.query).get("name") or [""])[0][:200]
                 k = sync.read(_sight.kind, name)
@@ -1682,26 +1664,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_farmer.cards, None, 30, lo or None, hi or None))
             if url.path == "/farm/weather":
                 return self._send(200, sync.read(_weather.farm_weather))
-            if url.path == "/plants/kinds":  # kinds to pick from as a name is typed: the farm's, then the plant list's
-                return self._send(200, {"kinds": sync.read(_plantdb.kinds), "layers": _plantdb.LAYERS,
-                                        "forms": _plantdb.FORMS, "native": _plantdb.NATIVE,
-                                        "jobs": _plants.FUNCTIONS})
-            if url.path == "/plants/near":  # living plants near a point: trees for a climber, a mother plant
-                q = parse_qs(url.query)
-                try:
-                    lon, lat = float(q.get("lon", [""])[0]), float(q.get("lat", [""])[0])
-                except ValueError:
-                    return self._send(400, {"error": "lon and lat, please"})
-                every = q.get("all", [""])[0] == "1"
-                return self._send(200, {"plants": sync.read(lambda c: _plants.nearby(c, lon, lat, 25 if every else 15,
-                                                                                    12, climbers=every))})
-            if url.path == "/plants/survival":  # survival and trends over the years, for the Survival report
-                q = parse_qs(url.query)
-                k, a = (q.get("kind") or [""])[0] or None, (q.get("area") or [""])[0] or None
-                return self._send(200, sync.read(lambda c: _survival.report(c, k, a)))
-            if url.path == "/plants/register":  # every plant, one row each, for the plants report
-                yr = (parse_qs(url.query).get("year") or [""])[0]
-                return self._send(200, sync.read(lambda c: _plants.register(c, int(yr) if yr.isdigit() else None)))
             if url.path == "/seasons":
                 return self._send(200, sync.write(_seasons.insight))
             if url.path == "/weather/history":
@@ -1716,15 +1678,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_forecast.board))
             if url.path == "/forecast":
                 return self._send(200, sync.read(_forecast.settings))
-            if url.path == "/soil/advice":  # what to grow, area by area, and where each number came from
-                if sync.read(lambda c: _cropfit.climate(c)["source"]) is None:
-                    try:
-                        sync.read(_weather.farm_weather)   # NASA's normal, kept for the weather pages too
-                    except Exception:
-                        pass
-                return self._send(200, sync.read(_cropfit.advice))
-            if url.path == "/harvest/insights":  # what shaped each crop's harvest
-                return self._send(200, sync.read(_harvestwhy.insights))
             if url.path == "/farm/nature":
                 return self._send(200, sync.kept(_nature.overview))
             if url.path == "/farm/web":
@@ -1865,15 +1818,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _landroutes and _landroutes.handle_post(sync, self):
                 return
-            if self.path == "/plants/kinds/merge":  # two kinds that are one plant become one: {keep, drop, name?}
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_plants.merge_kinds, str(body.get("keep") or ""),
-                                                      str(body.get("drop") or ""), body.get("name") or None, device))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/solar/import":
                 if not self._here():   # a folder on this computer, named by this computer only
                     return self._send(403, {"error": "solar logs are imported on the farm's own computer"})
@@ -1891,21 +1835,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.source_sync(self.path.split("/")[2]))
                 except SyncError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/soil/estimate":  # fetch SoilGrids' estimate for the farm (outside the lock: slow)
-                p = sync.read(_sg.place)
-                if not p:
-                    return self._send(400, {"error": _sg.NO_PLACE})
-                try:
-                    e = _sg.estimate(p)
-                except _sg.TooSlow:               # the estimate's own 4-minute limit
-                    return self._send(504, {"error": _sg.SLOW})
-                except Exception:                 # no internet, the map down, an answer that isn't a GeoTIFF
-                    return self._send(502, {"error": _sg.UNREACHABLE})
-                try:
-                    sync.write(_sg.save, p, e)
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-                return self._send(200, sync.read(_cropfit.advice))
             if self.path != "/sync/events":
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_JSON)
@@ -1925,17 +1854,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if self._routes("put", self.path):
                 return
-            m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_plants.edit, m.group(1), body, self.headers.get("X-Device", "")[:64]))
-                except KeyError:
-                    return self._send(404, {"error": "no such plant"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/sources":
                 body = self._json()
                 if body is None:
@@ -1988,22 +1906,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if self._routes("delete", self.path):
                 return
-            m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})/moments/([0-9a-zA-Z_-]{8,64})", self.path)
-            if m:
-                try:
-                    return self._send(200, sync.write(_plants.remove_moment, m.group(1), m.group(2), self.headers.get("X-Device", "")[:64]))
-                except KeyError:
-                    return self._send(404, {"error": "no such moment"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})", self.path)
-            if m:  # a plant added by mistake (an undo brings it back)
-                try:
-                    return self._send(200, sync.write(_plants.delete, m.group(1), self.headers.get("X-Device", "")[:64]))
-                except KeyError:
-                    return self._send(404, {"error": "no such plant"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             self._send(404, {"error": "not found"})
 
     def recorded(method: Callable[[Any], None]) -> Callable[[Any], None]:
