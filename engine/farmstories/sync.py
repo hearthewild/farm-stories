@@ -228,10 +228,10 @@ from . import guidelines as _guidelines
 from . import inspection as _inspection
 from . import book as _book
 from . import farmwork as _fw
-from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import backuproutes as _backuproutes
 from . import docroutes as _docroutes
 from . import maproutes as _maproutes
 from . import certroutes as _certroutes
@@ -273,7 +273,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1737,12 +1737,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.read(fn))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if url.path == "/mail":
-                return self._send(200, sync.read(_mail.settings))
-            if url.path == "/backup":
-                return self._send(200, sync.read(_backup.settings, sync.farm_path))
-            if url.path == "/mail/preview":
-                return self._send(200, {"alerts": sync.read(_mail.alerts)})
             if url.path == "/assistant":
                 return self._send(200, {"messages": sync.read(_assistant.history)})
             if url.path == "/seasons":
@@ -1972,28 +1966,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path in ("/backup/run", "/backup/check", "/backup/restore"):
-                body = self._json() if self.path != "/backup/run" else {}
-                if body is None:
-                    return
-                if self.path == "/backup/run":
-                    return self._send(200, sync.backup_now())
-                folder = sync.read(_backup.settings, sync.farm_path).get("folder") or ""
-                name = str(body.get("file") or "")
-                if not _backup.NAME_RE.match(name) or not os.path.isfile(os.path.join(folder, name)):
-                    return self._send(404, {"error": "no such backup in the backup folder"})
-                try:
-                    path, pw = os.path.join(folder, name), (body.get("password") or None)
-                    if self.path == "/backup/check":
-                        return self._send(200, _backup.check(path, pw, sync.farm_path))
-                    return self._send(200, _backup.restore(path, os.path.dirname(os.path.abspath(sync.farm_path)), pw, sync.farm_path))
-                except (_backup.BackupError, OSError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/mail/test":
-                try:
-                    return self._send(200, sync.write(_mail.test))
-                except (ValueError, OSError, smtplib_errors) as ex:
-                    return self._send(400, {"error": "couldn't send: %s" % ex})
             if self.path in ("/assistant", "/assistant/apply", "/assistant/forget"):
                 body = self._json()
                 if body is None:
@@ -2225,22 +2197,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 try:
                     return self._send(200, sync.write(_birds.save_settings, body))
                 except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/backup":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_backup.save, sync.farm_path, body))
-                except (_backup.BackupError, OSError) as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/mail":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_mail.save_settings, body))
-                except (ValueError, TypeError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/weather/online":
                 body = self._json()
