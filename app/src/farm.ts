@@ -740,6 +740,7 @@ export type ControlDevice = {
 export type ControlLog = { at: string; what: 'on' | 'off'; spot: string; name: string; by: string; ok: boolean; words: string }
 export type Controls = {
   url: string; has_token: boolean; on: boolean; error: string | null
+  pretend?: boolean   // a demo farm's pretend switches: nothing real is switched
   devices: ControlDevice[]; places: { uid: string; name: string; layer: string }[]; log: ControlLog[]
 }
 export type HaEntity = { entity: string; name: string; state: string; domain: string; unit: string | null; can_switch: boolean }

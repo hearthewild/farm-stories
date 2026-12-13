@@ -69,7 +69,7 @@ class ControlsTest(unittest.TestCase):
         with self.assertRaises(controls.Unreachable):
             controls.save_settings(self.con, {"url": "http://ha.local:8123", "token": "wrong"}, fetch=self.ha)
         s = controls.settings(self.con)
-        self.assertEqual(s, {"url": "http://ha.local:8123", "has_token": True, "on": True})
+        self.assertEqual(s, {"url": "http://ha.local:8123", "has_token": True, "on": True, "pretend": False})
         raw = self.con.execute("SELECT value FROM farm_meta WHERE key='controls'").fetchone()[0]
         self.assertNotIn("stand-in-ha", raw)     # kept sealed
 
@@ -130,6 +130,51 @@ class ControlsTest(unittest.TestCase):
     def test_sensors_are_not_switched(self):
         with self.assertRaises(ValueError):
             controls.switch(self.con, self.spots["tank"], True, fetch=self.ha, now=T0)
+
+
+class PretendTest(unittest.TestCase):
+    """A demo farm's pretend switches: no Home Assistant, the same rules, sensors that move with what runs."""
+
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        os.environ["FARMSTORIES_KEYDIR"] = d
+        self.con = sqlite3.connect(os.path.join(d, "farm.gpkg"))
+        schema.create_farm_file(self.con, "Demo", "d", "2026-12-13T00:00:00Z")
+        for uid, layer in (("pump", "borewell"), ("va", "valve"), ("tank", "tank"), ("soil", "sensor")):
+            self.con.execute("INSERT INTO spots (uid, name, layer, attrs, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                             (uid, uid, layer, "{}", "2026-12-13T00:00:00Z", "2026-12-13T00:00:00Z"))
+        controls.pretend(self.con, [
+            ("pump", "switch.pump", "Pump", {}), ("va", "valve.zone_a", "Zone A", {}),
+            ("tank", "sensor.tank", "Tank", {"value": 50, "unit_of_measurement": "%", "kind": "tank", "filled_by": "switch.pump"}),
+            ("soil", "sensor.soil", "Soil", {"value": 20, "unit_of_measurement": "%", "kind": "soil", "watered_by": "valve.zone_a"})])
+        self.con.commit()
+
+    def test_on_without_home_assistant(self):
+        o = controls.overview(self.con)
+        self.assertEqual((o["on"], o["pretend"], o["url"], o["error"]), (True, True, "", None))
+        self.assertEqual({d["uid"]: d["state"] for d in o["devices"]},
+                         {"pump": "off", "va": "closed", "tank": "50.0", "soil": "20.0"})
+        self.assertEqual(len(controls.entities(self.con)["entities"]), 4)
+
+    def test_same_rules_and_sensors_move(self):
+        with self.assertRaises(ValueError):           # the motor never runs against closed valves
+            controls.switch(self.con, "pump", True, 10, by="t")
+        self.assertEqual(controls.switch(self.con, "va", True, 20, by="t")["state"], "open")
+        self.assertTrue(controls.switch(self.con, "pump", True, 20, by="t")["on"])
+        st = controls._meta(self.con, "pretend_states", {})     # ten minutes on: the tank fills, the soil wets
+        st["_at"] = controls._iso(controls._now() - dt.timedelta(minutes=10))
+        controls._put(self.con, "pretend_states", st)
+        vals = {d["uid"]: float(d["state"]) for d in controls.overview(self.con)["devices"] if d["uid"] in ("tank", "soil")}
+        self.assertGreater(vals["tank"], 50)
+        self.assertGreater(vals["soil"], 20)
+        controls.switch(self.con, "va", False, by="t")            # closing the last valve stops the pump first
+        self.assertEqual({d["uid"]: d["state"] for d in controls.overview(self.con)["devices"]}["pump"], "off")
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM irrigation_runs").fetchone()[0], 0)   # under half a minute
+
+    def test_a_real_home_assistant_replaces_them(self):
+        ha = FakeHA()
+        controls.save_settings(self.con, {"url": "http://ha.local:8123", "token": "stand-in-ha"}, fetch=ha)
+        self.assertFalse(controls.settings(self.con)["pretend"])
 
 
 if __name__ == "__main__":

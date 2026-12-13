@@ -178,7 +178,9 @@ export function Switches({ settings }: { settings: Settings }) {
           </div>
         </section>
       ) : (
-        <p className="hint">Connected to Home Assistant at {c.url}. <button className="link" onClick={() => setSetup(true)}>Change</button></p>
+        c.pretend
+          ? <p className="hint">These are <b>pretend switches</b>: this demo farm has no Home Assistant, so nothing real is switched. The timers, the safety rules, the log and the watering register work just as they would. The header tank's level falls while valves are open and rises while the pump runs. <button className="link" onClick={() => setSetup(true)}>Use a real Home Assistant</button></p>
+          : <p className="hint">Connected to Home Assistant at {c.url}. <button className="link" onClick={() => setSetup(true)}>Change</button></p>
       ))}
     </div>
   )

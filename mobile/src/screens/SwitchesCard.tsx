@@ -14,7 +14,7 @@ type Device = {
   state: string | null; on: boolean; unit: string | null
   timer: { by: string; until: string | null } | null
 }
-type Controls = { on: boolean; error: string | null; devices: Device[] }
+type Controls = { on: boolean; error: string | null; devices: Device[]; pretend?: boolean }
 
 const ICON: Record<string, string> = { valve: '🚰', borewell: '⚙️', switch: '💡', sensor: '📟', tank: '🛢️', equipment: '🔧', gate: '🚪' }
 const left = (until: string, now: number) => {
@@ -68,6 +68,7 @@ export function SwitchesCard({ live }: { live: boolean }) {
     <Rise i={1} style={s.card}>
       <Badge icon="🎛️" c={c} />
       <Text style={s.cardTitle}>Switches</Text>
+      {x.pretend ? <Text style={s.hint}>Pretend switches on the demo farm: nothing real is switched.</Text> : null}
       {x.error ? <Text style={[s.hint, { color: c.warn }]}>{x.error}</Text> : null}
       {err ? <Text style={[s.hint, { color: c.warn }]}>{err}</Text> : null}
       {x.devices.map((d) => {

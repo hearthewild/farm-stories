@@ -12,6 +12,11 @@ never talk to Home Assistant themselves: they ask the farm, which checks, switch
 - farm_meta 'control_log': the last LOG_KEEP starts and stops, with who did it. A valve's run also goes into the
   watering register (irrigation_runs) when it stops, so the water it gave is counted.
 
+Pretend switches: a demo farm's 'controls' says {"url": "pretend:"}. Then nothing goes to Home Assistant: _pretend()
+answers in its place from farm_meta 'pretend_states', so the demo shows valves, the motor, a light and sensors working
+(with the same rules, timers, log and watering register) without any hardware. The header tank's level falls while
+valves are open and rises while the motor runs; soil moisture goes up while its zone is watered and dries slowly.
+
 Rules: a valve or a motor (borewell) is only ever switched on for a number of minutes (1..MAX_MINUTES); a motor is
 refused while every linked valve is closed; closing the last open valve stops a running motor first. The app shows
 the state Home Assistant reports, not the one asked for.
@@ -36,6 +41,7 @@ READ_ONLY = ("sensor", "binary_sensor")                                   # show
 SERVICES = {"valve": ("open_valve", "close_valve"), "cover": ("open_cover", "close_cover")}
 LINKABLE = ("valve", "borewell", "switch", "sensor", "tank", "equipment", "gate")   # map kinds a switch can be
 ON_STATES = ("on", "open", "opening")
+PRETEND = "pretend:"
 _ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,120}$")
 _AAD = b"farmstories-home-assistant"
 
@@ -98,12 +104,88 @@ def _http(method: str, url: str, headers: Dict[str, str], body: Optional[bytes])
 # ------------------------------------------------------------------ settings
 def settings(con: sqlite3.Connection) -> Dict[str, Any]:
     s = _meta(con, "controls", {})
-    return {"url": s.get("url") or "", "has_token": bool(s.get("token")), "on": bool(s.get("url") and s.get("token"))}
+    if s.get("url") == PRETEND:
+        return {"url": "", "has_token": False, "on": True, "pretend": True}
+    return {"url": s.get("url") or "", "has_token": bool(s.get("token")), "on": bool(s.get("url") and s.get("token")),
+            "pretend": False}
+
+
+# ------------------------------------------------------------------ pretend switches (demo farms)
+def _pretend(con: sqlite3.Connection, method: str, path: str, body: Any) -> Any:
+    """Home Assistant's few answers Farm Stories uses, from the farm's own pretend states (see the module's notes)."""
+    st = _meta(con, "pretend_states", {})
+    now = _now()
+    # sensors move with what is running, since they were last worked out
+    last = st.get("_at")
+    mins = 0.0
+    if last:
+        try:
+            mins = max(0.0, (now - dt.datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+                             ).total_seconds() / 60)
+        except ValueError:
+            mins = 0.0
+    on = lambda e: (st.get(e) or {}).get("state") in ON_STATES   # noqa: E731
+    valves = [e for e in st if e.startswith("valve.") and on(e)]
+    for e, v in st.items():
+        if not isinstance(v, dict) or not e.startswith("sensor."):
+            continue
+        a = v.get("attributes") or {}
+        x = float(v.get("state") or 0)
+        if a.get("kind") == "tank":
+            x += mins * (0.9 * on(a.get("filled_by", "")) - 0.35 * len(valves))
+            x = min(100.0, max(4.0, x))
+        elif a.get("kind") == "soil":
+            x += mins * (0.25 if a.get("watered_by") in valves else -0.004)
+            x = min(42.0, max(9.0, x))
+        v["state"] = "%.1f" % x
+    st["_at"] = _iso(now)
+    if method == "GET" and path == "/api/":
+        return {"message": "API running."}
+    if method == "GET" and path == "/api/states":   # read only: asked without the farm's lock
+        return [{"entity_id": e, **v} for e, v in st.items() if isinstance(v, dict)]
+    if method == "GET" and path.startswith("/api/states/"):
+        e = path[len("/api/states/"):]
+        if e not in st:
+            raise Unreachable("Home Assistant doesn't know that (%s)" % path)
+        return {"entity_id": e, **st[e]}
+    m = re.fullmatch(r"/api/services/([a-z_]+)/([a-z_]+)", path)
+    if method == "POST" and m:
+        e = (body or {}).get("entity_id")
+        if e not in st:
+            raise Unreachable("Home Assistant doesn't know that (%s)" % e)
+        svc = m.group(2)
+        st[e]["state"] = ("open" if e.startswith("valve.") else "on") if svc in ("turn_on", "open_valve", "open_cover") else (
+            "closed" if e.startswith("valve.") else "off")
+        st[e]["last_changed"] = _iso(now)
+        _put(con, "pretend_states", st)
+        return []
+    raise Unreachable("Home Assistant doesn't know that (%s)" % path)
+
+
+def pretend(con: sqlite3.Connection, devices: List[Tuple[str, str, str, Dict[str, Any]]]) -> None:
+    """Turn on pretend switches for a demo farm: devices are (spot uid, entity, friendly name, extra attributes).
+    Switches start off; a sensor's extra attributes carry its starting value as 'value'."""
+    st: Dict[str, Any] = {}
+    links = {}
+    for spot, eid, name, extra in devices:
+        extra = dict(extra)
+        value = extra.pop("value", None)
+        dom = eid.split(".", 1)[0]
+        state = ("%.1f" % value) if dom == "sensor" else ("closed" if dom == "valve" else "off")
+        st[eid] = {"state": state, "attributes": {"friendly_name": name, **extra}, "last_changed": _iso(_now())}
+        if spot:
+            links[spot] = eid
+    st["_at"] = _iso(_now())
+    _put(con, "controls", {"url": PRETEND})
+    _put(con, "pretend_states", st)
+    _put(con, "control_links", links)
 
 
 def _call(con: sqlite3.Connection, method: str, path: str, body: Any = None, fetch: Optional[Fetch] = None,
           url: Optional[str] = None, token: Optional[str] = None) -> Any:
     s = _meta(con, "controls", {})
+    if not url and s.get("url") == PRETEND:
+        return _pretend(con, method, path, body)
     url = (url or s.get("url") or "").rstrip("/")
     if not url or not (token or s.get("token")):
         raise Unreachable("Home Assistant isn't set up: add its address and a token in Settings › Switches")

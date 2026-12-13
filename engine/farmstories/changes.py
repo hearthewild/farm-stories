@@ -29,7 +29,8 @@ SKIP = {"change_actions", "change_rows", "import_runs"}
 # farm_meta keys never logged: secrets, and what the app keeps for itself (caches, sync marks, problems).
 META_SKIP = ("%password%", "%secret%", "%token%", "%synced%", "%problem%", "%status%", "%checked%", "%_state",
              "wx_now", "wx_fc", "wx_history", "land_total_ha", "inspection_alerts", "solar_imports", "schema_version", "sync_code", "computer_code", "station_upload_key", "station_upload_made", "station_uploader",
-             "vault", "app", "created_at", "created_by_device", "guide_changes", "soil_estimate")
+             "vault", "app", "created_at", "created_by_device", "guide_changes", "soil_estimate",
+             "control_timers", "control_log", "pretend_states")   # switching is not undone: the switch has moved
 KEEP_ACTIONS = 2000
 NOUN = {
     "plantings": "plant", "spots": "map point", "areas": "area", "lines": "line", "events": "moment", "media": "photo",

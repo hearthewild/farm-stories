@@ -2,6 +2,11 @@
 
 ## Next
 
+**The demo farm shows more (new).** Pretend switches: open a drip valve or run the well pump from the desktop or the
+phone and watch the header tank and the soil moisture move, with the same safety rules and log as real switches, and
+nothing real switched. Also a solar inverter running the pump, organic (PGS-India) and Bird Friendly certification
+goals, map history, and satellite pictures of the land since 2016 that show without going online.
+
 **Fixed: the Switches page was squeezed into a column one word wide.** Its page style shared a name with the map
 legend's colour swatches.
 

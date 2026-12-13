@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from farmstories import biodiversity, daybook, demo, farmwork, nature, schema, web
+from farmstories import biodiversity, certs, controls, daybook, demo, farmwork, nature, schema, solar, web
 from farmstories.__main__ import main
 from farmstories.sightings import THREAT
 
@@ -110,6 +110,21 @@ class DemoFarmTest(unittest.TestCase):
         b = biodiversity.history(self.con)
         self.assertGreater(b["now"]["index"], 40)
         self.assertGreater(len(b["points"]), 10)
+
+    def test_pretend_switches_certifications_solar_and_map_history(self):
+        o = controls.overview(self.con)
+        self.assertTrue(o["pretend"])
+        self.assertGreater(self.made["satellite"], 40)      # the land over time, shipped with the engine
+        self.assertEqual({d["name"] for d in o["devices"]}, {"Valve A", "Valve B", "Valve C", "Well pump", "Shed light",
+                                                            "Header tank", "Soil moisture, coffee"})
+        self.assertGreater(len(o["log"]), 10)
+        self.assertLessEqual(max(x["at"] for x in o["log"])[:10], YDAY)
+        self.assertEqual({c["status"] for c in certs.overview(self.con, T.isoformat())["certs"]}, {"Certified", "In Progress"})
+        days = solar.days(self.con)
+        self.assertEqual(len(days), 45)
+        self.assertLessEqual(max(d["day"] for d in days), YDAY)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM shape_versions")[0][0], 2)
+        self.assertLessEqual(self.q("SELECT max(substr(at,1,10)) FROM shape_versions")[0][0], YDAY)
 
     def test_the_command_line_does_not_overwrite_a_farm(self):
         there = os.path.join(self.dir, "there.gpkg")

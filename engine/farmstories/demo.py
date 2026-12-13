@@ -21,6 +21,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import birds as _birds
+from . import controls as _controls
 from . import book as _book
 from . import daybook as _daybook
 from . import expenses as _ex
@@ -32,6 +33,7 @@ from . import places as _places
 from . import plants as _plants
 from . import schema as _schema
 from . import shapes as _shapes
+from . import solar as _solar
 from . import sightings as _sight
 from . import station as _station
 from . import tasks as _tasks
@@ -341,6 +343,13 @@ class _Farm:
                 ("Valve C", "valve", (148, 140), None)):
             self.spot[name] = s(con, {"table": "spots", "layer": layer, "name": name, "geometry": point(x, y), "notes": notes},
                                 DEVICE, commit=False)["uid"]
+        # map history: the mini forest and the kitchen garden began smaller and grew
+        for name, r, when, why in (("Mini forest", (40, 140, 80, 180), "%d-06-01" % (self.y0 + 2), "made bigger"),
+                                   ("Kitchen garden", (110, 125, 140, 150), "%d-11-15" % self.y0, "made bigger")):
+            uid = self.area[name]
+            _shapes._keep_version(con, "areas", {"uid": uid, "layer": BLOCKS[name][0], "name": name, "notes": BLOCKS[name][2],
+                                                 "geometry": rect(*r)}, why, DEVICE)
+            con.execute("UPDATE shape_versions SET at=? WHERE shape_uid=? AND at>?", (when + "T09:00:00Z", uid, when))
         con.commit()
         # water works
         w = _water.save_work
@@ -1301,6 +1310,100 @@ class _Farm:
                                        "subject_uid": p["uid"], "notes": note})
         return events
 
+    # ---------------------------------------------------------------- pretend switches: the drip valves, the well's motor
+    def switches(self) -> None:
+        """Valves, the motor, a light and two sensors, switched with pretend switches (nothing real), and a week of
+        mornings in the switch log."""
+        con, s = self.con, _shapes.save_shape
+        for name, layer, (x, y), notes in (
+                ("Well pump", "borewell", (90, 180), "2 hp motor on the open well; fills the header tank."),
+                ("Shed light", "switch", (145, 184), "The light over the tool shed door."),
+                ("Soil moisture, coffee", "sensor", (70, 60), "A soil moisture probe at 30 cm in the coffee block.")):
+            self.spot[name] = s(con, {"table": "spots", "layer": layer, "name": name, "geometry": point(x, y), "notes": notes},
+                                DEVICE, commit=False)["uid"]
+        _controls.pretend(con, [
+            (self.spot["Valve A"], "valve.zone_a_coffee", "Zone A valve (coffee)", {}),
+            (self.spot["Valve B"], "valve.zone_b_fruit", "Zone B valve (fruit)", {}),
+            (self.spot["Valve C"], "valve.zone_c_spices", "Zone C valve (spices)", {}),
+            (self.spot["Well pump"], "switch.well_pump", "Well pump", {}),
+            (self.spot["Shed light"], "light.shed", "Shed light", {}),
+            (self.spot["Header tank"], "sensor.header_tank_level", "Header tank level",
+             {"value": 72, "unit_of_measurement": "%", "kind": "tank", "filled_by": "switch.well_pump"}),
+            (self.spot["Soil moisture, coffee"], "sensor.soil_moisture_coffee", "Soil moisture, coffee",
+             {"value": 21, "unit_of_measurement": "%", "kind": "soil", "watered_by": "valve.zone_a_coffee"})])
+        log = []
+        for back in range(7, 0, -1):
+            day = self.today - dt.timedelta(days=back)
+            at = lambda h, m: (dt.datetime.combine(day, dt.time(h, m)) - dt.timedelta(hours=5, minutes=30)  # noqa: E731
+                               ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            who = ("Ravi", "Lakshmi")[back % 2]
+            runs = [("Valve A", 6, 0, 40), ("Well pump", 6, 2, 45), ("Valve C", 6, 45, 25)]
+            if back % 3 == 0:
+                runs.append(("Valve B", 7, 15, 30))
+            for name, h, m, mins in runs:
+                log.append({"at": at(h, m), "what": "on", "spot": self.spot[name], "name": name, "by": who, "ok": True,
+                            "words": "for %d minutes" % mins})
+                end = dt.datetime.combine(day, dt.time(h, m)) + dt.timedelta(minutes=mins)
+                log.append({"at": (end - dt.timedelta(hours=5, minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ"), "what": "off",
+                            "spot": self.spot[name], "name": name, "by": "Farm Stories (time up)", "ok": True, "words": ""})
+            log.append({"at": at(19, 0), "what": "on", "spot": self.spot["Shed light"], "name": "Shed light", "by": who,
+                        "ok": True, "words": ""})
+            log.append({"at": at(21, 30), "what": "off", "spot": self.spot["Shed light"], "name": "Shed light", "by": who,
+                        "ok": True, "words": ""})
+        log.sort(key=lambda x: x["at"])
+        con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('control_log', ?)", (json.dumps(log),))
+        con.commit()
+
+    # ---------------------------------------------------------------- solar: one off-grid inverter runs the well pump
+    def solar(self) -> None:
+        """45 days of 5-minute readings from a 3 kW off-grid inverter with a battery bank: the panels by the sun (less
+        on cloudy days, held back once the battery is full), the house's small load, and the well pump each morning."""
+        con, rng = self.con, self.rng
+        _solar._table(con)
+        con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('solar_inverters', ?)", (json.dumps({"DEMO0001": "Inverter 1"}),))
+        rows, marks = [], []
+        batt = 70.0
+        for back in range(45, 0, -1):
+            day = self.today - dt.timedelta(days=back)
+            sky = rng.choice((1.0, 0.95, 0.9, 0.8, 0.6, 0.35))       # the day's sun, for the panels
+            for i in range(288):
+                t = dt.datetime.combine(day, dt.time()) + dt.timedelta(minutes=5 * i)
+                h = t.hour + t.minute / 60
+                sun = max(0.0, math.sin(math.pi * (h - 6.3) / 12.0)) * sky * rng.uniform(0.85, 1.0)
+                pump = 6 + 2 / 60 <= h < 6 + 47 / 60
+                load = 160 + (1500 if pump else 0) + (90 if 18.5 <= h < 22 else 0) + rng.uniform(-20, 20)
+                can = 2900 * sun
+                pv = min(can, load + (900 if batt < 98 else 0))
+                batt = min(100.0, max(20.0, batt + (pv - load) / 1000 * 5 / 60 * 100 / 9.6))
+                rows.append(("Inverter 1", t.isoformat(), "Battery" if pv < 50 else "Solar", "csv", round(250 * min(1, sun * 3) + 40, 1) if sun else 0.0,
+                             round(pv, 1), round(48 + batt / 25, 2), round(batt), round(load, 1), round(load / 2300 * 100)))
+            marks.append(("Inverter 1", dt.datetime.combine(day, dt.time(6, 2)).isoformat(),
+                          dt.datetime.combine(day, dt.time(6, 47)).isoformat(), "Borewell runs"))
+        con.executemany("INSERT OR IGNORE INTO solar_readings (inverter, at, mode, source, pv_v, pv_w, batt_v, batt_pct, out_w, "
+                        "load_pct) VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        con.executemany("INSERT OR IGNORE INTO solar_marks VALUES (?, ?, ?, ?)", marks)
+        con.commit()
+
+    # ---------------------------------------------------------------- certification goals
+    def certs(self) -> None:
+        """Organic by the farmers' group (PGS-India), certified after three years, and Bird Friendly coffee as the next goal."""
+        con = self.con
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows = (("PGS-India Organic", "PGS-India Organic", "Whole farm", "Certified", "%d-07-01" % self.y0,
+                 "%d-08-20" % (self.y0 + 3), "%d-08-19" % (self.today.year + 1), "Hillside farmers' PGS group (made up)",
+                 "DEMO-PGS-0001", "Peer reviewed each year by the local group of farmers."),
+                ("Bird Friendly", "Bird Friendly coffee", "Coffee block", "In Progress", None, None, None, None, None,
+                 "Shade from silver oak and native trees over the coffee; the sound recorder's birds help show it."))
+        for r in rows:
+            uid = _uid("cert", r[1])
+            con.execute("INSERT INTO certifications (standard, name, scope, status, applied_on, certified_on, expires_on, "
+                        "body, number, notes, uid, created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        r + (uid, now, now, DEVICE))
+            if r[3] == "Certified":
+                con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)",
+                            ("cert:" + uid, json.dumps({"organic_since": "%d-06-01" % self.y0})))
+        con.commit()
+
     # ---------------------------------------------------------------- the rest of the farm's settings
     def settings(self) -> None:
         con = self.con
@@ -1341,6 +1444,7 @@ def build(path: str, today: Optional[dt.date] = None, seed: int = 2026) -> Dict[
     f = _Farm(con, today, seed)
     f.settings()
     f.map()
+    f.switches()
     f.all_plants()
     f.deaths()
     f.weather()
@@ -1353,6 +1457,8 @@ def build(path: str, today: Optional[dt.date] = None, seed: int = 2026) -> Dict[
     f.registers()
     f.todos()
     f.plan()
+    f.certs()
+    f.solar()
     f.diary()
     events = f.moments()
     con.commit()
@@ -1381,5 +1487,23 @@ def build(path: str, today: Optional[dt.date] = None, seed: int = 2026) -> Dict[
         if os.path.exists(p):
             os.remove(p)
     os.replace(tmp, path)
+    out["satellite"] = _satellite(path)
     out["path"] = path
     return out
+
+
+SATELLITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo_satellite")
+
+
+def _satellite(path: str) -> int:
+    """The land over time: Sentinel-2 pictures of the demo's spot, fetched once and shipped with Farm Stories, put in the
+    demo farm's media folder (satellite/) so they show without going online. The weekly look adds newer ones when online.
+    Returns how many pictures."""
+    if not os.path.isfile(os.path.join(SATELLITE, "index.json")):
+        return 0
+    import shutil
+    dest = os.path.join(os.path.splitext(path)[0] + ".media", "satellite")
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    shutil.copytree(SATELLITE, dest)
+    return sum(1 for n in os.listdir(dest) if n.endswith(".png"))
