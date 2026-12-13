@@ -238,9 +238,9 @@ from . import mapedit as _medit
 from . import groves as _groves
 from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
-from xml.etree.ElementTree import ParseError as ET_ParseError
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import waterroutes as _waterroutes
 from . import journalroutes as _journalroutes
 from . import forecast as _forecast
 from . import expenses as _exp
@@ -252,7 +252,6 @@ from . import satellite as _sat
 # while that module doesn't exist yet (an error inside it still stops the engine, so it isn't hidden)
 _landroutes = (importlib.import_module(".landroutes", __package__)
                if importlib.util.find_spec(__package__ + ".landroutes") else None)
-from . import harvest as _harvest
 from . import solar as _solar
 
 NUMBER_KEYS = ("acres", "sprays", "chem", "labour", "skip", "rat", "crop", "harvest", "wage", "handDays", "seedlings",
@@ -281,7 +280,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1692,40 +1691,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 if not os.path.exists(f):
                     return self._send(404, {"error": "no such picture"})
                 return self._send_file(f, "image/png")
-            if url.path == "/water":
-                return self._send(200, sync.water())
-            if url.path in ("/water/terrain", "/water/level", "/water/catchment"):
-                q = {k: v[0] for k, v in parse_qs(url.query).items()}
-                if url.path == "/water/terrain":
-                    try:
-                        every = min(20.0, max(1.0, float(q.get("every") or 2)))
-                    except ValueError:
-                        every = 2.0
-                    r = sync.terrain(every)
-                    return self._send(200 if r.get("contours") else 202, r)
-                L = sync.land()
-                if not L:
-                    return self._send(202, {"terrain": sync.land_state()})
-                try:
-                    lon, lat = float(q["lon"]), float(q["lat"])
-                    if url.path == "/water/level":
-                        return self._send(200, L.level_line(lon, lat, min(300.0, max(4.0, float(q.get("length") or 30)))))
-                    c = L.catchment(lon, lat)
-                    ro_mm, _ = sync.read(_water.runoff_year_mm, 79)
-                    c["inflow_m3"] = round(c["ha"] * 10 * ro_mm)
-                    c["slope_pct"] = L.slope_pct(lon, lat)
-                    return self._send(200, c)
-                except (KeyError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex) if not isinstance(ex, KeyError) else "give lon and lat"})
-            if url.path == "/water/contours":
-                return self._send(200, sync.read(_water.contour_files, sync.media_dir))
-            m = re.match(r"^/water/contours/([0-9a-f-]{36})$", url.path)
-            if m:
-                path = os.path.join(_water.contour_dir(sync.media_dir), "contours-%s.geojson" % m.group(1))
-                if not os.path.exists(path):
-                    return self._send(404, {"error": "not drawn yet"})
-                with open(path, encoding="utf-8") as f:
-                    return self._send(200, json.load(f))
             if url.path == "/docs/to-check":
                 return self._send(200, {"papers": sync.read(_docread.to_check, self._vault_dir())})
             if url.path == "/soil":
@@ -2084,14 +2049,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, _solar.run_import(sync.write, str(body.get("folder") or "")))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/water/harvest":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.read(_harvest.for_farm, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/farm/satellite/update":
                 return self._send(202, sync.satellite_update())
             if self.path == "/map/export":
@@ -2233,23 +2190,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except _journal.ReaderUnavailable as ex:
                     return self._send(503, {"error": str(ex)})
                 except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/water/(works|contours/([0-9a-f-]{36})|works/([0-9a-zA-Z_-]{6,64})/reading)$", self.path)
-            if m:
-                body = self._json() if m.group(1) != "contours/" + str(m.group(2)) else {}
-                if body is None:
-                    return
-                try:
-                    if m.group(1) == "works":
-                        return self._send(200, sync.write(_water.save_work, body))
-                    if m.group(2):
-                        return self._send(200, sync.write(_water.import_contours, m.group(2), sync.media_dir))
-                    return self._send(200, sync.write(_water.add_reading, m.group(3), body))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
-                except (ValueError, ET_ParseError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path in ("/inspection/mark", "/inspection/sign", "/inspection/seen"):
                 body = self._json()
@@ -2552,19 +2492,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/water/(settings|works/([0-9a-zA-Z_-]{6,64}))$", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if m.group(2):
-                        return self._send(200, sync.write(_water.save_work, dict(body, uid=m.group(2))))
-                    return self._send(200, sync.write(_water.save_settings, body))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/sources":
                 body = self._json()
                 if body is None:
@@ -2807,16 +2734,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if m:
                 try:
                     return self._send(200, sync.write(_book.remove, m.group(1), m.group(2)))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/water/(works|contours)/([0-9a-zA-Z_-]{6,64})$", self.path)
-            if m:
-                try:
-                    if m.group(1) == "works":
-                        return self._send(200, sync.write(_water.remove_work, m.group(2)))
-                    return self._send(200, sync.write(_water.drop_contours, m.group(2), sync.media_dir))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             m = re.fullmatch(r"/plan/([0-9a-f]{32})", self.path)
