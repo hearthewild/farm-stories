@@ -2,6 +2,10 @@
 
 ## Next
 
+**Who may see what (new).** Each phone is an owner's, a manager's or a worker's, set on the computer in Where is my
+farm. A worker's phone records work, harvests, bills and the journal, but is never shown the farm's money, wages or
+switches. No logins. See docs/ROLES.md.
+
 **A dashboard you arrange (new).** Home is now cards you can move, widen, hide and add to: a chart, a number, a
 table, a gauge or a note from any number the farm keeps (weather, rain, money by category, wages, harvests, water,
 tanks, soil, compost, birds, solar, any linked sensor), over any stretch of time. The farm's layout is shared by every

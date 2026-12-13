@@ -4,7 +4,7 @@
 // back), so this is the whole answer to "has everything synced?".
 import { createPortal } from 'react-dom'
 import { useEffect, useState } from 'react'
-import { farmStatus, forgetDevice, renameDevice, type FarmDevice, type FarmStatus, type Settings } from './farm'
+import { farmStatus, forgetDevice, renameDevice, setDeviceRole, setNewRole, type FarmDevice, type FarmStatus, type Role, type Settings } from './farm'
 import { ask } from './lib/ask'
 
 const DAY = 864e5
@@ -31,6 +31,12 @@ function grouped(devices: FarmDevice[]): DeviceGroup[] {
     .sort((a, b) => at(b.d) - at(a.d))
 }
 const isPhone = (d: FarmDevice) => d.kind === 'phone' || /iphone|android|cph\d|pixel|galaxy|sm-/i.test(d.name ?? '')
+const ROLE_NAME: Record<Role, string> = { owner: 'Owner', manager: 'Manager', worker: 'Worker' }
+const ROLE_SAYS: Record<Role, string> = {
+  owner: 'sees everything, and says who may see what',
+  manager: 'sees everything, but can’t change who may see what',
+  worker: 'records work, harvests, bills, photos and the journal; never shown money, wages or the switches',
+}
 const when = (at: string | null | undefined) => (at ? new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 
 /** The backup's state as a colour: none yet / fine / more than a day old / failed. */
@@ -94,6 +100,15 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
     if (!n) return
     try { await renameDevice(settings, d.uid, n); onChanged() } catch (e) { setErr((e as Error).message) }
   }
+  const roles = st.roles ?? { new: 'owner' as const, devices: {} }
+  const roleOf = (d: FarmDevice): Role => roles.devices[d.uid] ?? roles.new
+  const canSet = (st.my_role ?? 'owner') === 'owner'
+  const setRole = async (d: FarmDevice, r: Role) => {
+    try { await setDeviceRole(settings, d.uid, r); onChanged() } catch (e) { setErr((e as Error).message) }
+  }
+  const setNew = async (r: 'owner' | 'worker') => {
+    try { await setNewRole(settings, r); onChanged() } catch (e) { setErr((e as Error).message) }
+  }
   const forget = async (d: FarmDevice) => {
     if (!(await ask(`Take ${d.name ?? 'this device'} off the list? It comes back if it syncs again.`, 'Take it off'))) return
     try { await forgetDevice(settings, d.uid); onChanged() } catch (e) { setErr((e as Error).message) }
@@ -142,6 +157,33 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
             <p className="hint">{st.server_url ? 'Send the farm back to your server: this computer then keeps a copy and works on it.' : 'Put the farm on your own server: this computer then keeps a copy and works on it.'}</p>
             <button type="button" className="ghost" onClick={() => { onClose(); onSendBack() }}>{st.server_url ? 'Make the server the home again…' : 'Send the farm to my server…'}</button>
           </>}
+        </section>
+
+        <section className="wf-roles">
+          <h3>Who may see what</h3>
+          <p className="hint">No logins: each phone is known to the farm. A <b>worker</b>’s phone {ROLE_SAYS.worker}. A <b>manager</b>{' '}
+            {ROLE_SAYS.manager}. The farm’s own computers are always the owner’s.</p>
+          {groups.length === 0 && <p className="hint">No phone has synced yet.</p>}
+          <ol className="where-devices">
+            {groups.map(({ d }) => (
+              <li key={d.uid}>
+                <div><b>{isPhone(d) ? '📱 ' : '💻 '}{d.name ?? (isPhone(d) ? 'A phone' : 'A device')}</b>
+                  <small>{ROLE_SAYS[roleOf(d)]}{roles.devices[d.uid] ? '' : ' (not chosen yet)'}</small></div>
+                <select value={roleOf(d)} disabled={!canSet} aria-label={`What ${d.name ?? 'this device'} may see`}
+                  onChange={(e) => setRole(d, e.target.value as Role)}>
+                  {(['owner', 'manager', 'worker'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}
+                </select>
+              </li>))}
+          </ol>
+          <label className="wf-new">A phone that hasn’t been given a role is{' '}
+            <select value={roles.new} disabled={!canSet} onChange={(e) => setNew(e.target.value as 'owner' | 'worker')}>
+              <option value="owner">an owner’s (sees everything)</option>
+              <option value="worker">a worker’s (no money)</option>
+            </select>
+          </label>
+          <p className="hint">Once workers have the pairing code, choose “a worker’s” here, so a new phone sees no money until you say so.
+            This keeps money off workers’ phones; it isn’t a lock against someone set on getting past it with the code.</p>
+          {!canSet && <p className="hint">Only the farm’s owner can change these.</p>}
         </section>
 
         <details className="wf-manage">

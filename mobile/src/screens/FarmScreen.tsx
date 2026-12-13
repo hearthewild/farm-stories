@@ -223,11 +223,14 @@ export function FarmScreen() {
     ),
   }
   // the farm's order for this screen (arranged on the computer), or this phone's own; today's order until it has been read
-  const order: PhoneCard[] = g.board ?? DEFAULT.map(builtin)
+  // a worker's phone (set on the computer) leaves out the farm's money, the work and pay, and the switches
+  const NOT_FOR_WORKERS = ['money', 'work', 'switches']
+  const forMe = (x: PhoneCard) => g.role !== 'worker' || x.kind !== 'builtin' || !NOT_FOR_WORKERS.includes(x.name ?? '')
+  const order: PhoneCard[] = (g.board ?? DEFAULT.map(builtin)).filter(forMe)
 
   const startArrange = () => {
     setArr(order)
-    setHidden(DEFAULT.filter((name) => !order.some((x) => x.kind === 'builtin' && x.name === name)).map(builtin))
+    setHidden(DEFAULT.filter((name) => !order.some((x) => x.kind === 'builtin' && x.name === name)).map(builtin).filter(forMe))
     setBusy('')
   }
   const move = (i: number, by: number) => setArr((a) => {

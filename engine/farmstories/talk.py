@@ -83,8 +83,8 @@ def set_on(con: sqlite3.Connection, yes: bool) -> Dict[str, Any]:
 
 
 def _key(who: str) -> str:
-    if not re.match(r"^(app|wa:\+?\d{6,16})$", who):
-        raise ValueError("who is app or wa:<number>")
+    if not re.match(r"^(app|wa:\+?\d{6,16}|dev:[0-9A-Za-z_.:-]{4,64})$", who):
+        raise ValueError("who is app, wa:<number> or dev:<device>")
     return "talk:" + who
 
 
@@ -389,16 +389,35 @@ def state(con: sqlite3.Connection, who: str = "app") -> Dict[str, Any]:
     return {"on": on(con), "speech": _speech.state(con), "messages": history(con, who)}
 
 
+def _who(h: Any) -> str:
+    """Whose conversation: the farm's own ("app"), or a worker's phone its own, so it never reads the owner's talk
+    about money (roles.py)."""
+    if getattr(h, "_role", lambda: "owner")() != "worker":
+        return "app"
+    d = str(h.headers.get("X-Device") or "")
+    return "dev:" + d if re.match(r"^[0-9A-Za-z_.:-]{4,64}$", d) else "dev:unknown"
+
+
 def handle_get(sync: Any, h: Any, path: str) -> bool:
     if path != "/talk":
         return False
-    h._send(200, sync.read(state))
+    h._send(200, sync.read(state, _who(h)))
     return True
 
 
 def _by(h: Any) -> str:
     from urllib.parse import unquote
     return unquote(str(h.headers.get("X-Device-Name") or "")) or ("This computer" if h._here() else "a phone")
+
+
+def _worker_say(con: sqlite3.Connection, worker: bool, *a: Any, **k: Any) -> Dict[str, Any]:
+    """say(), for a worker's phone (roles.py) without the farm's money, and with any switch drafts dropped."""
+    r = say(con, *a, money=not worker, **k)
+    if worker:
+        sw = [i for i, d in enumerate(r["messages"][-1]["drafts"]) if d["kind"] == "switch"]
+        if sw:
+            r = save(con, -1, which=sw, who=k.get("who", "app"), drop=True)
+    return r
 
 
 def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
@@ -410,6 +429,8 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
     if copy:
         h._send(409, {"error": "Your farm can't be reached just now: the assistant works when it can."})
         return True
+    worker = getattr(h, "_role", lambda: "owner")() == "worker"
+    who = _who(h)
     try:
         if url.path == "/talk/voice":         # a voice note: the raw audio, its type in Content-Type
             data = h._body(_speech.MAX_BYTES)
@@ -419,7 +440,7 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
             con = sync._con()                 # slow: heard and answered without holding the farm's lock
             try:
                 heard = _speech.transcribe(con, data, h.headers.get("Content-Type") or "audio/mp4", (q.get("lang") or [None])[0])
-                h._send(200, say(con, heard["text"], by=_by(h), heard=heard, use=(q.get("use") or ["auto"])[0]))
+                h._send(200, _worker_say(con, worker, heard["text"], who=who, by=_by(h), heard=heard, use=(q.get("use") or ["auto"])[0]))
             finally:
                 con.close()
             return True
@@ -440,18 +461,18 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
                 sync.write(set_on, body.get("on") is True)
             h._send(200, sync.read(state))
         elif url.path == "/talk/forget":
-            h._send(200, sync.write(forget))
+            h._send(200, sync.write(forget, who))
         elif url.path == "/talk/save":
             which = body.get("which")
             h._send(200, sync.write(save, int(body.get("msg", -1)), [int(i) for i in which] if isinstance(which, list) else None,
-                                    "app", _by(h), body.get("drop") is True))
+                                    who, _by(h), body.get("drop") is True))
         else:
             use = str(body.get("use") or "auto")
             if use not in ("auto", "claude", "local"):
                 raise ValueError("use is auto, claude or local")
             con = sync._con()
             try:
-                h._send(200, say(con, str(body.get("text") or ""), by=_by(h), use=use))
+                h._send(200, _worker_say(con, worker, str(body.get("text") or ""), who=who, by=_by(h), use=use))
             finally:
                 con.close()
     except KeyError as ex:

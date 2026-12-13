@@ -275,6 +275,9 @@ def handle_post(sync: Any, h: Any, path: str) -> bool:
         if path == "/farm/about":
             h._send(200, sync.write(save_about, body))
         elif path == "/boards/layout":
+            if not body.get("own") and getattr(h, "_role", lambda: "owner")() == "worker":
+                h._send(403, {"error": "A worker's phone can arrange its own Farm screen, not the farm's."})
+                return True
             h._send(200, sync.write(save_layout, body, dev))
         else:
             h._send(200, sync.write(save_report, body, dev))

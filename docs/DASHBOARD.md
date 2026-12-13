@@ -24,8 +24,8 @@ card names a series, how to combine it and over what time.
 - **Back to the built-in layout** puts the farm's dashboard back as it came.
 - Every change is in **Recent changes**, and **⌘Z / Ctrl+Z** undoes it.
 
-No sign-in is needed: each computer and phone is already a known device of the farm. (Hiding money from a worker's
-phone is a later, separate feature; today every paired device can read the money pages, as before.)
+No sign-in is needed: each computer and phone is already a known device of the farm. Who may see the money is
+set per phone: docs/ROLES.md.
 
 ## The phones' Farm screen
 

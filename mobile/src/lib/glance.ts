@@ -21,6 +21,7 @@ export type Glance = {
   // the farm's layout for the phones' Farm screen (arranged on the computer), and each data card's numbers
   board?: PhoneCard[]
   boardOwn?: boolean        // this phone keeps its own order (arranged on the phone)
+  role?: 'owner' | 'manager' | 'worker'   // what this phone may see (engine roles.py): a worker's has no money
   series?: Record<string, CardData>
 }
 
@@ -71,12 +72,13 @@ export async function fetchGlance(get: Get): Promise<Glance> {
   const m = now.toISOString().slice(0, 7)
   const day = now.toISOString().slice(0, 10)
   const week = new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10)
-  const [score, weather, harv, lab, tasks, exp, water, about, boards] = await Promise.all([
+  const [score, weather, harv, lab, tasks, exp, water, about, boards, role] = await Promise.all([
     safe(get<any>('/farm/score')), safe(get<any>('/farm/weather')),
     safe(get<any>(`/work/harvests?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>(`/work/labour?from=${m}-01&to=${m}-31`)),
-    safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')), safe(get<any>('/farm/about')), safe(get<any>('/boards')),
+    safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')), safe(get<any>('/farm/about')), safe(get<any>('/boards')), safe(get<any>('/sync/role')),
   ])
   const g: Glance = { at: now.toISOString() }
+  if (role?.role) g.role = role.role
   if (about && typeof about.text === 'string') g.about = { title: about.title ?? '', text: about.text, show: about.show !== false }
   if (score?.parts) g.score = { score: score.score, band: score.band, wording: score.wording, parts: score.parts.map((p: any) => ({ label: p.label, score: p.score, band: p.band, note: p.note })) }
   if (weather) g.weather = {

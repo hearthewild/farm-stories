@@ -185,6 +185,7 @@ from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
 from . import boards as _boards
+from . import roles as _roles
 from . import controls as _controls
 from . import series as _series
 from . import mqtt as _mqtt
@@ -1356,6 +1357,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     _hc.remember(sync.farm_path, rid, status, body)
                 except sqlite3.Error:
                     pass
+            if status < 400 and getattr(self, "role", None) == "worker" and self.path.split("?")[0] == "/work/places":
+                body = _roles.strip_places(body)
             data = json.dumps(body, ensure_ascii=False).encode()
             done = None
             try:
@@ -1383,6 +1386,33 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def _farm_computer(self) -> bool:
             """This computer, or (on a server) one of the farm's computers, by its computer code. Never a phone."""
             return self._here() or (remote and self.is_computer)
+
+        def _role(self) -> str:
+            """This request's role (roles.py): the farm's own computers are the owner's; a device by its id."""
+            r = getattr(self, "role", None)
+            if r is None:
+                phone = str(self.headers.get("X-Device-Kind") or "") == "phone"
+                if self.is_computer or (self._here() and not phone):
+                    r = "owner"
+                else:
+                    r = _roles.role_of(sync.farm_path, str(self.headers.get("X-Device") or ""))
+                self.role = r
+            return r
+
+        def _gate(self, method: str) -> bool:
+            """False (answered 403) when this device's role may not do this: a worker's phone is never sent money."""
+            if self._role() != "worker":
+                return True
+            url = urlsplit(self.path)
+            ok = _roles.worker_may(method, url.path)
+            if ok and method == "GET" and url.path == "/series/data":
+                try:
+                    ok = not sync.read(_roles.money_series, _series.parse_q(url.query))
+                except ValueError:
+                    ok = True   # a malformed question is answered (refused) by the series route itself
+            if not ok:
+                self._send(403, {"error": _roles.REFUSED, "role": "worker"})
+            return ok
 
         def _send_kept(self, make: Callable[[], Dict[str, Any]]) -> None:
             """A big answer that a phone keeps: nothing travels when it is the same as the one the phone has (304 for its
@@ -1538,7 +1568,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 if self._station_ok():
                     self._send(200, sync.read(_station.upload_state))
                 return
-            if not self._authed():
+            if not self._authed() or not self._gate("GET"):
                 return
             url = urlsplit(self.path)
             if not copy and _hc.handle_get(sync, self, remote):   # the farm's home, and copies of it
@@ -1556,9 +1586,14 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/sync/status":  # where the farm is, its last backup, and the devices that have synced
                 con = sqlite3.connect(sync.farm_path, timeout=30)
                 try:
-                    return self._send(200, _devices.status(con, sync.farm_path, remote or copy))
+                    st = _devices.status(con, sync.farm_path, remote or copy)
+                    st["roles"] = _roles.get(con)          # who may see what (roles.py)
+                    st["my_role"] = self._role()
+                    return self._send(200, st)
                 finally:
                     con.close()
+            if url.path == "/sync/role":   # a phone asks what it may see
+                return self._send(200, {"role": self._role()})
             if url.path == "/changes":  # Recent changes, for undo (this computer, or a computer using the server)
                 if not self._here() and not (remote and self.is_computer):
                     return self._send(403, {"error": "only on the farm's own computer"})
@@ -1946,7 +1981,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_station.upload, body))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if not self._authed():
+            if not self._authed() or not self._gate("POST"):
                 return
             if not copy and (_hc.handle_home_post(sync, self) or _hc.handle_write(sync, self, remote)):
                 return
@@ -1972,6 +2007,19 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_devices.rename, m.group(1), str(body.get("name") or "")))
                 except KeyError:
                     return self._send(404, {"error": "no such device"})
+                except ValueError as ex:
+                    return self._send(400, {"error": str(ex)})
+            m = re.fullmatch(r"/sync/devices/([0-9A-Za-z_.:-]{4,64})/role", self.path)
+            if m or self.path == "/sync/roles/new":  # the owner says who may see what (roles.py)
+                if self._role() != "owner":
+                    return self._send(403, {"error": "Only the farm's owner can say who may see what."})
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    if m:
+                        return self._send(200, sync.write(_roles.set_role, m.group(1), str(body.get("role") or "")))
+                    return self._send(200, sync.write(_roles.set_new, str(body.get("role") or "")))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             m = re.fullmatch(r"/sync/devices/([0-9A-Za-z_.:-]{4,64})/forget", self.path)
@@ -2493,7 +2541,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 self._send(400, {"error": str(ex)})
 
         def do_PUT(self) -> None:
-            if not self._authed():
+            if not self._authed() or not self._gate("PUT"):
                 return
             if not copy and _hc.handle_write(sync, self, remote):
                 return
@@ -2792,7 +2840,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 self._send(400, {"error": str(ex)})
 
         def do_DELETE(self) -> None:
-            if not self._authed():
+            if not self._authed() or not self._gate("DELETE"):
                 return
             if self.path == "/ai/key":
                 if not self._farm_computer():

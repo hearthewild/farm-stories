@@ -68,10 +68,17 @@ export type FarmStatus = {
   where: 'computer' | 'server'; server_url: string | null; handed_at: string | null; back_at: string | null
   backup: { at: string; ok: boolean; error: string | null; stores: string[] | null; failed: string[] | null } | null
   devices: FarmDevice[]; now: string
+  // who may see what (engine/farmstories/roles.py): each device's role, the role of one not given any, and the asker's
+  roles?: { new: 'owner' | 'worker'; devices: Record<string, Role> }; my_role?: Role
 }
+export type Role = 'owner' | 'manager' | 'worker'
 export const farmStatus = (s: Settings) => call<FarmStatus>(s, '/sync/status')
 export const renameDevice = (s: Settings, uid: string, name: string) =>
   call<{ ok: boolean }>(s, `/sync/devices/${encodeURIComponent(uid)}/name`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+export const setDeviceRole = (s: Settings, uid: string, role: Role) =>
+  call<{ new: string; devices: Record<string, Role> }>(s, `/sync/devices/${encodeURIComponent(uid)}/role`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
+export const setNewRole = (s: Settings, role: 'owner' | 'worker') =>
+  call<{ new: string; devices: Record<string, Role> }>(s, '/sync/roles/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
 export const forgetDevice = (s: Settings, uid: string) =>
   call<{ ok: boolean }>(s, `/sync/devices/${encodeURIComponent(uid)}/forget`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
 
