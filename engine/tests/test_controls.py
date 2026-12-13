@@ -177,5 +177,58 @@ class PretendTest(unittest.TestCase):
         self.assertFalse(controls.settings(self.con)["pretend"])
 
 
+class ScheduleTest(PretendTest):
+    """Watering schedules: once on their day at their time, valves before the motor, missed when very late, skipped
+    after rain. The farm's clock is India's here (5:30 ahead of UTC)."""
+
+    def at(self, day, hhmm):
+        h, m = map(int, hhmm.split(":"))
+        return dt.datetime(2026, 12, day, h, m, tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30))).astimezone(dt.timezone.utc)
+
+    def state(self, uid):
+        return {d["uid"]: d["state"] for d in controls.overview(self.con)["devices"]}[uid]
+
+    def test_valve_then_motor_once_a_day_and_every_other_day(self):
+        controls.save_schedule(self.con, {"spot": "pump", "at": "06:00", "minutes": 30, "every_days": 2})
+        controls.save_schedule(self.con, {"spot": "va", "at": "06:00", "minutes": 40, "every_days": 2})
+        self.assertEqual(controls.run_schedules(self.con, now=self.at(14, "05:59")), [])
+        self.assertEqual(len(controls.run_schedules(self.con, now=self.at(14, "06:01"))), 2)
+        self.assertEqual((self.state("va"), self.state("pump")), ("open", "on"))     # the valve went first
+        t = controls._meta(self.con, "control_timers", {})
+        self.assertEqual((t["va"]["minutes"], t["va"]["by"]), (40, "Schedule (06:00)"))
+        self.assertEqual(controls.run_schedules(self.con, now=self.at(14, "06:02")), [])   # once a day
+        self.assertEqual(controls.run_schedules(self.con, now=self.at(15, "06:01")), [])   # every other day
+        self.assertEqual(len(controls.run_schedules(self.con, now=self.at(16, "06:01"))), 2)
+
+    def test_very_late_is_missed_not_run(self):
+        controls.save_schedule(self.con, {"spot": "va", "at": "06:00", "minutes": 40})
+        controls.run_schedules(self.con, now=self.at(14, "09:30"))
+        self.assertEqual(self.state("va"), "closed")
+        self.assertIn("missed", controls._meta(self.con, "control_log", [])[-1]["words"])
+
+    def test_skipped_after_rain(self):
+        from farmstories import water
+        controls.save_schedule(self.con, {"spot": "va", "at": "06:00", "minutes": 40})
+        real = water.recent_rain
+        water.recent_rain = lambda con, day, days=2: 22.0
+        try:
+            controls.run_schedules(self.con, now=self.at(14, "06:05"))
+        finally:
+            water.recent_rain = real
+        self.assertEqual(self.state("va"), "closed")
+        self.assertIn("skipped: 22 mm", controls._meta(self.con, "control_log", [])[-1]["words"])
+
+    def test_what_a_schedule_must_say(self):
+        with self.assertRaises(ValueError):
+            controls.save_schedule(self.con, {"spot": "tank", "at": "06:00", "minutes": 10})     # a sensor
+        with self.assertRaises(ValueError):
+            controls.save_schedule(self.con, {"spot": "pump", "at": "06:00"})                    # a motor needs minutes
+        with self.assertRaises(ValueError):
+            controls.save_schedule(self.con, {"spot": "va", "at": "6 am", "minutes": 10})
+        x = controls.save_schedule(self.con, {"spot": "va", "at": "18:30"})["schedules"][0]      # a valve: as planned
+        self.assertIsNone(x["minutes"])
+        self.assertEqual(controls.save_schedule(self.con, {"uid": x["uid"], "delete": True})["schedules"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

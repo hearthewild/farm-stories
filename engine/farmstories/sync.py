@@ -858,13 +858,15 @@ class FarmSync:
         self._watch(loop)
 
     def watch_controls(self) -> None:
-        """Every 15 seconds: switch off the valves, motors and lights whose time is up (controls.tick)."""
+        """Every 15 seconds: switch off the valves, motors and lights whose time is up, and start the watering
+        schedules that are due (controls.tick)."""
         def loop() -> None:
             while not self.stopping.wait(15):
                 try:
                     con = self._con()
                     try:
-                        if con.execute("SELECT 1 FROM farm_meta WHERE key='control_timers' AND value!='{}'").fetchone():
+                        if con.execute("SELECT 1 FROM farm_meta WHERE (key='control_timers' AND value!='{}') "
+                                       "OR (key='control_schedules' AND value!='[]')").fetchone():
                             with self.lock:
                                 _controls.tick(con)
                     finally:

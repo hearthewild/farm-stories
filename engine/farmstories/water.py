@@ -673,15 +673,19 @@ def watering(con: sqlite3.Connection, ws: List[Dict[str, Any]], st: Dict[str, An
 
 
 def _watering(con: sqlite3.Connection, ws: List[Dict[str, Any]], st: Dict[str, Any], today: dt.date,
-              et: List[Optional[float]], et_from: str, normal: List[Optional[float]]) -> Dict[str, Any]:
+              et: List[Optional[float]], et_from: str, normal: List[Optional[float]],
+              only: Optional[set] = None) -> Dict[str, Any]:
+    """`only`: the plantings to count (one irrigation zone's), else all of them."""
     eff = METHODS[st["method"]][1]
     awc = SOILS[st["soil"]][1]
     older = st["own_roots_after"]
     groups: Dict[str, Dict[str, Any]] = {}
-    for layer, planted, name, n in con.execute(
-            "SELECT COALESCE(sp.canopy_layer,''), p.planted_on, COALESCE(sp.common_name, p.label, ''), COALESCE(p.count,1) "
+    for layer, planted, name, n, puid in con.execute(
+            "SELECT COALESCE(sp.canopy_layer,''), p.planted_on, COALESCE(sp.common_name, p.label, ''), COALESCE(p.count,1), p.uid "
             "FROM plantings p LEFT JOIN species sp ON sp.uid=p.species_uid WHERE p.status='alive' AND p.deleted_at IS NULL "
             "AND COALESCE(sp.sensitive,0)=0"):
+        if only is not None and puid not in only:
+            continue
         try:
             age = max(0.0, (today - dt.date.fromisoformat(str(planted)[:10])).days / 365.25) if planted else 99.0
         except ValueError:
@@ -911,3 +915,72 @@ def drop_contours(con: sqlite3.Connection, doc_uid: str, media_dir: str) -> Dict
     except OSError:
         pass
     return {"contours": kept}
+
+
+# ------------------------------------------------------------------ each drip zone's watering, for "Water now"
+RAIN_SKIP_MM = 10      # this much rain in the last two days: the soil is wet, skip a watering
+
+
+def _zone_plants(con: sqlite3.Connection, zone: Dict[str, Any]) -> set:
+    """The plantings inside a zone: by their own spot, else by the middle of the area they are in."""
+    from .gpkg import polygon_contains
+    out = set()
+    for puid, sblob, ablob in con.execute(
+            "SELECT p.uid, s.geom, a.geom FROM plantings p LEFT JOIN spots s ON s.uid=p.spot_uid "
+            "LEFT JOIN areas a ON a.uid=p.area_uid WHERE p.status='alive' AND p.deleted_at IS NULL"):
+        g = blob_to_geojson(sblob) if sblob else None
+        if g and g.get("type") == "Point":
+            x, y = g["coordinates"][:2]
+        else:
+            a = blob_to_geojson(ablob) if ablob else None
+            if not a or a.get("type") != "Polygon":
+                continue
+            ring = a["coordinates"][0]
+            x, y = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+        if polygon_contains(zone, x, y):
+            out.add(puid)
+    return out
+
+
+def recent_rain(con: sqlite3.Connection, today: dt.date, days: int = 2) -> Optional[float]:
+    """Rain at the farm's own station over the last `days` days (today included), or None without a station."""
+    from . import weather as _weather
+    try:
+        rows = _weather.station_rows(con)
+    except sqlite3.Error:
+        return None
+    first = (today - dt.timedelta(days=days - 1)).isoformat()
+    got = [r["rain_mm"] for r in rows if first <= r["day"] <= today.isoformat() and r.get("rain_mm") is not None]
+    return round(sum(got), 1) if got else None
+
+
+def zone_runs(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
+    """For each built drip zone with a valve and a flow: how many minutes to open it at the next watering, worked out
+    like the watering plan but for the plants inside the zone (their need now × days between waterings ÷ the zone's
+    flow), and whether to skip it because it rained."""
+    from . import history as _history
+    today = today or dt.date.today()
+    st = settings(con)
+    clim = _history.climate(con, today, online=False)
+    et, _src = monthly_et0(con, clim)
+    ws = works(con)
+    rain = recent_rain(con, today)
+    zones = []
+    for uid, name, blob, attrs in con.execute(
+            "SELECT uid, name, geom, attrs FROM areas WHERE layer='irrigation_zone' AND deleted_at IS NULL ORDER BY name"):
+        a = json.loads(attrs or "{}")
+        flow = _num(a.get("flow_lph"))
+        g = blob_to_geojson(blob) if blob else None
+        if not g or not flow or a.get("state", "built") != "built":
+            continue
+        w = _watering(con, ws, st, today, et, "", clim["normal_mm_day"], only=_zone_plants(con, g))
+        litres = w["need_l_day_now"] * w["every_days"]
+        minutes = int(min(240, max(5, 5 * round(litres / flow * 60 / 5)))) if litres else 0
+        zones.append({"uid": uid, "name": name, "valve": a.get("valve"), "flow_lph": flow, "plants": w["plants_watered"],
+                      "need_l_day": w["need_l_day_now"], "every_days": w["every_days"], "litres": round(litres),
+                      "minutes": minutes})
+    skip = rain is not None and rain >= RAIN_SKIP_MM
+    return {"zones": zones, "rain_2d_mm": rain, "skip": skip,
+            "why": ("%.0f mm of rain in the last two days: the soil is wet, skip this watering." % rain) if skip else None,
+            "how": "Minutes = the young plants' water need now in the zone (as on the Water page) × days between "
+                   "waterings ÷ the zone's flow, to the nearest 5 minutes (5 to 240). Older plants live on the soil's water."}

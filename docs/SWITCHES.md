@@ -32,8 +32,28 @@ The switches then show on the Switches page and on the phone's Farm screen whene
   goes into Watering and pipes › the watering register, with its minutes.
 - **Sensors** (a tank level, soil moisture) connected to a place show their reading; they can't be switched.
 
+## Watering by the plan, and schedules
+
+- **The watering plan, zone by zone** (Switches page): for each built drip zone with a valve and a flow, how long
+  to open it at the next watering: the young plants' water need in that zone now (worked out as on the Water page)
+  × the days between waterings ÷ the zone's flow, to the nearest 5 minutes. **Water now** opens the zone's valve
+  for that long. After 10 mm of rain in two days (the farm's own station) it says to skip. On the phone, a valve
+  gets an "As planned N min" button.
+- **Schedules**: "Valve A at 06:00, as the plan says, every day, not after rain". The farm's computer starts each
+  one at its time on the farm's clock, valves before the motor (so the motor's rule is met), once on its day. If the
+  computer was off for more than two hours past the time it is noted as missed rather than run late in the day.
+  A motor or a light needs its minutes; a valve can go by the plan. Pause, resume or remove them on the Switches
+  page. Each start shows in the log as "Schedule (06:00)" and goes off when its minutes are up.
+
+## Pretend switches (the demo farm)
+
+The demo farm has pretend switches in place of Home Assistant: three drip valves, the well pump, a shed light, the
+header tank's level and a soil moisture probe. Switching them works as it would for real (rules, timers, log, the
+watering register, schedules), and nothing real is switched. The tank's level falls while valves are open and rises
+while the pump runs; the soil gets wetter while its zone is watered. Saving a real Home Assistant replaces them.
+
 Not yet: the off-timer living on the device itself, so a valve closes even if the farm and Home Assistant are both
-down (phase 2, with ESPHome boards); schedules; direct MQTT without Home Assistant; GSM motor starters.
+down (with ESPHome boards); direct MQTT without Home Assistant; GSM motor starters.
 
 ## Home Assistant in a virtual machine on a Mac (for trying it)
 
@@ -45,5 +65,7 @@ Shared Network. Start it; after a few minutes Home Assistant answers at `http://
 ## For developers
 
 `engine/farmstories/controls.py`; routes `GET /controls`, `GET /controls/entities`, `POST /controls/settings`
-`{url, token}`, `POST /controls/link` `{spot, entity}`, `POST /controls/switch` `{spot, on, minutes}`. Tests with a
-stand-in Home Assistant: `engine/tests/test_controls.py`.
+`{url, token}`, `POST /controls/link` `{spot, entity}`, `POST /controls/switch` `{spot, on, minutes}`,
+`GET /controls/watering` (each zone's minutes, `water.zone_runs`), `POST /controls/schedule` `{uid?, spot, at,
+minutes, every_days, skip_rain, on}` or `{uid, delete: true}`. Tests with a stand-in Home Assistant and the pretend
+switches: `engine/tests/test_controls.py`.

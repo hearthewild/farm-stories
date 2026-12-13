@@ -17,6 +17,11 @@ answers in its place from farm_meta 'pretend_states', so the demo shows valves, 
 (with the same rules, timers, log and watering register) without any hardware. The header tank's level falls while
 valves are open and rises while the motor runs; soil moisture goes up while its zone is watered and dries slowly.
 
+Watering schedules: farm_meta 'control_schedules' [{uid, spot, at "06:00", minutes (None for a valve: as the
+watering plan says for its zone), every_days, skip_rain, on}], and the day each last ran in 'control_schedule_runs'. tick() starts each one once on its day, at its
+time by the farm's clock (not more than LATE_H hours late: after a long power cut it is noted as missed, not run in
+the heat of the day), valves before the motor; after RAIN_SKIP_MM of rain in two days it is noted as skipped.
+
 Rules: a valve or a motor (borewell) is only ever switched on for a number of minutes (1..MAX_MINUTES); a motor is
 refused while every linked valve is closed; closing the last open valve stops a running motor first. The app shows
 the state Home Assistant reports, not the one asked for.
@@ -42,6 +47,7 @@ SERVICES = {"valve": ("open_valve", "close_valve"), "cover": ("open_cover", "clo
 LINKABLE = ("valve", "borewell", "switch", "sensor", "tank", "equipment", "gate")   # map kinds a switch can be
 ON_STATES = ("on", "open", "opening")
 PRETEND = "pretend:"
+LATE_H = 2                             # a schedule more than this many hours late is missed, not run
 _ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,120}$")
 _AAD = b"farmstories-home-assistant"
 
@@ -280,6 +286,7 @@ def overview(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str
     out["places"] = [{"uid": u, "name": n or l, "layer": l} for u, n, l in con.execute(
         "SELECT uid, name, layer FROM spots WHERE deleted_at IS NULL AND layer IN (%s) ORDER BY layer, name"
         % ",".join("?" * len(LINKABLE)), LINKABLE) if u not in links]
+    out["schedules"] = schedules(con)
     out["devices"].sort(key=lambda d: (d["layer"] != "borewell", d["layer"] != "valve", d["name"].lower()))
     return out
 
@@ -405,6 +412,141 @@ def switch(con: sqlite3.Connection, spot: str, on: bool, minutes: Optional[float
     return {"uid": spot, "state": s.get("state"), "on": s.get("state") in ON_STATES, "timer": timers.get(spot)}
 
 
+# ------------------------------------------------------------------ watering advice and schedules
+def _zone_valves(con: sqlite3.Connection) -> Dict[str, str]:
+    """Valve name on the map -> its spot uid."""
+    return {n: u for u, n in con.execute("SELECT uid, name FROM spots WHERE layer='valve' AND deleted_at IS NULL")}
+
+
+def watering(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
+    """Each drip zone's minutes for the next watering (water.zone_runs), with its valve on the map and whether the
+    valve is connected, so the app can offer "Water now"."""
+    from . import counts as _counts
+    from . import water as _water
+    out = _water.zone_runs(con, today or _counts.today(con))
+    valves, links = _zone_valves(con), _meta(con, "control_links", {})
+    for z in out["zones"]:
+        z["spot"] = valves.get(z.get("valve") or "")
+        z["linked"] = bool(z["spot"] and z["spot"] in links)
+    return out
+
+
+def _plan_minutes(con: sqlite3.Connection, spot: str, today: dt.date) -> Optional[int]:
+    for z in watering(con, today)["zones"]:
+        if z["spot"] == spot and z["minutes"]:
+            return z["minutes"]
+    return None
+
+
+def schedules(con: sqlite3.Connection) -> List[Dict[str, Any]]:
+    spots = _spots(con, [x["spot"] for x in _meta(con, "control_schedules", [])])
+    runs = _meta(con, "control_schedule_runs", {})       # the day each last ran (kept apart: not an edit to undo)
+    out = []
+    for x in _meta(con, "control_schedules", []):
+        sp = spots.get(x["spot"])
+        out.append(dict(x, last=runs.get(x["uid"]), name=sp["name"] if sp else "(removed from the map)",
+                        layer=sp["layer"] if sp else None))
+    return sorted(out, key=lambda x: (x["at"], x.get("layer") == "borewell", x["name"]))
+
+
+def save_schedule(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Add or change a schedule; {"uid", "delete": true} removes it."""
+    xs = _meta(con, "control_schedules", [])
+    uid = str(body.get("uid") or "")
+    if body.get("delete"):
+        xs = [x for x in xs if x["uid"] != uid]
+        _put(con, "control_schedules", xs)
+        con.commit()
+        return {"schedules": schedules(con)}
+    spot = str(body.get("spot") or "")
+    links = _meta(con, "control_links", {})
+    if spot not in links:
+        raise ValueError("pick a place that is connected to a switch")
+    sp = _spots(con, [spot]).get(spot)
+    if not sp:
+        raise KeyError("no such place on the map")
+    if links[spot].split(".", 1)[0] not in DOMAINS:
+        raise ValueError("this is a sensor: it can be read, not switched")
+    at = str(body.get("at") or "")
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+        raise ValueError("the time looks like 06:00")
+    minutes = body.get("minutes")
+    if minutes in (None, "", 0):
+        minutes = None
+        if sp["layer"] != "valve":
+            raise ValueError("say for how many minutes (only a valve can go by the watering plan)")
+    else:
+        try:
+            minutes = float(minutes)
+        except (TypeError, ValueError):
+            raise ValueError("minutes is a number")
+        if not 1 <= minutes <= MAX_MINUTES:
+            raise ValueError("between 1 and %d minutes" % MAX_MINUTES)
+    try:
+        every = int(body.get("every_days") or 1)
+    except (TypeError, ValueError):
+        raise ValueError("every how many days is a number")
+    if not 1 <= every <= 30:
+        raise ValueError("every 1 to 30 days")
+    from . import ids as _ids
+    row = {"uid": uid or _ids.uuid4().hex, "spot": spot, "at": at, "minutes": minutes, "every_days": every,
+           "skip_rain": body.get("skip_rain") is not False, "on": body.get("on") is not False}
+    old = next((x for x in xs if x["uid"] == row["uid"]), None)
+    if old:
+        xs = [row if x["uid"] == row["uid"] else x for x in xs]
+    else:
+        xs.append(row)
+    _put(con, "control_schedules", xs)
+    con.commit()
+    return {"schedules": schedules(con)}
+
+
+def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> List[str]:
+    """Start what is due now (see the module's notes). Returns the schedules acted on (run, skipped or missed)."""
+    from . import counts as _counts
+    from . import water as _water
+    now = now or _now()
+    local = now.astimezone(_counts.farm_tz(con))
+    day, hm = local.date(), local.strftime("%H:%M")
+    done = []
+    rain = None
+    for x in schedules(con):
+        if not x.get("on") or not x.get("layer") or x["at"] > hm or x.get("last") == day.isoformat():
+            continue
+        if x.get("last"):
+            try:
+                if (day - dt.date.fromisoformat(x["last"])).days < int(x.get("every_days") or 1):
+                    continue
+            except ValueError:
+                pass
+        due = dt.datetime.combine(day, dt.time(*map(int, x["at"].split(":"))), tzinfo=local.tzinfo)
+        what = "%s at %s" % (x["name"], x["at"])
+        by = "Schedule (%s)" % x["at"]
+        if (local - due).total_seconds() > LATE_H * 3600:
+            _log(con, "on", x["spot"], x["name"], by, ok=False, words="missed: the farm's computer was off at %s" % x["at"])
+        else:
+            if x.get("skip_rain"):
+                rain = _water.recent_rain(con, day) if rain is None else rain
+            if x.get("skip_rain") and rain is not None and rain >= _water.RAIN_SKIP_MM:
+                _log(con, "on", x["spot"], x["name"], by, ok=True, words="skipped: %.0f mm of rain in two days" % rain)
+            else:
+                minutes = x.get("minutes") or _plan_minutes(con, x["spot"], day)
+                try:
+                    if not minutes:
+                        raise ValueError("the watering plan has no minutes for this zone")
+                    switch(con, x["spot"], True, minutes, by=by, fetch=fetch, now=now)
+                except (ValueError, KeyError) as ex:
+                    _log(con, "on", x["spot"], x["name"], by, ok=False, words=str(ex).strip("'\""))
+                except Unreachable:
+                    pass   # switch() logged it
+        runs = _meta(con, "control_schedule_runs", {})
+        runs[x["uid"]] = day.isoformat()
+        _put(con, "control_schedule_runs", runs)
+        con.commit()
+        done.append(what)
+    return done
+
+
 def tick(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> List[str]:
     """Switch off whatever's time is up. Returns the spots switched off (a failed try is logged and tried again)."""
     now = now or _now()
@@ -423,17 +565,21 @@ def tick(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[d
             con.commit()
         except (Unreachable, ValueError):
             pass   # logged by switch(); tried again at the next tick
+    if _meta(con, "control_schedules", []) and settings(con)["on"]:
+        run_schedules(con, fetch=fetch, now=now)
     return done
 
 
 # ------------------------------------------------------------------ routes
 def handle_get(sync: Any, h: Any, path: str) -> bool:
-    if path not in ("/controls", "/controls/entities"):
+    if path not in ("/controls", "/controls/entities", "/controls/watering"):
         return False
     con = sync._con()      # Home Assistant is asked without holding the farm's lock
     try:
         if path == "/controls":
             h._send(200, overview(con))
+        elif path == "/controls/watering":
+            h._send(200, watering(con))
         else:
             h._send(200, entities(con))
     except Unreachable as ex:
@@ -444,7 +590,7 @@ def handle_get(sync: Any, h: Any, path: str) -> bool:
 
 
 def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
-    if path not in ("/controls/settings", "/controls/link", "/controls/switch"):
+    if path not in ("/controls/settings", "/controls/link", "/controls/switch", "/controls/schedule"):
         return False
     if copy:
         h._send(409, {"error": "Your farm can't be reached just now: switches work when it can."})
@@ -455,6 +601,8 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
     try:
         if path == "/controls/settings":
             h._send(200, sync.write(save_settings, body))
+        elif path == "/controls/schedule":
+            h._send(200, sync.write(save_schedule, body))
         elif path == "/controls/link":
             h._send(200, sync.write(link, str(body.get("spot") or ""), body.get("entity") or None))
         else:

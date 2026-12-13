@@ -114,7 +114,10 @@ class DemoFarmTest(unittest.TestCase):
     def test_pretend_switches_certifications_solar_and_map_history(self):
         o = controls.overview(self.con)
         self.assertTrue(o["pretend"])
-        self.assertGreater(self.made["satellite"], 40)      # the land over time, shipped with the engine
+        self.assertGreater(self.made["satellite"], 40)
+        w = controls.watering(self.con, T)
+        self.assertEqual([z["valve"] for z in w["zones"]], ["Valve A", "Valve B", "Valve C"])
+        self.assertTrue(all(z["linked"] and 5 <= z["minutes"] <= 240 for z in w["zones"]))      # the land over time, shipped with the engine
         self.assertEqual({d["name"] for d in o["devices"]}, {"Valve A", "Valve B", "Valve C", "Well pump", "Shed light",
                                                             "Header tank", "Soil moisture, coffee"})
         self.assertGreater(len(o["log"]), 10)

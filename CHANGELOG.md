@@ -2,6 +2,11 @@
 
 ## Next
 
+**Water by the plan, and watering schedules (new).** The Switches page works out how long to open each drip zone
+for the young plants in it, with a Water now button (and "As planned" on the phone), and says to skip after rain.
+Schedules start valves, the motor or a light at a time each day or every few days, valves first, not after rain,
+and never hours late after a power cut.
+
 **The demo farm shows more (new).** Pretend switches: open a drip valve or run the well pump from the desktop or the
 phone and watch the header tank and the soil moisture move, with the same safety rules and log as real switches, and
 nothing real switched. Also a solar inverter running the pump, organic (PGS-India) and Bird Friendly certification

@@ -26,6 +26,7 @@ export function SwitchesCard({ live }: { live: boolean }) {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const [x, setX] = useState<Controls | null>(null)
+  const [plan, setPlan] = useState<Record<string, number>>({})   // valve spot -> the watering plan's minutes
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -35,6 +36,13 @@ export function SwitchesCard({ live }: { live: boolean }) {
     if (!p) return
     call<Controls>(p.base, '/controls', p.code, {}, 8000).then(setX).catch(() => setX(null))
   }, [])
+  useEffect(() => {
+    const p = pairing()
+    if (!live || !p || !x?.on) return
+    call<{ zones: { spot: string | null; minutes: number }[]; skip: boolean }>(p.base, '/controls/watering', p.code, {}, 15000)
+      .then((w) => setPlan(w.skip ? {} : Object.fromEntries(w.zones.filter((z) => z.spot && z.minutes).map((z) => [z.spot as string, z.minutes]))))
+      .catch(() => setPlan({}))
+  }, [live, x?.on])
   useEffect(() => {
     if (!live) return
     load()
@@ -90,6 +98,7 @@ export function SwitchesCard({ live }: { live: boolean }) {
                 {busy === d.uid ? <ActivityIndicator color={c.brand} /> : d.on
                   ? <Btn main label={d.domain === 'valve' ? 'Close now' : 'Turn off'} onPress={() => act(d, false)} />
                   : <>
+                      {plan[d.uid] ? <Btn main label={`As planned ${plan[d.uid]} min`} onPress={() => act(d, true, plan[d.uid])} /> : null}
                       {!d.timed && <Btn main label="Turn on" onPress={() => act(d, true)} />}
                       <Btn main={d.timed} label={`${d.timed ? (d.domain === 'valve' ? 'Open' : 'Run') : 'On'} 15 min`} onPress={() => act(d, true, 15)} />
                       <Btn label="30 min" onPress={() => act(d, true, 30)} />

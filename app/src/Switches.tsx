@@ -3,8 +3,8 @@
 // reports, not what was asked. Valves and motors are only ever switched on for a number of minutes.
 import { useCallback, useEffect, useState } from 'react'
 import {
-  getControls, haEntities, linkControl, saveControlSettings, switchControl,
-  type ControlDevice, type Controls, type HaEntity, type Settings,
+  controlWatering, getControls, haEntities, linkControl, saveControlSettings, saveSchedule, switchControl,
+  type ControlDevice, type Controls, type HaEntity, type Settings, type Watering,
 } from './farm'
 
 const ICON: Record<string, string> = { valve: '🚰', borewell: '⚙️', switch: '💡', sensor: '📟', tank: '🛢️', equipment: '🔧', gate: '🚪' }
@@ -37,6 +37,14 @@ const STYLE = `
 .sw-log li { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
 .sw-log li.bad { color: var(--warn-ink); }
 .sw-log time { color: var(--muted); min-width: 110px; }
+.sw-plan { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.sw-plan td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.sw-plan td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sw-plan small { color: var(--muted); }
+.sw-sched { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.sw-set .sw-sched label { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; color: var(--muted); margin: 0; }
+.sw-sched input[type=number] { width: 90px; }
+.sw-off { opacity: .55; }
 .sw-set { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin: 10px 0; }
 .sw-set label { display: block; margin: 8px 0; }
 .sw-set input, .sw-set select { width: 100%; max-width: 460px; }
@@ -88,6 +96,8 @@ export function Switches({ settings }: { settings: Settings }) {
   const [ents, setEnts] = useState<HaEntity[] | null>(null)
   const [place, setPlace] = useState('')
   const [entity, setEntity] = useState('')
+  const [plan, setPlan] = useState<Watering | null>(null)
+  const [sch, setSch] = useState({ spot: '', at: '06:00', minutes: '', every_days: '1', skip_rain: true })
 
   const load = useCallback(() => getControls(settings).then((x) => { setC(x); setUrl((u) => u || x.url) }).catch((e: Error) => setErr(e.message)), [settings])
   useEffect(() => {
@@ -96,6 +106,9 @@ export function Switches({ settings }: { settings: Settings }) {
     const b = setInterval(() => setNow(Date.now()), 1000)
     return () => { clearInterval(a); clearInterval(b) }
   }, [load])
+  useEffect(() => {
+    if (c?.on) controlWatering(settings).then(setPlan).catch(() => setPlan(null))
+  }, [c?.on, settings])
   useEffect(() => {
     if (c?.on && ents == null) haEntities(settings).then((x) => setEnts(x.entities)).catch(() => setEnts([]))
   }, [c?.on, ents, settings])
@@ -114,6 +127,20 @@ export function Switches({ settings }: { settings: Settings }) {
     try { await linkControl(settings, spot, ent); setPlace(''); setEntity(''); await load() } catch (e) { setErr((e as Error).message) } finally { setBusy('') }
   }
 
+  const addSchedule = async () => {
+    setBusy('sched'); setErr('')
+    try {
+      await saveSchedule(settings, { spot: sch.spot, at: sch.at, minutes: sch.minutes ? Number(sch.minutes) : null, every_days: Number(sch.every_days) || 1, skip_rain: sch.skip_rain })
+      setSch((x) => ({ ...x, spot: '', minutes: '' })); await load()
+    } catch (e) { setErr((e as Error).message) } finally { setBusy('') }
+  }
+  const editSchedule = async (b: Parameters<typeof saveSchedule>[1]) => {
+    setErr('')
+    try { await saveSchedule(settings, b); await load() } catch (e) { setErr((e as Error).message) }
+  }
+  const switchable = (c?.devices ?? []).filter((d) => d.can_switch)
+  const schedSpot = switchable.find((d) => d.uid === sch.spot)
+
   const showSetup = setup || (c != null && !c.on)
   return (
     <div className="page switches">
@@ -128,6 +155,68 @@ export function Switches({ settings }: { settings: Settings }) {
         </div>
       )}
       {c?.on && c.devices.length === 0 && <p className="hint">Nothing is connected yet: pick a place on the map and its Home Assistant switch below.</p>}
+
+      {c?.on && plan && plan.zones.length > 0 && (
+        <section className="sw-set">
+          <h3>The watering plan, zone by zone</h3>
+          {plan.skip
+            ? <p className="hint"><b>Skip today:</b> {plan.why}</p>
+            : <p className="hint">How long to open each drip zone at the next watering, for the young plants in it{plan.rain_2d_mm != null ? ` (rain in the last two days: ${plan.rain_2d_mm} mm)` : ''}.</p>}
+          <table className="sw-plan"><tbody>
+            {plan.zones.map((z) => {
+              const dev = c.devices.find((d) => d.uid === z.spot)
+              return (
+                <tr key={z.uid}>
+                  <td><b>{z.name}</b><br /><small>{z.valve ?? 'no valve named'} · {z.plants} young plants · every {z.every_days} day{z.every_days === 1 ? '' : 's'}</small></td>
+                  <td className="n">{z.litres.toLocaleString()} L</td>
+                  <td className="n">{z.minutes} min</td>
+                  <td className="n">
+                    {!z.linked ? <small>valve not connected</small>
+                      : dev?.on ? <small>open now</small>
+                      : <button className="solid" disabled={busy === z.spot || !z.minutes} onClick={() => dev && act(dev, true, z.minutes)}>Water now</button>}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody></table>
+          <p className="hint" style={{ marginTop: 8 }}>{plan.how}</p>
+        </section>
+      )}
+
+      {c?.on && switchable.length > 0 && (
+        <section className="sw-set">
+          <h3>Schedules</h3>
+          <p className="hint">Started by the farm's computer at the time on its clock, valves before the motor. Not run if the computer was off for more than two hours past the time, and skipped after 10 mm of rain in two days if you tick it. Each start still goes off when its minutes are up.</p>
+          {(c.schedules ?? []).length > 0 && (
+            <table className="sw-plan"><tbody>
+              {(c.schedules ?? []).map((x) => (
+                <tr key={x.uid} className={x.on ? '' : 'sw-off'}>
+                  <td><b>{x.at}</b> {x.name}</td>
+                  <td>{x.minutes ? `${x.minutes} min` : 'as the plan says'} · {x.every_days === 1 ? 'every day' : `every ${x.every_days} days`}{x.skip_rain ? ' · not after rain' : ''}</td>
+                  <td><small>{x.last ? `last ${x.last}` : 'not run yet'}</small></td>
+                  <td className="n">
+                    <button className="ghost small" onClick={() => editSchedule({ ...x, on: !x.on })}>{x.on ? 'Pause' : 'Resume'}</button>{' '}
+                    <button className="ghost small" onClick={() => editSchedule({ uid: x.uid, delete: true })}>Remove</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody></table>
+          )}
+          <div className="sw-sched" style={{ marginTop: 10 }}>
+            <label>What<select value={sch.spot} onChange={(e) => setSch({ ...sch, spot: e.target.value })}>
+              <option value="">Pick a switch…</option>
+              {switchable.map((d) => <option key={d.uid} value={d.uid}>{ICON[d.layer] ?? ''} {d.name}</option>)}
+            </select></label>
+            <label>At<input type="time" value={sch.at} onChange={(e) => setSch({ ...sch, at: e.target.value })} /></label>
+            <label>Minutes<input type="number" min={1} max={240} value={sch.minutes} placeholder={schedSpot?.layer === 'valve' ? 'as planned' : ''} onChange={(e) => setSch({ ...sch, minutes: e.target.value })} /></label>
+            <label>Every<select value={sch.every_days} onChange={(e) => setSch({ ...sch, every_days: e.target.value })}>
+              {[1, 2, 3, 4, 7].map((n) => <option key={n} value={n}>{n === 1 ? 'day' : `${n} days`}</option>)}
+            </select></label>
+            <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><input type="checkbox" checked={sch.skip_rain} onChange={(e) => setSch({ ...sch, skip_rain: e.target.checked })} /> not after rain</label>
+            <button className="solid" disabled={!sch.spot || busy === 'sched'} onClick={addSchedule}>Add schedule</button>
+          </div>
+        </section>
+      )}
 
       {c?.on && (
         <section className="sw-set">
