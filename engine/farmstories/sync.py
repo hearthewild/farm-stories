@@ -184,7 +184,9 @@ from . import ai as _ai
 from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
+from . import boards as _boards
 from . import controls as _controls
+from . import series as _series
 from . import mqtt as _mqtt
 from . import talk as _talk
 from . import whatsapp as _whatsapp
@@ -1543,6 +1545,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _controls.handle_get(sync, self, url.path):   # valves, motors and lights through Home Assistant
                 return
+            if _series.handle_get(sync, self, url) or _boards.handle_get(sync, self, url.path):   # dashboards, reports
+                return
             if _talk.handle_get(sync, self, url.path) or _whatsapp.handle_get(sync, self, url.path):   # the farm assistant
                 return
             if url.path == "/sync/computer-code":   # for Settings on this computer's own screen only
@@ -1947,6 +1951,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if not copy and (_hc.handle_home_post(sync, self) or _hc.handle_write(sync, self, remote)):
                 return
             if _controls.handle_post(sync, self, self.path, copy):
+                return
+            if _boards.handle_post(sync, self, self.path.split("?")[0]):   # layouts, reports, the write-up
                 return
             if _talk.handle_post(sync, self, self.path, copy) or _whatsapp.handle_post(sync, self, self.path.split("?")[0], copy):
                 return

@@ -789,3 +789,32 @@ export const talkSettings = (s: Settings, body: { on?: boolean; speech?: string;
 export const getWhatsApp = (s: Settings) => call<WhatsAppSettings>(s, '/whatsapp/settings')
 export const saveWhatsApp = (s: Settings, body: Partial<{ phone_id: string; token: string; secret: string; verify: string; on: boolean }>) => call<WhatsAppSettings>(s, '/whatsapp/settings', talkPost(body))
 export const whatsAppPerson = (s: Settings, body: { number: string; name?: string; can?: string; remove?: boolean }) => call<WhatsAppSettings>(s, '/whatsapp/people', talkPost(body))
+
+// ---------------------------------------------------------------- dashboards and reports you arrange (series.py, boards.py)
+export type SeriesInfo = { key: string; label: string; unit: string; group: string; how: string; hows: string[]; by: string[]; money: boolean; about: string; many: boolean }
+export type SeriesList = { series: SeriesInfo[]; choices: Record<string, { value: string; label: string }[]>; hows: string[]; steps: string[]; periods: string[]; currency: string; today: string }
+export type SeriesAsk = { key: string; how?: string; filters?: Record<string, string> }
+export type SeriesSpec = { series: SeriesAsk[]; period?: string; from?: string; to?: string; step?: string }
+export type SeriesOut = { key: string; label: string; unit: string; group: string; how: string; filters: Record<string, string>; money: boolean; points: [string, number | null][]; total: number | null }
+export type SeriesData = { series: SeriesOut[]; from: string; to: string; step: string; period: string | null }
+export type CardKind = 'number' | 'chart' | 'table' | 'gauge' | 'note' | 'builtin' | 'heading'
+export type Card = {
+  uid: string; kind: CardKind; title?: string; size: 1 | 2 | 3; series?: SeriesAsk[]; period?: string; from?: string; to?: string
+  step?: string; chart?: 'line' | 'bar' | 'area'; name?: string; text?: string; max?: number
+}
+export type Layout = { cards: Card[]; own: boolean; farm_set: boolean }
+export type FarmAbout = { title: string; text: string; show: boolean }
+export type FarmReport = { uid: string; title: string; period?: string; from?: string; to?: string; blocks: Card[] }
+export type Boards = { about: FarmAbout; home: Layout; phone: Layout; reports: FarmReport[] }
+
+const withDevice = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...init.headers, 'X-Device': deviceUid() } })
+export const seriesList = (s: Settings) => call<SeriesList>(s, '/series')
+export const seriesData = (s: Settings, spec: SeriesSpec) => call<SeriesData>(s, '/series/data?q=' + encodeURIComponent(JSON.stringify(spec)))
+export const getBoards = (s: Settings) => call<Boards>(s, '/boards', withDevice())
+/** The farm's layout (own false) or this computer's own (own true); cards null goes back to the farm's / the built-in. */
+export const saveLayout = (s: Settings, screen: 'home' | 'phone', cards: Card[] | null, own = false) =>
+  call<Boards>(s, '/boards/layout', withDevice(postJson({ screen, cards, own })))
+export const saveReport = (s: Settings, r: Partial<FarmReport> & { delete?: boolean }) =>
+  call<Boards>(s, '/boards/report', withDevice(postJson(r)))
+export const getAbout = (s: Settings) => call<FarmAbout>(s, '/farm/about')
+export const saveAbout = (s: Settings, b: Partial<FarmAbout>) => call<FarmAbout>(s, '/farm/about', postJson(b))

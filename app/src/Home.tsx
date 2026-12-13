@@ -1,8 +1,9 @@
 // Home: the living farm. Everything on it is worked out from the farm file;
 // nothing is made up. The tree rings are the centrepiece.
 import { SpeciesPic } from './SpeciesPic'
-import { useEffect, useMemo, useState } from 'react'
-import { getJournal, getNature, getNatureScore, getPeriod, getTasks, tickTask, type BioPart, type NatureScore, type ScoreSub, type Settings } from './farm'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Board } from './Board'
+import { getBoards, getJournal, getNature, getNatureScore, getPeriod, getTasks, saveLayout, tickTask, type BioPart, type Boards, type NatureScore, type ScoreSub, type Settings } from './farm'
 import { openKind } from './Kind'
 import { Gauge } from './Biodiversity'
 import { WebOfLife } from './WebOfLife'
@@ -43,6 +44,12 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
     getPeriod(settings, daysBefore(today, 29), nextDay(today)).then(setMonth).catch(() => setMonth(null))
   }, [settings, live, data])
 
+  const [boards, setBoards] = useState<Boards | null>(null)
+  useEffect(() => {
+    if (!live) return
+    getBoards(settings).then(setBoards).catch(() => setBoards(null))
+  }, [settings, live, data])
+
   const [nature, setNature] = useState<NatureOverview | null>(null)
   useEffect(() => {
     if (!live) return
@@ -80,18 +87,12 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   const wx = month?.weather
   const lastWx = wx?.days[wx.days.length - 1]
 
-  return (
-    <div className="page home">
-      {/* The first thing on Home: the farm's nature, in one number and its three parts. */}
-      <NatureBand settings={settings} live={live} farm={data.farm} go={go} />
-
-      {live && <NatureSaved settings={settings} onOpen={() => { localStorage.setItem('farmstories.report', 'invoice'); go('reports') }} />}
-
-      <Vitals plantings={plantings} years={years} shown={shown} onYear={setYear} onOpenPlant={onOpenPlant} go={go} />
-
-      {live && <WeekWork settings={settings} go={go} />}
-
-      {/* The farm's tree rings: a ring for each year of planting, on a warm wood-coloured ground. */}
+  const builtins: Record<string, ReactNode | null> = {
+    nature_band: <NatureBand settings={settings} live={live} farm={data.farm} go={go} />,
+    nature_saved: live ? <NatureSaved settings={settings} onOpen={() => { localStorage.setItem('farmstories.report', 'invoice'); go('reports') }} /> : null,
+    vitals: <Vitals plantings={plantings} years={years} shown={shown} onYear={setYear} onOpenPlant={onOpenPlant} go={go} />,
+    week_work: live ? <WeekWork settings={settings} go={go} /> : null,
+    rings: (
       <section className="rings-row wood-row">
         <div className="rings-art wood-art">
           <Rings years={years} selected={shown} onSelect={setYear} size={460} living={f.alive} />
@@ -121,9 +122,9 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
           <p className="hint">One ring for each year since the first planting: the more that went in, the wider and richer its colour. The bark thickens as the farm holds more living plants. Click a ring or a year.</p>
         </div>
       </section>
-
-      {bio.length > 0 && nature && (
-        <section className="rings-row bio-row">
+    ),
+    wildlife_years: bio.length > 0 && nature ? (
+      <section className="rings-row bio-row">
           <div className="rings-story">
             <p className="eyebrow">Who lives here, year by year</p>
             <h2 className="hand">{bioShown ? `${bioShown.kinds} wild kinds in ${bioShown.year}` : ''}</h2>
@@ -148,11 +149,9 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
             <BioRings years={bio} selected={bioShown?.year ?? null} onSelect={setBioYear} size={460} total={bio[bio.length - 1]?.so_far ?? 0} />
           </div>
         </section>
-      )}
-
-      <FarmStation settings={settings} live={live} />
-
-      <section className="home-life">
+    ) : null,
+    station: <FarmStation settings={settings} live={live} />,
+    journal: (
         <div className="fcard life-journal">
           <div className="row-head">
             <h2 className="serif">The living journal</h2>
@@ -183,7 +182,8 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
             </ol>
           )}
         </div>
-
+    ),
+    who_shares: (
         <div className="fcard life-wild">
           <div className="row-head">
             <h2 className="serif">Who shares the farm</h2>
@@ -242,10 +242,22 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
             {lastWx && <span className="how-key-wx">Last 30 days: {wx!.rain_mm ?? 0} mm of rain{wx!.rain_days ? ` on ${wx!.rain_days} days` : ''}, {wx!.low != null ? Math.round(wx!.low) : '—'}–{wx!.high != null ? Math.round(wx!.high) : '—'} °C ({lastWx.how === 'measured' ? 'measured' : 'estimated'})</span>}
           </div>
         </div>
-      </section>
+    ),
+  }
+
+  return (
+    <div className="page home">
+      {live && boards
+        ? <Board settings={settings} cards={boards.home.cards} own={boards.home.own} farmSet={boards.home.farm_set} builtins={builtins}
+            about={boards.about} onAbout={(about) => setBoards({ ...boards, about })} stamp={data}
+            onSave={(cards, own) => saveLayout(settings, 'home', cards, own).then(setBoards)} />
+        : HOME_ORDER.map((n) => <Fragment key={n}>{builtins[n]}</Fragment>)}
     </div>
   )
 }
+
+// Today's order, while the farm's own layout loads (or when it can't be reached): engine/farmstories/boards.py HOME.
+const HOME_ORDER = ['nature_band', 'nature_saved', 'vitals', 'week_work', 'rings', 'wildlife_years', 'station', 'journal', 'who_shares']
 
 const ICON: Record<JournalItem['kind'], string> = { sighting: '👁', weather: '☁️', planted: '🌱', work: '🛠', hunch: '💭', note: '📝' }
 const JOURNAL_IDEAS = ['Planted 5 pepper cuttings by the silver oaks', 'Heard a hornbill near the pond this morning', 'Mulched the upper plot, 2 hours']

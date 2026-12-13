@@ -81,6 +81,13 @@ export function FarmScreen() {
         {!live && <HeroButton label="Sync now" onPress={() => router.push('/sync')} />}
       </Hero>
 
+      {g.about?.show && g.about.text ? (
+        <Rise i={0} style={s.card}>
+          <Text style={s.hint}>{(g.about.title || 'About this farm').toUpperCase()}</Text>
+          {g.about.text.split(/\n{2,}/).map((p, i) => <Text key={i} style={[s.body, { fontSize: 16, lineHeight: 24 }]}>{p}</Text>)}
+        </Rise>
+      ) : null}
+
       <TalkCard live={live} />
       <SwitchesCard live={live} />
 

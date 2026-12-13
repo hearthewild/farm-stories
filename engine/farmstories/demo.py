@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import birds as _birds
 from . import controls as _controls
+from . import boards as _boards
 from . import book as _book
 from . import daybook as _daybook
 from . import expenses as _ex
@@ -43,6 +44,9 @@ from .sync import FarmSync, _set_farm_numbers
 FARM_NAME = "Sunbird Hollow (demo farm)"
 FILE_NAME = "Sunbird Hollow (demo).gpkg"
 DEVICE = "demo"
+# Raise when the demo gains something people should see at once (pictures, the write-up): the app makes a demo farm made
+# by an older version again, without waiting for --refresh's days.
+VERSION = 2
 OWNER = "Asha"
 # Made up for the demo: a hillside in the coffee country of the Western Ghats, about 940 m up. Not anyone's farm.
 LAT0, LON0, ALT_M = 12.9137, 75.8264, 940
@@ -91,6 +95,14 @@ BLOCKS = {   # name: (layer, rectangle, notes)
 }
 BEDS = [("Bed %d" % (i + 1), (92 + 12 * i, 112, 102 + 12 * i, 148)) for i in range(4)]
 
+
+# The farm's own few lines, shown at the top of the dashboard (Settings › Your farm, or the card's pencil).
+ABOUT = ("A made-up farm of about 12.7 acres on a hillside in the coffee and pepper country of the Western Ghats. "
+         "Robusta coffee grows in the shade of jackfruit, silver oak and native trees, with black pepper climbing "
+         "the trees and cardamom, fruit and vegetables in between. It is farmed without chemical sprays, works "
+         "towards organic (PGS-India) and Bird Friendly certification, and keeps a mini forest of native trees "
+         "left to grow wild. Water comes from a borewell and a farm pond, through a header tank and gravity drip, "
+         "and the sun runs the pump. Everything here is invented, to show what Farm Stories can do.")
 
 # ------------------------------------------------------------------ the wild things (common ones only: never a
 # threatened species). Birds heard by the farm's sound recorder: (common, scientific, job, family, when, how common,
@@ -645,6 +657,22 @@ class _Farm:
                                {"source": "log", "how": "seen", "what": common, "scientific": sci, "group": group,
                                 "day": d.isoformat()}, _sight._point(*ll(x, y)))
         con.commit()
+
+    # ---------------------------------------------------------------- a picture for each wild kind
+    def pictures(self) -> None:
+        """An openly licensed iNaturalist photo, with its credit, on every heard and seen record (demo_photos.json,
+        made once from api.inaturalist.org: cc0, cc-by, cc-by-sa, cc-by-nc and cc-by-nc-sa only). A real farm's
+        pictures come from its own sightings, Hear The Wild or iNaturalist."""
+        with open(os.path.join(os.path.dirname(__file__), "demo_photos.json"), encoding="utf-8") as fh:
+            pics = json.load(fh)
+        rows = self.con.execute("SELECT uid, attrs FROM events WHERE kind='observation' AND deleted_at IS NULL").fetchall()
+        for uid, attrs in rows:
+            a = json.loads(attrs or "{}")
+            ph = pics.get(a.get("scientific") or "")
+            if ph and not a.get("photo"):
+                a.update(photo=ph["url"], photo_credit=ph["credit"])
+                self.con.execute("UPDATE events SET attrs=? WHERE uid=?", (json.dumps(a), uid))
+        self.con.commit()
 
     # ---------------------------------------------------------------- people and their work
     def people(self) -> Dict[str, Dict[str, Any]]:
@@ -1418,8 +1446,8 @@ class _Farm:
         _set_farm_numbers(con, {"acres": 12.7, "sprays": 4, "handDays": 12, "wage": 600, "survey": 40000,
                                 "sapling": 150, "upkeep": 60, "skip": 2})
         con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('demo', ?)",
-                    (json.dumps({"made_on": self.today.isoformat(), "note": NOTE}),))
-        con.commit()
+                    (json.dumps({"made_on": self.today.isoformat(), "note": NOTE, "version": VERSION}),))
+        _boards.save_about(con, {"title": "About Sunbird Hollow", "text": ABOUT})
 
 
 def made_on(path: str) -> Optional[dt.date]:
@@ -1430,7 +1458,11 @@ def made_on(path: str) -> Optional[dt.date]:
             r = con.execute("SELECT value FROM farm_meta WHERE key='demo'").fetchone()
         finally:
             con.close()
-        return dt.date.fromisoformat(json.loads(r[0])["made_on"]) if r else None
+        if not r:
+            return None
+        d = json.loads(r[0])
+        made = dt.date.fromisoformat(d["made_on"])
+        return made if d.get("version", 1) >= VERSION else made - dt.timedelta(days=100000)   # older: due again
     except (sqlite3.Error, ValueError, KeyError, TypeError):
         return None
 
@@ -1458,6 +1490,7 @@ def build(path: str, today: Optional[dt.date] = None, seed: int = 2026) -> Dict[
     f.weather()
     f.birds()
     f.seen()
+    f.pictures()
     people = f.people()
     f.work(people)
     f.harvests()

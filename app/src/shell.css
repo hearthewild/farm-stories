@@ -3554,3 +3554,97 @@ p.where.away { cursor: default; }
 .sp-hand .sp-row { margin-top: 0; gap: 4px; }
 .sp-hand .sp-row button { padding: 3px 7px; }
 .fm-placer.placed .sp-hand .hint:last-child { display: none; }
+
+/* ---------------------------------------------------------------- charts of any series (lib/Chart.tsx) */
+:root {
+  /* categorical order, checked for colour-blind readers on the card colours (light #fff, dark #17392a) */
+  --s1: light-dark(#257de0, #338ced); --s2: light-dark(#f47230, #e76624); --s3: light-dark(#00b894, #00a888);
+  --s4: light-dark(#f2a600, #d28e05); --s5: light-dark(#ee7fac, #e24d8b); --s6: light-dark(#008a17, #0aac23);
+}
+.fs-chart { position: relative; }
+.fs-plot { position: relative; }
+.fs-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.fs-plot .grid { stroke: var(--line); stroke-width: 1; }
+.fs-plot .axis { fill: var(--muted); font: 11px var(--sans); }
+.fs-plot .axis.unit { font-size: 10px; }
+.fs-plot .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.fs-plot .area { stroke: none; opacity: .16; }
+.fs-plot .cross { stroke: var(--rule); stroke-width: 1; }
+.fs-plot .hit { fill: transparent; }
+.fs-plot .dot { stroke: var(--card); stroke-width: 2; }
+.fs-chart :is(.s1) { --c: var(--s1); } .fs-chart :is(.s2) { --c: var(--s2); } .fs-chart :is(.s3) { --c: var(--s3); }
+.fs-chart :is(.s4) { --c: var(--s4); } .fs-chart :is(.s5) { --c: var(--s5); } .fs-chart :is(.s6) { --c: var(--s6); }
+.fs-plot .line { stroke: var(--c, var(--brand)); } .fs-plot .area, .fs-plot .dot, .fs-plot .bar { fill: var(--c, var(--brand)); }
+.fs-plot .bar { stroke: var(--card); stroke-width: 1; }
+.fs-chart.one .s1 { --c: var(--brand); }
+.fs-tip { position: absolute; top: 0; transform: translate(-50%, -6px); pointer-events: none; background: var(--card); border: 1px solid var(--rule);
+  border-radius: 10px; padding: 6px 9px; font-size: .8rem; box-shadow: 0 6px 18px rgba(0,0,0,.14); display: grid; gap: 2px; white-space: nowrap; z-index: 2; }
+.fs-tip b { font-weight: 600; }
+.fs-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: .82rem; color: var(--ink); margin-top: 6px; }
+.fs-legend .link { margin-left: auto; font-size: .8rem; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c, var(--brand)); }
+.sw.s1 { --c: var(--s1); } .sw.s2 { --c: var(--s2); } .sw.s3 { --c: var(--s3); } .sw.s4 { --c: var(--s4); } .sw.s5 { --c: var(--s5); } .sw.s6 { --c: var(--s6); }
+.fs-table { max-height: 260px; overflow: auto; margin-top: 8px; border-top: 1px solid var(--line); }
+.fs-table table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.fs-table th, .fs-table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.fs-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.fs-table tr.total td { font-weight: 600; }
+
+/* ---------------------------------------------------------------- dashboards you arrange (Board.tsx) */
+.board { container-type: inline-size; }
+.bd-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; margin: 0 0 10px; }
+.bd-tools .bd-head { margin: 0 auto 0 0; }
+.bd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.bd-cell { min-width: 0; grid-column: span 3; }
+.bd-cell.s1 { grid-column: span 1; } .bd-cell.s2 { grid-column: span 2; }
+@container (max-width: 980px) { .bd-grid { grid-template-columns: minmax(0, 1fr); } .bd-cell, .bd-cell.s1, .bd-cell.s2 { grid-column: span 1; } }
+/* the built-in sections brought their own top margins from when they were stacked */
+.bd-cell > :is(section, div):first-child, .bd-cell > .bd-bar + :is(section, div) { margin-top: 0; }
+.board.arranging .bd-cell { outline: 1.5px dashed var(--rule); outline-offset: 4px; border-radius: var(--radius); cursor: grab; }
+.board.arranging .bd-cell.dragging { opacity: .4; }
+.bd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: .85rem; }
+.bd-bar .bd-name { font-weight: 600; margin-right: auto; }
+.bd-card { padding: 18px 20px; }
+.bd-card .row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.bd-title { font: 600 1.05rem var(--title); margin: 0 0 8px; color: var(--ink); }
+.bd-number b, .bd-gauge b { display: block; font: 600 2.4rem/1.1 var(--title); color: var(--brand); font-variant-numeric: tabular-nums; }
+.bd-number, .bd-gauge { display: grid; gap: 4px; }
+.bd-change { font-size: .85rem; color: var(--muted); }
+.bd-change.up::first-letter, .bd-change.down::first-letter { color: var(--ink); }
+.bd-meter { height: 12px; border-radius: 6px; background: var(--brand-wash); overflow: hidden; margin: 6px 0 2px; }
+.bd-meter i { display: block; height: 100%; background: var(--brand); border-radius: 6px; }
+.bd-note p { margin: 0 0 8px; line-height: 1.55; }
+.bd-wait { min-height: 60px; }
+.bd-about { padding: 20px 24px; }
+.bd-about .row-head { display: flex; justify-content: space-between; align-items: baseline; }
+.bd-about-text { font: 1.12rem/1.6 var(--title); margin: 6px 0 0; max-width: 78ch; }
+.bd-about textarea, .bd-editor textarea { display: block; width: 100%; margin-top: 4px; font: 1rem var(--sans); padding: 9px 11px; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); color: var(--ink); resize: vertical; }
+.bd-about.editing label { display: block; margin: 8px 0; color: var(--muted); }
+.bd-about.editing input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; font: 1rem var(--sans); padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); color: var(--ink); }
+.bd-check { display: inline-flex !important; align-items: center; gap: 6px; font-size: .88rem; color: var(--muted); }
+.sheet.bd-editor { width: min(980px, 96vw); }
+.bd-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.bd-kinds button { border: 1px solid var(--rule); background: var(--card); border-radius: 999px; padding: 6px 12px; cursor: pointer; color: var(--ink); display: inline-flex; gap: 6px; align-items: center; }
+.bd-kinds button.on { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+.bd-kinds.small button { padding: 4px 10px; font-size: .85rem; }
+.bd-ed-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 22px; align-items: start; }
+@media (max-width: 760px) { .bd-ed-grid { grid-template-columns: minmax(0, 1fr); } }
+.bd-ed-form select, .bd-ed-form input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; font: .95rem var(--sans); padding: 7px 9px; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); color: var(--ink); }
+.bd-ed-form .row { display: flex; gap: 10px; align-items: baseline; }
+.bd-ed-form .row > label { flex: 1; }
+.bd-ser { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; background: var(--card); }
+.bd-ser .row .link { margin-left: auto; }
+.bd-pick { border: 1px solid var(--rule); border-radius: 10px; padding: 8px; background: var(--card); margin: 6px 0; }
+.bd-pick-list { max-height: 300px; overflow: auto; }
+.bd-pick-list .eyebrow { margin: 10px 0 4px; }
+.bd-pick-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer; color: var(--ink); }
+.bd-pick-item:hover, .bd-pick-item:focus-visible { background: var(--brand-wash); }
+.bd-pick-item small { display: block; color: var(--muted); font-size: .78rem; }
+.bd-ed-preview { position: sticky; top: 0; }
+.bd-ed-actions { display: flex; gap: 10px; margin-top: 16px; }
+select.small { font-size: .85rem; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--rule); background: var(--card); color: var(--ink); }
+@media print { .board.arranging .bd-cell { outline: none; } }
+.bd-cell > .fcard.life-journal, .bd-cell > .fcard.life-wild { padding: 20px 22px; }
+.bd-cell > .fcard.life-journal .row-head h2, .bd-cell > .fcard.life-wild .row-head h2 { margin: 0 0 10px; }
+.set-about { margin-top: 18px; }
+.set-about h3 { font: 600 1rem var(--title); margin: 0 0 8px; }

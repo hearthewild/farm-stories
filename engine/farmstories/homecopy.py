@@ -872,6 +872,7 @@ OFFLINE_OK: List[Tuple[str, re.Pattern]] = [(m, re.compile(p)) for m, p in [
     ("POST", r"^/book/[a-z_]+$"), ("PUT", r"^/book/[a-z_]+/[0-9a-zA-Z_-]{8,64}/media$"),
     ("POST", r"^/map/plant$"), ("POST", r"^/map/shapes$"),
     ("PUT", r"^/docs/upload$"),
+    ("POST", r"^/boards/(layout|report)$"), ("POST", r"^/farm/about$"),
 ]]
 
 

@@ -17,6 +17,7 @@ export type Glance = {
   tasks?: { uid: string; title: string; due: string | null; overdue: boolean }[]
   money?: { spent: number; sold: number; currency: string; year: string }
   water?: { kept_pct: Num; rain_mm: Num; normal_mm: Num; stored_l: Num }
+  about?: { title: string; text: string; show: boolean }
 }
 
 type Get = <T>(path: string) => Promise<T>
@@ -30,12 +31,13 @@ export async function fetchGlance(get: Get): Promise<Glance> {
   const m = now.toISOString().slice(0, 7)
   const day = now.toISOString().slice(0, 10)
   const week = new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10)
-  const [score, weather, harv, lab, tasks, exp, water] = await Promise.all([
+  const [score, weather, harv, lab, tasks, exp, water, about] = await Promise.all([
     safe(get<any>('/farm/score')), safe(get<any>('/farm/weather')),
     safe(get<any>(`/work/harvests?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>(`/work/labour?from=${m}-01&to=${m}-31`)),
-    safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')),
+    safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')), safe(get<any>('/farm/about')),
   ])
   const g: Glance = { at: now.toISOString() }
+  if (about && typeof about.text === 'string') g.about = { title: about.title ?? '', text: about.text, show: about.show !== false }
   if (score?.parts) g.score = { score: score.score, band: score.band, wording: score.wording, parts: score.parts.map((p: any) => ({ label: p.label, score: p.score, band: p.band, note: p.note })) }
   if (weather) g.weather = {
     today: weather.today_summary, now: weather.now ? { t_c: weather.now.t_c, rh: weather.now.rh, symbol: weather.now.symbol, spray_ok: weather.now.spray_ok, rain_next_24h_mm: weather.now.rain_next_24h_mm, next_24h: weather.now.next_24h, age_min: weather.now.age_min } : undefined,

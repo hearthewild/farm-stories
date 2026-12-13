@@ -1,5 +1,18 @@
 # What changed
 
+## Next
+
+**A dashboard you arrange (new).** Home is now cards you can move, widen, hide and add to: a chart, a number, a
+table, a gauge or a note from any number the farm keeps (weather, rain, money by category, wages, harvests, water,
+tanks, soil, compost, birds, solar, any linked sensor), over any stretch of time. The farm's layout is shared by every
+device; a computer can keep its own. Every change can be undone. See docs/DASHBOARD.md.
+
+**About this farm (new).** A short write-up at the top of the dashboard and on the phone's Farm screen, written on
+the card or in Settings › Your farm, shown or hidden as you like.
+
+**Pictures for every wild kind in the demo farm.** Openly licensed iNaturalist photos, with their credits. A bird only
+heard now borrows a photo of the same kind taken on the farm.
+
 ## 0.9.6 (beta)
 
 **Switches without Home Assistant, and sensors that steer the watering (new).** The farm can talk straight to

@@ -199,6 +199,11 @@ def _name(t: str, row: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+# Settings with words of their own in the undo list.
+SETTING_LABEL = {"boards": "Arranged the dashboard or a report", "farm_about": "Changed the farm's write-up",
+                 "control_schedules": "Changed the watering schedules"}
+
+
 # Bookkeeping, not content: an undo stamps the time and computer afresh, so an older change can still be undone after
 # a later one was.
 STAMPS = ("updated_at", "device_uid")
@@ -224,6 +229,8 @@ def _attrs(row: Dict[str, Any]) -> Dict[str, Any]:
 def _one(t: str, op: str, before: Optional[dict], after: Optional[dict]) -> str:
     noun = NOUN.get(t, t.replace("_", " ").rstrip("s"))
     row = after or before or {}
+    if t == "farm_meta" and row.get("key") in SETTING_LABEL:
+        return SETTING_LABEL[row["key"]]
     name = _name(t, row)
     if t == "events" and op == "i":
         return "Added %s" % (name or "a moment")

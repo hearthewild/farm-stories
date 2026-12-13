@@ -4,7 +4,8 @@ import { CopyCode } from './lib/CopyCode'
 import { KEY, OS_NAME, serveCommand } from './lib/paths'
 import { PROJECT } from '../../shared/project'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { computerCode, copyState, type CopyState, type Settings } from './farm'
+import { computerCode, copyState, getAbout, type CopyState, type FarmAbout, type Settings } from './farm'
+import { AboutCard } from './Board'
 import { useMoney } from './lib/money'
 import { CHOICES, getUnits, IMPERIAL, METRIC, setUnits, type Units } from './lib/units'
 import { LocationBox } from './Location'
@@ -128,6 +129,14 @@ function FarmCard({ s, setS, onSave }: { s: Settings; setS: (s: Settings) => voi
   )
 }
 
+/** The farm's write-up, shown at the top of the dashboard: edit it here or on the dashboard itself. */
+function AboutSettings({ settings }: { settings: Settings }) {
+  const [about, setAbout] = useState<FarmAbout | null>(null)
+  useEffect(() => { getAbout(settings).then(setAbout).catch(() => setAbout(null)) }, [settings])
+  if (!about) return null
+  return <div className="set-about"><h3>About this farm</h3><AboutCard settings={settings} about={about} onSaved={setAbout} editable /></div>
+}
+
 function TextSizeCard() {
   const [v, setV] = useState(textSize)
   useEffect(() => { const on = () => setV(textSize()); window.addEventListener('farmstories-textsize', on); return () => window.removeEventListener('farmstories-textsize', on) }, [])
@@ -238,10 +247,12 @@ export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onN
           {card('farm', hasHost() ? <>
             <HostCard host={host} settings={settings} onOpenFarm={onOpenFarm} onNewFarm={onNewFarm} />
             <details className="set-more"><summary>Connect to a farm on another computer instead</summary><FarmCard s={s} setS={setS} onSave={onSave} /></details>
+            {live && <AboutSettings settings={settings} />}
           </> : <>
             <FarmCard s={s} setS={setS} onSave={onSave} />
             <details className="set-more"><summary>How to start the farm on this computer</summary>
               <p className="hint">In the engine folder run <code>{serveCommand()}</code>, then copy the pairing code it prints.</p></details>
+            {live && <AboutSettings settings={settings} />}
           </>)}
           {card('place', <LocationBox settings={settings} />)}
           {card('ai', <AiCard settings={settings} />)}

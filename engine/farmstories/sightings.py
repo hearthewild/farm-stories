@@ -667,14 +667,14 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
             (dt.date.fromisoformat((until + "-01-01")[:10]) - dt.timedelta(days=1)).isoformat()
     recs = _nature.wild_records(con, first, last)
     kinds = _nature.wild_kinds(recs)
-    # a picture for heard kinds: Hear The Wild's photo of that bird, if it gave one
+    # a picture for heard kinds: any photo of that kind on the farm (Hear The Wild's first, then sightings)
     pics: Dict[str, tuple] = {}
-    for attrs, in con.execute("SELECT attrs FROM events WHERE uid LIKE 'htw-%' AND deleted_at IS NULL "
-                              "AND attrs LIKE '%\"photo\"%'"):
+    for attrs, in con.execute("SELECT attrs FROM events WHERE kind='observation' AND deleted_at IS NULL "
+                              "AND attrs LIKE '%\"photo\"%' ORDER BY uid NOT LIKE 'htw-%'"):
         x = json.loads(attrs or "{}")
-        k = (x.get("scientific") or "").strip().lower()
-        if k and x.get("photo") and k not in pics:
-            pics[k] = (x["photo"], x.get("photo_credit"))
+        for k in ((x.get("scientific") or "").strip().lower(), (x.get("what") or "").strip().lower()):
+            if k and x.get("photo") and k not in pics:
+                pics[k] = (x["photo"], x.get("photo_credit"))
     cache: Dict[str, Any] = {}
     species: List[Dict[str, Any]] = []
     groups: Dict[str, int] = {}
@@ -686,7 +686,7 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
             unnamed += 1
             continue
         how = sorted(({"heard"} if "heard" in k["how"] else set()) | (k["said"] if k["how"] - {"heard"} else set()))
-        photo = (k["photo"], k["photo_credit"]) if k["photo"] else pics.get((k["scientific"] or "").lower(), (None, None))
+        photo = (k["photo"], k["photo_credit"]) if k["photo"] else pics.get((k["scientific"] or "").lower()) or pics.get((k["name"] or "").lower(), (None, None))
         d = {"what": k["name"] or k["scientific"] or k["key"], "group": k["group"], "how": how,
              "times": k["records"],
              "photo": photo[0], "photo_credit": photo[1], "detections": k["heard_calls"], "scientific": k["scientific"]}
