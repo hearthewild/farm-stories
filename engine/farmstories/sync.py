@@ -217,11 +217,9 @@ from . import weather as _weather
 from . import farmer as _farmer
 from . import planner as _planner
 from . import connector as _connector
-from . import certs as _certs
 from . import birds as _birds
 from . import story as _story
 from . import water as _water
-from . import certplan as _certplan
 from . import history as _history
 from . import seasons as _seasons
 from .importers import farmos_job as _farmos_job
@@ -241,6 +239,7 @@ from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import certroutes as _certroutes
 from . import moneyroutes as _moneyroutes
 from . import waterroutes as _waterroutes
 from . import journalroutes as _journalroutes
@@ -280,7 +279,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1677,12 +1676,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                                                  self._vault_dir()))
             if url.path == "/vault":
                 return self._send(200, sync.read(_vault.status, sync.vault_dir))
-            if url.path == "/certs/plan":
-                q = {k: v[0] for k, v in parse_qs(url.query).items()}
-                try:
-                    return self._send(200, sync.write(_certplan.plan, q.get("cert", ""), q.get("key", "")))
-                except KeyError:
-                    return self._send(404, {"error": "no such certification step"})
             if url.path == "/solar":
                 return self._send(200, sync.write(_solar.summary))
             if url.path == "/solar/day":
@@ -1745,14 +1738,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_farmer.cards, None, 30, lo or None, hi or None))
             if url.path == "/farm/weather":
                 return self._send(200, sync.read(_weather.farm_weather))
-            if url.path in ("/inspection", "/inspection/diary"):
-                q = parse_qs(url.query)
-                y = int((q.get("year") or [0])[0] or 0) or None
-                if url.path == "/inspection":
-                    return self._send(200, dict(sync.read(_inspection.year_status, y), alerts=sync.read(_inspection.alerts)))
-                return self._send(200, sync.read(_inspection.diary, y or _dt.date.today().year))
-            if url.path == "/certs/guidelines":
-                return self._send(200, sync.read(_guidelines.status))
             if url.path == "/plants/kinds":  # kinds to pick from as a name is typed: the farm's, then the plant list's
                 return self._send(200, {"kinds": sync.read(_plantdb.kinds), "layers": _plantdb.LAYERS,
                                         "forms": _plantdb.FORMS, "native": _plantdb.NATIVE,
@@ -1832,8 +1817,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_station.live))
             if url.path == "/birds":
                 return self._send(200, sync.read(_birds.settings))
-            if url.path == "/certs":
-                return self._send(200, sync.read(_certs.overview))
             if url.path == "/weather/board":
                 return self._send(200, sync.read(_forecast.board))
             if url.path == "/forecast":
@@ -2153,58 +2136,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(400, {"error": str(ex)})
                 except PermissionError as ex:
                     return self._send(403, {"error": str(ex)})
-            if self.path in ("/certs/plan/adopt", "/certs/plan/ideas", "/certs/plan/forget"):
-                body = self._json()
-                if body is None:
-                    return
-                cert, key = str(body.get("cert") or ""), str(body.get("key") or "")
-                try:
-                    if self.path == "/certs/plan/adopt":
-                        return self._send(200, sync.write(_certplan.adopt, cert, key, [str(o) for o in body.get("options") or []]))
-                    if self.path == "/certs/plan/forget":
-                        return self._send(200, sync.write(_certplan.forget_idea, cert, key, str(body.get("option") or "")))
-                    use = str(body.get("use") or "auto")
-                    if use not in ("auto", "claude", "local"):
-                        return self._send(400, {"error": "use is auto, claude or local"})
-                    con = sync._con()          # slow: the model is asked without holding the lock
-                    try:
-                        return self._send(200, _certplan.ideas(con, cert, key, use))
-                    finally:
-                        con.close()
-                except KeyError:
-                    return self._send(404, {"error": "no such certification step"})
-                except _journal.ReaderUnavailable as ex:
-                    return self._send(503, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/inspection/mark", "/inspection/sign", "/inspection/seen"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path == "/inspection/seen":
-                        return self._send(200, {"alerts": sync.write(_inspection.seen, int(body.get("i", -1)))})
-                    r = sync.write(_inspection.mark if self.path == "/inspection/mark" else _inspection.sign, body)
-                    return self._send(200, dict(r, alerts=sync.read(_inspection.alerts)))
-                except KeyError as ex:
-                    return self._send(404, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/certs/guidelines/check", "/certs/guidelines/seen"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path.endswith("/seen"):
-                        return self._send(200, sync.write(_guidelines.mark_seen, int(body.get("i", -1))))
-                    con = sync._con()
-                    try:
-                        _guidelines.check(con, sync.media_dir)
-                        return self._send(200, _guidelines.status(con))
-                    finally:
-                        con.close()
-                except KeyError as ex:
-                    return self._send(404, {"error": str(ex)})
             if self.path in ("/backup/run", "/backup/check", "/backup/restore"):
                 body = self._json() if self.path != "/backup/run" else {}
                 if body is None:
@@ -2522,14 +2453,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return
                 try:
                     return self._send(200, sync.write(_birds.save_settings, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/certs/item", "/certs/cert"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_certs.mark if self.path == "/certs/item" else _certs.set_cert, body))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/backup":
