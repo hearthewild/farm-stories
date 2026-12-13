@@ -240,7 +240,7 @@ from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from xml.etree.ElementTree import ParseError as ET_ParseError
 from . import docread as _docread
-from . import tasks as _tasks
+from . import taskroutes as _taskroutes
 from . import forecast as _forecast
 from . import expenses as _exp
 from . import currency as _currency
@@ -277,6 +277,10 @@ from . import station as _station
 from .export import build_all
 from .gpkg import blob_to_geojson, make_blob
 from .schema import upgrade
+
+# Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
+# handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
+ROUTES = (_taskroutes,)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1338,6 +1342,16 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         # a connection that sends nothing for a minute is closed: idle ones held open (by anyone on the network,
         # with or without the code) can't use up the engine's connections. A slow upload still goes, while it moves.
         timeout = 60
+        on_server = remote   # read by the route modules (ROUTES)
+        is_copy = copy
+
+        def _routes(self, verb: str, where: Any) -> bool:
+            """Hands the request to the route modules (ROUTES): True when one answered it."""
+            for mod in ROUTES:
+                fn = getattr(mod, "handle_" + verb, None)
+                if fn and fn(sync, self, where):
+                    return True
+            return False
 
         def log_message(self, fmt: str, *args: Any) -> None:  # quiet, but keep a short trail
             print("%s %s" % (self.address_string(), fmt % args))
@@ -1386,6 +1400,13 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def _farm_computer(self) -> bool:
             """This computer, or (on a server) one of the farm's computers, by its computer code. Never a phone."""
             return self._here() or (remote and self.is_computer)
+
+        def _computers_only(self, error: str) -> bool:
+            """Only the farm's computers may do this (_farm_computer): False, answered 403 with error, for anyone else."""
+            if self._farm_computer():
+                return True
+            self._send(403, {"error": error})
+            return False
 
         def _role(self) -> str:
             """This request's role (roles.py): the farm's own computers are the owner's; a device by its id."""
@@ -1579,6 +1600,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _talk.handle_get(sync, self, url.path) or _whatsapp.handle_get(sync, self, url.path):   # the farm assistant
                 return
+            if self._routes("get", url):
+                return
             if url.path == "/sync/computer-code":   # for Settings on this computer's own screen only
                 if not self._here() or copy:
                     return self._send(403, {"error": "only on the farm's own computer"})
@@ -1595,8 +1618,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/sync/role":   # a phone asks what it may see
                 return self._send(200, {"role": self._role()})
             if url.path == "/changes":  # Recent changes, for undo (this computer, or a computer using the server)
-                if not self._here() and not (remote and self.is_computer):
-                    return self._send(403, {"error": "only on the farm's own computer"})
+                if not self._computers_only("only on the farm's own computer"):
+                    return
                 n = (parse_qs(url.query).get("limit") or ["60"])[0]
                 return self._send(200, sync.changes(int(n) if n.isdigit() else 60))
             if url.path == "/sync/stamp":
@@ -1652,14 +1675,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                                                  self._vault_dir()))
             if url.path == "/vault":
                 return self._send(200, sync.read(_vault.status, sync.vault_dir))
-            if url.path == "/tasks":
-                q = {k: v[0] for k, v in parse_qs(url.query).items()}
-                return self._send(200, sync.write(_tasks.listing, q.get("from"), q.get("to"), q.get("list", ""), q.get("done") == "1"))
-            if url.path == "/tasks/suggested":
-                return self._send(200, {"suggestions": sync.read(_tasks.suggestions)})
-            if url.path == "/tasks/parse":
-                q = {k: v[0] for k, v in parse_qs(url.query).items()}
-                return self._send(200, _tasks.parse(q.get("text", "")))
             if url.path == "/certs/plan":
                 q = {k: v[0] for k, v in parse_qs(url.query).items()}
                 try:
@@ -1721,16 +1736,16 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/soil":
                 return self._send(200, {"tests": sync.read(_docread.soil)})
             if url.path == "/ai":   # Settings › AI (the key only as where it comes from and its last 4 characters)
-                if not self._farm_computer():
-                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                if not self._computers_only("AI settings are kept on the farm's computer."):
+                    return
                 return self._send(200, dict(sync.ai_settings(), on_server=remote))
             if url.path == "/journal/offline-ai":   # Ollama, models, this computer's memory and disk (docs/JOURNAL.md)
-                if not self._farm_computer():
-                    return self._send(403, {"error": "Set up offline AI on the farm's computer."})
+                if not self._computers_only("Set up offline AI on the farm's computer."):
+                    return
                 return self._send(200, dict(sync.read(_offline_ai.check), on_server=remote))
             if url.path == "/import/farmos":   # how a farmOS import is going (never the password), for the farm's computers
-                if not self._farm_computer():
-                    return self._send(403, {"error": "Only the farm's computers can see the farmOS import."})
+                if not self._computers_only("Only the farm's computers can see the farmOS import."):
+                    return
                 return self._send(200, dict(_farmos_job.status(sync), on_server=remote))
             if url.path == "/land":
                 return self._send(200, sync.read(_docread.parcels, self._vault_dir()))
@@ -1884,8 +1899,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/plan":
                 return self._send(200, sync.read(_planner.plans))
             if url.path.startswith("/claude/"):   # the Claude Desktop connector (connector.py): never a phone
-                if not self._farm_computer():
-                    return self._send(403, {"error": "The Claude Desktop connector works on the farm's computer."})
+                if not self._computers_only("The Claude Desktop connector works on the farm's computer."):
+                    return
                 part = url.path[len("/claude/"):]
                 if part == "setup":
                     return self._send(200, {"config": _connector.desktop_config()})
@@ -1994,8 +2009,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if self.path == "/station/upload-key":   # a key that can add weather readings: computers only
                 if copy:
                     return self._send(409, {"error": "Your server can't be reached just now: make the key when it can."})
-                if not (self._here() or (remote and self.is_computer)):
-                    return self._send(403, {"error": "Make the station's key on the farm's computer."})
+                if not self._computers_only("Make the station's key on the farm's computer."):
+                    return
                 return self._send(200, sync.write(_station.make_upload_key))
             device = str(self.headers.get("X-Device", "desktop"))[:64]
             m = re.fullmatch(r"/sync/devices/([0-9A-Za-z_.:-]{4,64})/name", self.path)
@@ -2031,8 +2046,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             device = str(self.headers.get("X-Device", "desktop"))[:64]
             m = re.fullmatch(r"/changes(?:/(\d{1,12}|k/[0-9a-f]{32}))?/(undo|redo)", self.path)
             if m:  # undo or redo one change (or the latest): this computer, or a computer using the server
-                if not self._here() and not (remote and self.is_computer):
-                    return self._send(403, {"error": "only on the farm's own computer"})
+                if not self._computers_only("only on the farm's own computer"):
+                    return
                 try:
                     aid: Optional[int] = None
                     if m.group(1) and m.group(1).startswith("k/"):
@@ -2049,6 +2064,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(409, {"error": str(ex)})
                 except KeyError:
                     return self._send(404, {"error": "not found"})
+            if self._routes("post", self.path):
+                return
             if _landroutes and _landroutes.handle_post(sync, self):
                 return
             if self.path == "/plants/kinds/merge":  # two kinds that are one plant become one: {keep, drop, name?}
@@ -2313,26 +2330,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(503, {"error": str(ex)})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path in ("/tasks", "/tasks/lists", "/tasks/suggested/take", "/tasks/suggested/dismiss") or \
-                    re.match(r"^/tasks/[0-9a-f-]{36}/(done|undo)$", self.path):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path == "/tasks":
-                        return self._send(200, sync.write(_tasks.add, body))
-                    if self.path == "/tasks/lists":
-                        return self._send(200, {"lists": sync.write(_tasks.save_list, body)})
-                    if self.path == "/tasks/suggested/take":
-                        return self._send(200, sync.write(_tasks.take_suggestion, str(body.get("key") or "")))
-                    if self.path == "/tasks/suggested/dismiss":
-                        return self._send(200, sync.write(_tasks.dismiss, str(body.get("key") or "")))
-                    uid = self.path.split("/")[2]
-                    return self._send(200, sync.write(_tasks.done, uid, self.path.endswith("/undo")))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             m = re.match(r"^/docs/([0-9a-f-]{36})/(read|accept|throw)$", self.path)
             if m:
                 body = self._json()
@@ -2428,8 +2425,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/journal/offline-ai/pull":   # {model, confirm: true[, update: true]}: only when the farmer asks
-                if not self._farm_computer():
-                    return self._send(403, {"error": "Set up offline AI on the farm's computer."})
+                if not self._computers_only("Set up offline AI on the farm's computer."):
+                    return
                 body = self._json()
                 if body is None:
                     return
@@ -2439,8 +2436,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path in ("/journal/offline-ai/delete", "/journal/offline-ai/updates"):   # only when the farmer asks
-                if not self._farm_computer():
-                    return self._send(403, {"error": "Set up offline AI on the farm's computer."})
+                if not self._computers_only("Set up offline AI on the farm's computer."):
+                    return
                 body = self._json()
                 if body is None:
                     return
@@ -2455,8 +2452,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/import/farmos":   # {url, username, password}: read farmOS once, in the background
-                if not self._farm_computer():   # (a computer's copy never gets here: it passes this on to the server)
-                    return self._send(403, {"error": "Bring in from farmOS on the farm's computer."})
+                if not self._computers_only("Bring in from farmOS on the farm's computer."):   # (a computer's copy never
+                    return                                                                         # gets here: the server does)
                 body = self._json()
                 if body is None:
                     return
@@ -2482,14 +2479,14 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(400, {"error": str(ex)})
                 return self._send(200, sync.read(_cropfit.advice))
             if self.path == "/ai/key/test":
-                if not self._farm_computer():
-                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                if not self._computers_only("AI settings are kept on the farm's computer."):
+                    return
                 if self._json() is None:
                     return
                 return self._send(200, _ai.test_key())
             if self.path == "/claude/plan":   # Claude Desktop proposes a plan: drafts only (connector.py)
-                if not self._farm_computer():
-                    return self._send(403, {"error": "The Claude Desktop connector works on the farm's computer."})
+                if not self._computers_only("The Claude Desktop connector works on the farm's computer."):
+                    return
                 body = self._json()
                 if body is None:
                     return
@@ -2544,6 +2541,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if not self._authed() or not self._gate("PUT"):
                 return
             if not copy and _hc.handle_write(sync, self, remote):
+                return
+            if self._routes("put", self.path):
                 return
             if self.path == "/journal/auto":
                 body = self._json()
@@ -2649,17 +2648,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_docs.add, sync.media_dir, meta, q["name"][:160], raw, self._vault_dir()))
                 except PermissionError as ex:
                     return self._send(403, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/tasks/([0-9a-f-]{36})$", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_tasks.change, m.group(1), body))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             m = re.match(r"^/docs/([0-9a-f-]{36})$", self.path)
@@ -2809,8 +2797,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path in ("/ai", "/ai/key"):
-                if not self._farm_computer():
-                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                if not self._computers_only("AI settings are kept on the farm's computer."):
+                    return
                 body = self._json()
                 if body is None:
                     return
@@ -2842,9 +2830,11 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def do_DELETE(self) -> None:
             if not self._authed() or not self._gate("DELETE"):
                 return
+            if self._routes("delete", self.path):
+                return
             if self.path == "/ai/key":
-                if not self._farm_computer():
-                    return self._send(403, {"error": "AI settings are kept on the farm's computer."})
+                if not self._computers_only("AI settings are kept on the farm's computer."):
+                    return
                 _ai.forget_key()
                 return self._send(200, dict(sync.ai_settings(), on_server=remote))
             m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})/moments/([0-9a-zA-Z_-]{8,64})", self.path)
@@ -2899,12 +2889,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/tasks/([0-9a-f-]{36})$", self.path)
-            if m:
-                try:
-                    return self._send(200, sync.write(_tasks.remove, m.group(1)))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
             m = re.fullmatch(r"/plan/([0-9a-f]{32})", self.path)
             if m:
                 try:
