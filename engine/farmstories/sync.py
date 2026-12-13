@@ -186,6 +186,7 @@ from . import offline_ai as _offline_ai
 from . import devices as _devices
 from . import boards as _boards
 from . import roles as _roles
+from . import approvals as _approvals
 from . import controls as _controls
 from . import series as _series
 from . import mqtt as _mqtt
@@ -240,11 +241,10 @@ from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import moneyroutes as _moneyroutes
 from . import waterroutes as _waterroutes
 from . import journalroutes as _journalroutes
 from . import forecast as _forecast
-from . import expenses as _exp
-from . import currency as _currency
 from . import docs as _docs
 from . import vault as _vault
 from . import satellite as _sat
@@ -280,7 +280,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1420,6 +1420,11 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 self.role = r
             return r
 
+        def _who_name(self) -> str:
+            """Who sent this, in words: the device's name, or this computer's."""
+            n = unquote(str(self.headers.get("X-Device-Name") or ""))
+            return n or (_hc.computer_name() if self._here() else "a phone")
+
         def _gate(self, method: str) -> bool:
             """False (answered 403) when this device's role may not do this: a worker's phone is never sent money."""
             if self._role() != "worker":
@@ -1601,6 +1606,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _controls.handle_get(sync, self, url.path):   # valves, motors and lights through Home Assistant
                 return
+            if _approvals.handle_get(sync, self, url.path):   # workers' entries waiting for the owner's OK
+                return
             if _series.handle_get(sync, self, url) or _boards.handle_get(sync, self, url.path):   # dashboards, reports
                 return
             if _talk.handle_get(sync, self, url.path) or _whatsapp.handle_get(sync, self, url.path):   # the farm assistant
@@ -1617,6 +1624,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     st = _devices.status(con, sync.farm_path, remote or copy)
                     st["roles"] = _roles.get(con)          # who may see what (roles.py)
                     st["my_role"] = self._role()
+                    st["waiting_ok"] = _approvals.waiting_count(con) if st["my_role"] != "worker" else 0
                     return self._send(200, st)
                 finally:
                     con.close()
@@ -1826,30 +1834,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_birds.settings))
             if url.path == "/certs":
                 return self._send(200, sync.read(_certs.overview))
-            if url.path in ("/expenses", "/expenses.csv"):
-                q = parse_qs(url.query)
-                lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0] or "9999"
-                if not all(re.match(r"^(\d{4}(-\d{2}(-\d{2})?)?)?$", x) for x in (lo, hi if hi != "9999" else "")):
-                    return self._send(400, {"error": "dates look like 2026-12-01"})
-                if url.path == "/expenses":
-                    sync.write(_currency.ensure)          # rates still missing (none needed in the base currency)
-                    return self._send(200, sync.read(_exp.lines, lo, hi))
-                data = sync.read(_exp.csv_text, lo, hi).encode("utf-8-sig")
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "text/csv; charset=utf-8")
-                self.send_header("Content-Disposition", 'attachment; filename="farm-money.csv"')
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
-            if url.path == "/money":
-                sync.write(_currency.ensure)
-                return self._send(200, sync.read(_currency.info))
-            if url.path == "/farm/numbers":
-                return self._send(200, sync.read(_farm_numbers))
-            if url.path == "/farm/costs":
-                return self._send(200, sync.read(_exp.farm_costs))
             if url.path == "/weather/board":
                 return self._send(200, sync.read(_forecast.board))
             if url.path == "/forecast":
@@ -1962,6 +1946,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _controls.handle_post(sync, self, self.path, copy):
                 return
+            if _approvals.intercept(sync, self, "POST") or _approvals.handle_post(sync, self, self.path.split("?")[0]):
+                return   # a worker's entry held for the owner's OK, or the owner deciding
             if _boards.handle_post(sync, self, self.path.split("?")[0]):   # layouts, reports, the write-up
                 return
             if _talk.handle_post(sync, self, self.path, copy) or _whatsapp.handle_post(sync, self, self.path.split("?")[0], copy):
@@ -2297,26 +2283,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.source_sync(self.path.split("/")[2]))
                 except SyncError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/expenses":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_exp.add, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path.startswith("/expenses/export"):
-                q = parse_qs(urlsplit(self.path).query)
-                lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
-                if not all(re.match(r"^(\d{4}-\d{2}-\d{2})?$", x) for x in (lo, hi)):
-                    return self._send(400, {"error": "dates look like 2026-12-01"})
-                text = sync.read(_exp.csv_text, lo, hi or "9999")
-                folder = os.path.splitext(sync.farm_path)[0] + ".exports"
-                os.makedirs(folder, exist_ok=True)
-                name = "farm-money-%s%s.csv" % (lo[:4] or "all", ("-to-" + hi) if hi and hi[:4] != lo[:4] else "")
-                with open(os.path.join(folder, name), "w", encoding="utf-8-sig", newline="") as f:
-                    f.write(text)
-                return self._send(200, {"saved": os.path.join(folder, name)})
             if self.path in ("/story/pick", "/story/forget"):
                 body = self._json()
                 if body is None:
@@ -2454,6 +2420,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def do_PUT(self) -> None:
             if not self._authed() or not self._gate("PUT"):
                 return
+            if _approvals.intercept(sync, self, "PUT"):   # a photo for a worker's entry that waits for the owner
+                return
             if not copy and _hc.handle_write(sync, self, remote):
                 return
             if self._routes("put", self.path):
@@ -2538,44 +2506,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                                                       raw, unquote(m.group(4)) if m.group(4) else None, m.group(5)))
                 except KeyError:
                     return self._send(404, {"error": "no such record"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/expenses/([0-9a-f-]{36})/receipt\?name=([^&]{1,160})$", self.path)
-            if m:
-                raw = self._body(50 * 1024 * 1024)
-                if raw is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_exp.add_receipt, sync.media_dir, m.group(1), unquote(m.group(2)), raw))
-                except KeyError:
-                    return self._send(404, {"error": "no such line"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/expenses/([0-9a-f-]{36})$", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_exp.update, m.group(1), body))
-                except KeyError:
-                    return self._send(404, {"error": "no such line"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/money":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_currency.save_settings, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/farm/numbers":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_set_farm_numbers, body))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/forecast":
@@ -2748,14 +2678,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_docs.remove, m.group(1)))
                 except KeyError:
                     return self._send(404, {"error": "not found"})
-            m = re.match(r"^/expenses/(receipt/)?([0-9a-f-]{36})$", self.path)
-            if not m:
-                return self._send(404, {"error": "not found"})
-            try:
-                fn = _exp.remove_receipt if m.group(1) else _exp.remove
-                return self._send(200, sync.write(fn, m.group(2)))
-            except KeyError:
-                return self._send(404, {"error": "not found"})
+            self._send(404, {"error": "not found"})
 
     def recorded(method: Callable[[Any], None]) -> Callable[[Any], None]:
         """A saving request records what it changes, so it can be undone (Recent changes)."""
