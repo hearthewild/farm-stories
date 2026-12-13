@@ -175,7 +175,6 @@ import sys
 import collections
 import threading
 import time
-import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -196,17 +195,13 @@ from . import homecopy as _hc
 from . import ids as _ids
 from . import __version__ as _version
 from . import daybook as _daybook
-from . import web as _web
 from . import plants as _plants
 from . import changes as _changes
 from . import backup as _backup
 from . import places as _places
 from . import names as _names
 from . import sightings as _sight
-from . import nature as _nature
-from . import biodiversity as _bio
 from . import weather as _weather
-from . import farmer as _farmer
 from . import planner as _planner
 from . import birds as _birds
 from . import story as _story
@@ -218,6 +213,7 @@ from . import guidelines as _guidelines
 from . import inspection as _inspection
 from . import terrain as _terrain
 from . import taskroutes as _taskroutes
+from . import natureroutes as _natureroutes
 from . import plantroutes as _plantroutes
 from . import bookroutes as _bookroutes
 from . import planroutes as _planroutes
@@ -264,7 +260,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes, _natureroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1623,27 +1619,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, {"stamp": sync.stamp()})
             if url.path == "/sync/plants":
                 return self._send_kept(lambda: {"plants": sync.plants()})
-            if url.path == "/sources":
-                return self._send(200, sync.sources())
-            if url.path == "/farm/inaturalist/feed":
-                n = (parse_qs(url.query).get("limit") or ["30"])[0]
-                return self._send(200, sync.read(_sight.inat_feed, int(n) if n.isdigit() else 30))
-            if url.path == "/farm/inaturalist":
-                return self._send(200, sync.read(_sight.inat_stats))
-            if url.path == "/farm/kind/htw":
-                bid = (parse_qs(url.query).get("bid") or [""])[0][:12]
-                try:
-                    return self._send(200, sync.read(_sight.htw_card, bid))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
-                except urllib.error.HTTPError as ex:
-                    if ex.code in (404, 422):
-                        return self._send(404, {"error": "Hear The Wild has no page for this bird on your farm"})
-                    return self._send(502, {"error": "Hear The Wild didn't answer; try again when online"})
-                except Exception:  # noqa: BLE001 - offline, or Hear The Wild is down
-                    return self._send(502, {"error": "Hear The Wild didn't answer; try again when online"})
             if url.path == "/solar":
                 return self._send(200, sync.write(_solar.summary))
             if url.path == "/solar/day":
@@ -1652,16 +1627,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_solar.day, d))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if url.path == "/farm/kind":
-                name = (parse_qs(url.query).get("name") or [""])[0][:200]
-                k = sync.read(_sight.kind, name)
-                return self._send(200, k) if k else self._send(404, {"error": "nothing recorded for %s" % name})
-            if url.path == "/farm/helpers":
-                q = parse_qs(url.query)
-                lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
-                if not all(re.match(r"^(\d{4}-\d{2}-\d{2})?$", x) for x in (lo, hi)):
-                    return self._send(400, {"error": "dates look like 2026-12-01"})
-                return self._send(200, sync.read(_farmer.cards, None, 30, lo or None, hi or None))
             if url.path == "/farm/weather":
                 return self._send(200, sync.read(_weather.farm_weather))
             if url.path == "/seasons":
@@ -1678,26 +1643,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_forecast.board))
             if url.path == "/forecast":
                 return self._send(200, sync.read(_forecast.settings))
-            if url.path == "/farm/nature":
-                return self._send(200, sync.kept(_nature.overview))
-            if url.path == "/farm/web":
-                return self._send(200, sync.kept(_web.web))
-            if url.path == "/farm/score":
-                return self._send(200, sync.kept(_web.score))
-            if url.path == "/farm/biodiversity":
-                q = parse_qs(url.query)
-                lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
-                if not all(re.match(r"^(\d{4}-\d{2}-\d{2})?$", x) for x in (lo, hi)):
-                    return self._send(400, {"error": "dates look like 2026-12-01"})
-                return self._send(200, sync.read(_bio.history, lo or None, hi or None))
-            if url.path in ("/farm/sightings", "/farm/period"):
-                q = parse_qs(url.query)
-                lo, hi = (q.get("from") or [""])[0], (q.get("to") or ["9999"])[0]
-                if not all(re.match(r"^(\d{4}(-\d{2}(-\d{2})?)?)?$", x) for x in (lo, hi)):
-                    return self._send(400, {"error": "dates look like 2026-12-01"})
-                if url.path == "/farm/sightings":
-                    return self._send(200, sync.read(_sight.sightings, lo, hi))
-                return self._send(200, sync.kept(_sight.period, lo, hi))
             if url.path == "/farm/all.json":
                 return self._send_kept(sync.farm_data)
             if url.path.startswith("/farm/media/"):
@@ -1830,11 +1775,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, _solar.run_import(sync.write, str(body.get("folder") or "")))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path.startswith("/sources/") and self.path.endswith("/sync"):
-                try:
-                    return self._send(200, sync.source_sync(self.path.split("/")[2]))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path != "/sync/events":
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_JSON)
@@ -1854,14 +1794,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if self._routes("put", self.path):
                 return
-            if self.path == "/sources":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.sources(body))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/forecast":
                 body = self._json()
                 if body is None:
