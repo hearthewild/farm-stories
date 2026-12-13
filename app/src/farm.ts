@@ -34,12 +34,20 @@ function base(s: Settings): string {
 }
 
 async function call<T>(s: Settings, path: string, init: RequestInit = {}): Promise<T> {
-  let r: Response
-  try {
-    r = await fetch(base(s) + path, { ...init, headers: { ...init.headers, 'X-Farm-Code': s.code } })
-  } catch {
-    throw new Error('Cannot reach the farm. Is `farmstories serve` running on this computer?')
+  let r: Response | null = null
+  // A read that can't reach the farm is asked again for a few seconds: the engine may be starting or restarting (as when
+  // the app opens), and a page that gave up at once would stay empty. Saves are never sent twice.
+  const read = !init.method || init.method.toUpperCase() === 'GET'
+  for (const wait of read ? [500, 1000, 2000, 3000, 4000, 0] : [0]) {
+    try {
+      r = await fetch(base(s) + path, { ...init, headers: { ...init.headers, 'X-Farm-Code': s.code } })
+      break
+    } catch {
+      if (!wait) throw new Error('Cannot reach the farm. Is `farmstories serve` running on this computer?')
+      await new Promise((ok) => setTimeout(ok, wait))
+    }
   }
+  if (!r) throw new Error('Cannot reach the farm. Is `farmstories serve` running on this computer?')
   if (r.status === 401) throw new Error('The pairing code is not right. Copy it from the serve window.')
   const body = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error((body as { error?: string }).error || `The farm said ${r.status}`)

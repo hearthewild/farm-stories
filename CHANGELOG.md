@@ -17,6 +17,9 @@ charts and numbers of your own; the phone reads them at each sync and shows them
 **Moving cards by dragging works in the desktop app.** Drag a card by its ⠿ grip; dragging tasks in the Planner and
 dropping photos into the Journal now reach the page in the desktop app too.
 
+**Pages no longer stay empty when the app opens while the farm is starting.** A read that can't reach the farm is
+asked again for a few seconds instead of giving up.
+
 **About this farm (new).** A short write-up at the top of the dashboard and on the phone's Farm screen, written on
 the card or in Settings › Your farm, shown or hidden as you like.
 
