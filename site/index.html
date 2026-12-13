@@ -106,7 +106,20 @@
   .bar nav a { text-decoration: none; color: var(--muted); font-weight: 500; font-size: .95rem; }
   .bar nav a:hover { color: var(--lime); }
   .bar .btn { padding: 9px 18px; font-size: .92rem; }
-  @media (max-width: 860px) { .bar nav { display: none; } .bar .btn { margin-left: auto; } }
+  .bar nav a.guide { color: var(--lime); }
+  /* phones: the menu becomes a second row you can swipe sideways */
+  @media (max-width: 860px) {
+    html { scroll-padding-top: 116px; }
+    .bar .wrap { flex-wrap: wrap; height: auto; gap: 0 12px; padding-top: 10px; }
+    .bar .btn { padding: 8px 14px; font-size: .88rem; }
+    .bar .btn { margin-left: auto; }
+    .bar nav { order: 3; flex: 1 0 100%; margin: 0 -20px; padding: 10px 20px 12px; gap: 20px; overflow-x: auto;
+      scrollbar-width: none; -webkit-overflow-scrolling: touch;
+      -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+    .bar nav::-webkit-scrollbar { display: none; }
+    .bar nav a { white-space: nowrap; padding: 4px 0; font-size: .92rem; }
+    .bar nav a.guide { order: -1; }
+  }
 
   /* hero: lime light in the dark, a big serif line, the app in a large rounded panel with cards floating over it */
   .hero { position: relative; overflow: hidden; padding: 70px 0 110px; }
@@ -319,7 +332,7 @@
   <div class="wrap">
     <a class="brand" href="#top"><img src="favicon.svg" alt="">Farm Stories</a>
     <nav aria-label="On this page">
-      <a href="#video">Video</a><a href="#features">What it does</a><a href="#everything">Everything</a><a href="#connected">Connected</a><a href="#download">Download</a><a href="#install">Install</a><a href="guide/">Guide</a>
+      <a href="#video">Video</a><a href="#features">What it does</a><a href="#everything">Everything</a><a href="#connected">Connected</a><a class="guide" href="guide/">How to use it</a><a href="#download">Download</a><a href="#install">Install</a>
     </nav>
     <a class="btn main" href="#download">Download free</a>
   </div>
@@ -338,7 +351,7 @@
           <a class="btn main" href="#download">Download free</a>
           <a class="btn soft" href="#video"><span class="play">▶</span>Watch the video</a>
         </div>
-        <p class="tiny">For Mac, Windows, Linux and Android. No account, no sign-up. <a href="#try">Try it with a demo farm</a>.</p>
+        <p class="tiny">For Mac, Windows, Linux and Android. No account, no sign-up. <a href="#try">Try it with a demo farm</a> or <a href="guide/">read how to use it, step by step</a>.</p>
       </div>
       <div class="panel reveal from-right" style="--d:.15s">
         <div class="shot"><img src="images/home-dark.jpg" width="1400" height="875" alt="The Farm Stories home page: the farm's nature score, its biodiversity, the web of life and progress towards nature positive"></div>

@@ -8,6 +8,7 @@ modules (tasks, journal, water, money, certification, map, papers, backups, AI, 
 weather); nothing the apps see changes. docs/DEVELOPING.md, "Routes", says where each group lives and how to add one
 (#40).
 
+- The website has a menu on phones too (a row you can swipe), with **How to use it** first.
 - **A user guide with a picture for every step:** <https://hearthewild.github.io/farm-stories/guide/>. Installing,
   a first look round, the phone, Home and your dashboard, the journal, the farm assistant, the planner, the map, water
   and weather, nature, harvests, work and wages, money, reports, who may see what, and approving workers' entries.

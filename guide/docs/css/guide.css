@@ -28,3 +28,10 @@
   border: 1.5px solid var(--md-accent-fg-color);
 }
 .md-typeset .grid.cards > ul > li { border-radius: 12px; }
+
+/* A picture beside the text (align=right) only on wide screens; on a phone it sits on its own line, so the text
+   isn't squeezed into a narrow column. */
+.md-typeset img[align="right"] { max-width: 40%; margin: 0 0 1em 1.5em; }
+@media (max-width: 44.984375em) {
+  .md-typeset img[align="right"] { float: none; display: block; max-width: 60%; margin: 1em auto; }
+}
