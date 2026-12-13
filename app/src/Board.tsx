@@ -181,12 +181,13 @@ export function AboutCard({ settings, about, onSaved, editable }: { settings: Se
 }
 
 // ---------------------------------------------------------------- the board
-export function Board({ settings, cards, builtins, about, onAbout, stamp, own, farmSet, onSave, extraTools, title }: {
+export function Board({ settings, cards, builtins, about, onAbout, stamp, own, farmSet, onSave, extraTools, title, noOwn, onDone, note, startEdit }: {
   settings: Settings; cards: Card[]; builtins: Record<string, ReactNode | null>; about?: FarmAbout; onAbout?: (a: FarmAbout) => void
   stamp?: unknown; own: boolean; farmSet: boolean; onSave: (cards: Card[] | null, own: boolean) => Promise<unknown>; extraTools?: ReactNode; title?: string
+  noOwn?: boolean; onDone?: () => void; note?: string; startEdit?: boolean
 }) {
   const list = useSeriesList(settings, stamp)
-  const [edit, setEdit] = useState(false)
+  const [edit, setEdit] = useState(!!startEdit)
   const [editing, setEditing] = useState<{ card: Card; at: number | null } | null>(null)
   const [drag, setDrag] = useState<number | null>(null)
   const [err, setErr] = useState('')
@@ -201,7 +202,7 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
 
   const body = (c: Card): ReactNode => {
     if (c.kind === 'builtin') {
-      if (c.name === 'about') return about && onAbout ? (about.show || edit ? <AboutCard settings={settings} about={about} onSaved={onAbout} editable /> : null) : null
+      if (c.name === 'about' && onAbout) return about ? (about.show || edit ? <AboutCard settings={settings} about={about} onSaved={onAbout} editable /> : null) : null
       return builtins[c.name ?? ''] ?? null
     }
     const t = cardTitle(c, list)
@@ -227,15 +228,15 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
               {hiddenBuiltins.map((n) => <option key={n} value={n}>{BUILTIN_LABEL[n] ?? n}</option>)}
             </select>
           )}
-          <label className="bd-check" title="Keep this arrangement on this computer only; other devices keep the farm's">
+          {!noOwn && <label className="bd-check" title="Keep this arrangement on this computer only; other devices keep the farm's">
             <input type="checkbox" checked={mineNext} onChange={(e) => { setMineNext(e.target.checked); void save(e.target.checked ? cards : null, e.target.checked) }} /> Only on this computer
-          </label>
+          </label>}
           {!mineNext && farmSet && <button className="link" onClick={async () => { if (await ask('Go back to the dashboard as it came, for every computer and phone?', 'Go back')) void save(null, false) }}>Back to the built-in layout</button>}
           {extraTools}
-          <button className="ghost small" onClick={() => setEdit(false)}>Done</button>
+          <button className="ghost small" onClick={() => { setEdit(false); onDone?.() }}>Done</button>
         </>}
       </div>
-      {edit && <p className="hint no-print">Drag a card, or use its arrows, to move it. {mineNext ? 'This arrangement is kept on this computer only.' : 'This arrangement is the farm’s: every computer and phone sees it.'}</p>}
+      {edit && <p className="hint no-print">Drag a card, or use its arrows, to move it. {note ?? (mineNext ? 'This arrangement is kept on this computer only.' : 'This arrangement is the farm’s: every computer sees it.')}</p>}
       {err && <p className="err">{err}</p>}
       <div className="bd-grid">
         {cards.map((c, i) => {
@@ -250,9 +251,9 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
                   <span className="bd-name">{cardTitle(c, list) || (c.kind === 'note' ? 'Note' : '')}</span>
                   <button className="ghost small" aria-label="Move earlier" onClick={() => move(i, i - 1)} disabled={i === 0}>◀</button>
                   <button className="ghost small" aria-label="Move later" onClick={() => move(i, i + 1)} disabled={i === cards.length - 1}>▶</button>
-                  <select className="small" aria-label="Width" value={c.size} onChange={(e) => void save(cards.map((x, j) => j === i ? { ...x, size: Number(e.target.value) as 1 | 2 | 3 } : x))}>
+                  {!noOwn && <select className="small" aria-label="Width" value={c.size} onChange={(e) => void save(cards.map((x, j) => j === i ? { ...x, size: Number(e.target.value) as 1 | 2 | 3 } : x))}>
                     <option value={1}>⅓ wide</option><option value={2}>⅔ wide</option><option value={3}>Full width</option>
-                  </select>
+                  </select>}
                   {c.kind !== 'builtin' && <button className="ghost small" onClick={() => setEditing({ card: c, at: i })}>Change</button>}
                   <button className="ghost small" onClick={() => void save(cards.filter((_, j) => j !== i))}>{c.kind === 'builtin' ? 'Hide' : 'Remove'}</button>
                 </div>

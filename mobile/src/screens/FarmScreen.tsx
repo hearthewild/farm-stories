@@ -1,13 +1,14 @@
 // The farm at a glance, on the phone: nature's score, the weather and rain, what is due, the harvests, the work and the
 // money, and the water. Read from the last sync in the field; fresh from the computer while it is in reach at home.
 // Money spent and money earned are shown apart, and never added to anything nature does.
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { usePalette, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { Badge, Bar, Hero, HeroButton, Rise } from '../ui/look'
-import { fetchGlance, keepGlance, keptGlance, type Glance } from '../lib/glance'
+import { fetchGlance, keepGlance, keptGlance, type Glance, type PhoneCard } from '../lib/glance'
+import { BoardCard } from './BoardCard'
 import { isLive, pairing, useLive } from '../lib/live'
 import { call } from '../sync'
 import { tickSent, tickTask, tickedTasks } from '../db'
@@ -15,6 +16,8 @@ import { plantings } from '../lib/story'
 import { SwitchesCard } from './SwitchesCard'
 import { TalkCard } from './TalkCard'
 
+// today's order: engine/farmstories/boards.py PHONE
+const DEFAULT = ['score', 'about', 'talk', 'switches', 'score_parts', 'weather', 'tasks', 'harvests', 'work', 'money', 'water']
 const BAND: Record<string, string> = { good: '#2d6a4f', fair: '#b08a1e', weak: '#c0622b', poor: '#9a3e1b' }
 const band = (b: string | undefined, c: Palette) => BAND[(b ?? '').toLowerCase()] ?? c.brand
 const n = (x: number | null | undefined, d = 0) => (x == null ? '—' : x.toLocaleString(undefined, { maximumFractionDigits: d }))
@@ -74,24 +77,29 @@ export function FarmScreen() {
   const stories = plantings()
   const tasks = (g.tasks ?? []).filter((t) => !ticked.includes(t.uid))
 
-  return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+  const parts: Record<string, ReactNode> = {
+    score: (
       <Hero eyebrow={stamp} title={g.score ? `Nature score ${g.score.score}` : 'Your farm'}>
         {g.score?.wording ? <Text style={{ color: '#e8efe0', fontSize: 15, lineHeight: 21 }}>{g.score.wording}</Text> : null}
         {!live && <HeroButton label="Sync now" onPress={() => router.push('/sync')} />}
       </Hero>
-
-      {g.about?.show && g.about.text ? (
+    ),
+    about: (
+      g.about?.show && g.about.text ? (
         <Rise i={0} style={s.card}>
           <Text style={s.hint}>{(g.about.title || 'About this farm').toUpperCase()}</Text>
           {g.about.text.split(/\n{2,}/).map((p, i) => <Text key={i} style={[s.body, { fontSize: 16, lineHeight: 24 }]}>{p}</Text>)}
         </Rise>
-      ) : null}
-
+      ) : null
+    ),
+    talk: (
       <TalkCard live={live} />
+    ),
+    switches: (
       <SwitchesCard live={live} />
-
-      {g.score && (
+    ),
+    score_parts: (
+      g.score && (
         <Rise i={1} style={s.card}>
           <Badge brand="nature" c={c} />
           <Text style={s.cardTitle}>What makes the score</Text>
@@ -103,9 +111,10 @@ export function FarmScreen() {
             </View>
           ))}
         </Rise>
-      )}
-
-      {w && (
+      )
+    ),
+    weather: (
+      w && (
         <Rise i={2} style={s.card}>
           <Badge brand="weather" c={c} />
           <Text style={s.cardTitle}>Weather and rain</Text>
@@ -115,8 +124,9 @@ export function FarmScreen() {
           {w.week && <Text style={s.body}>This week: {n(w.week.rain_mm)} mm rain, plants used {n(w.week.et0_mm)} mm. {w.week.balance_mm != null && w.week.balance_mm < 0 ? `Short by ${n(-w.week.balance_mm)} mm: water if dry.` : 'Enough water.'}</Text>}
           {w.rain30 && <Text style={s.hint}>Last 30 days: {n(w.rain30.mm)} mm, usually {n(w.rain30.usual)} mm.</Text>}
         </Rise>
-      )}
-
+      )
+    ),
+    tasks: (
       <Rise i={3} style={s.card}>
         <Badge icon="✅" c={c} />
         <Text style={s.cardTitle}>Due this week</Text>
@@ -132,8 +142,9 @@ export function FarmScreen() {
         ))}
         {ticked.length > 0 && <Text style={s.hint}>{ticked.length} ticked here{live ? '' : ': told to the computer at the next sync'}.</Text>}
       </Rise>
-
-      {g.harvests && (
+    ),
+    harvests: (
+      g.harvests && (
         <Rise i={4} style={s.card}>
           <Badge brand="plants" c={c} />
           <Text style={s.cardTitle}>Harvests this year</Text>
@@ -155,9 +166,10 @@ export function FarmScreen() {
           ))}
           <Pressable onPress={() => router.navigate({ pathname: '/log' })}><Text style={s.link}>Add a harvest ›</Text></Pressable>
         </Rise>
-      )}
-
-      {g.labour && (
+      )
+    ),
+    work: (
+      g.labour && (
         <Rise i={5} style={s.card}>
           <Badge icon="👷" c={c} />
           <Text style={s.cardTitle}>Work this month</Text>
@@ -172,9 +184,10 @@ export function FarmScreen() {
             </View>
           ))}
         </Rise>
-      )}
-
-      {g.money && (
+      )
+    ),
+    money: (
+      g.money && (
         <Rise i={6} style={s.card}>
           <Badge icon="💰" c={c} />
           <Text style={s.cardTitle}>Money in {g.money.year}</Text>
@@ -184,16 +197,27 @@ export function FarmScreen() {
           </View>
           <Pressable onPress={() => router.navigate({ pathname: '/log' })}><Text style={s.link}>Add an expense or sale ›</Text></Pressable>
         </Rise>
-      )}
-
-      {g.water && (
+      )
+    ),
+    water: (
+      g.water && (
         <Rise i={7} style={s.card}>
           <Badge brand="water" c={c} />
           <Text style={s.cardTitle}>Water</Text>
           <Text style={s.body}>The land kept {n(g.water.kept_pct)}% of this year’s rain{g.water.rain_mm != null ? ` (${n(g.water.rain_mm)} mm, usually ${n(g.water.normal_mm)} mm)` : ''}.</Text>
           {g.water.stored_l ? <Text style={s.hint}>Ponds, wells and tanks hold {n(g.water.stored_l / 1000)} thousand litres when full.</Text> : null}
         </Rise>
-      )}
+      )
+    ),
+  }
+  // the farm's order for this screen (arranged on the computer); today's order until it has been read
+  const order: PhoneCard[] = g.board ?? DEFAULT.map((name) => ({ uid: 'builtin-' + name, kind: 'builtin', name }))
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+      {order.map((card, i) => card.kind === 'builtin'
+        ? <Fragment key={card.uid}>{parts[card.name ?? ''] ?? null}</Fragment>
+        : <BoardCard key={card.uid} card={card} data={g.series?.[card.uid]} i={i} currency={g.money?.currency} />)}
+
     </ScrollView>
   )
 }

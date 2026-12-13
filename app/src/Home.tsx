@@ -2,7 +2,7 @@
 // nothing is made up. The tree rings are the centrepiece.
 import { SpeciesPic } from './SpeciesPic'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Board } from './Board'
+import { BUILTIN_LABEL, Board } from './Board'
 import { getBoards, getJournal, getNature, getNatureScore, getPeriod, getTasks, saveLayout, tickTask, type BioPart, type Boards, type NatureScore, type ScoreSub, type Settings } from './farm'
 import { openKind } from './Kind'
 import { Gauge } from './Biodiversity'
@@ -45,6 +45,13 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   }, [settings, live, data])
 
   const [boards, setBoards] = useState<Boards | null>(null)
+  const [screen, setScreen] = useState<'home' | 'phone'>('home')
+  const [arr, setArr] = useState(false)   // still arranging after switching screens
+  const pick = (
+    <select className="small" aria-label="Which screen to arrange" value={screen} onChange={(e) => { setArr(true); setScreen(e.target.value as 'home' | 'phone') }}>
+      <option value="home">Arranging: Home on computers</option><option value="phone">Arranging: the phones’ Farm screen</option>
+    </select>
+  )
   useEffect(() => {
     if (!live) return
     getBoards(settings).then(setBoards).catch(() => setBoards(null))
@@ -248,13 +255,23 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   return (
     <div className="page home">
       {live && boards
-        ? <Board settings={settings} cards={boards.home.cards} own={boards.home.own} farmSet={boards.home.farm_set} builtins={builtins}
-            about={boards.about} onAbout={(about) => setBoards({ ...boards, about })} stamp={data}
-            onSave={(cards, own) => saveLayout(settings, 'home', cards, own).then(setBoards)} />
+        ? (screen === 'phone'
+          ? <Board key="phone" settings={settings} cards={boards.phone.cards} own={false} farmSet={boards.phone.farm_set} noOwn startEdit
+              builtins={PHONE_CARDS} stamp={data} extraTools={pick} onDone={() => { setArr(false); setScreen('home') }}
+              note="This is the Farm screen on every paired phone: the cards show there in this order, one under another, and are read at each sync for the field. Phone cards are drawn here as their names."
+              onSave={(cards) => saveLayout(settings, 'phone', cards, false).then(setBoards)} />
+          : <Board key="home" settings={settings} cards={boards.home.cards} own={boards.home.own} farmSet={boards.home.farm_set} builtins={builtins} startEdit={arr} onDone={() => setArr(false)}
+              about={boards.about} onAbout={(about) => setBoards({ ...boards, about })} stamp={data} extraTools={pick}
+              onSave={(cards, own) => saveLayout(settings, 'home', cards, own).then(setBoards)} />)
         : HOME_ORDER.map((n) => <Fragment key={n}>{builtins[n]}</Fragment>)}
     </div>
   )
 }
+
+// The phone's own cards, drawn on the computer as their names while arranging the phones' Farm screen.
+const PHONE_NAMES = ['score', 'about', 'talk', 'switches', 'score_parts', 'weather', 'tasks', 'harvests', 'work', 'money', 'water']
+const PHONE_CARDS: Record<string, ReactNode> = Object.fromEntries(PHONE_NAMES.map((n) => [n,
+  <section key={n} className="fcard bd-card bd-phone-card"><p className="eyebrow">📱 Phone card</p><h3 className="bd-title">{BUILTIN_LABEL[n]}</h3></section>]))
 
 // Today's order, while the farm's own layout loads (or when it can't be reached): engine/farmstories/boards.py HOME.
 const HOME_ORDER = ['nature_band', 'nature_saved', 'vitals', 'week_work', 'rings', 'wildlife_years', 'station', 'journal', 'who_shares']

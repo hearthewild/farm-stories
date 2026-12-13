@@ -7,6 +7,13 @@ table, a gauge or a note from any number the farm keeps (weather, rain, money by
 tanks, soil, compost, birds, solar, any linked sensor), over any stretch of time. The farm's layout is shared by every
 device; a computer can keep its own. Every change can be undone. See docs/DASHBOARD.md.
 
+**Reports you build (new).** On Reports, make your own from headings, your words, any chart, number or table, and
+whole built-in reports, over any stretch of time, or start from a built-in one with "Copy and change". Printed like the
+others and kept in the farm for every computer.
+
+**The phones' Farm screen, arranged on the computer (new).** Choose its cards and their order in Arrange, including
+charts and numbers of your own; the phone reads them at each sync and shows them in the field.
+
 **About this farm (new).** A short write-up at the top of the dashboard and on the phone's Farm screen, written on
 the card or in Settings › Your farm, shown or hidden as you like.
 

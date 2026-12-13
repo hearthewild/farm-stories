@@ -30,7 +30,7 @@ CHARTS = ("line", "bar", "area")
 # Built-in cards, in today's order on each screen.
 HOME = ("about", "nature_band", "nature_saved", "vitals", "week_work", "rings", "wildlife_years", "station", "journal",
         "who_shares")
-PHONE = ("about", "score", "talk", "switches", "score_parts", "weather", "tasks", "harvests", "work", "money", "water")
+PHONE = ("score", "about", "talk", "switches", "score_parts", "weather", "tasks", "harvests", "work", "money", "water")
 REPORT_PARTS = ("story", "plants", "survival", "nature", "harvest", "invoice", "wages", "sustain", "diary",
                 "story.what_we_did", "story.plant_health", "story.weather", "story.hunches", "story.who_shared")
 SIZES = {"journal": 1, "who_shares": 2}   # side by side, as the home page has always had them

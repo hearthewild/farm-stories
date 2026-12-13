@@ -3,8 +3,9 @@
 // The farm's real name is left off unless the owner ticks the box, since
 // reports often get passed on.
 import { SustainReport } from './Sustain'
-import { useEffect, useMemo, useState } from 'react'
-import { getPeriod, type Settings } from './farm'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { getBoards, getPeriod, type Boards, type FarmReport, type Settings } from './farm'
+import { MyReport, newReport } from './MyReport'
 import { DiaryReport } from './Diary'
 import { PlantsReport } from './PlantsReport'
 import { SurvivalReport } from './SurvivalReport'
@@ -62,7 +63,16 @@ export function Reports({ data, settings, live }: { data: FarmData; settings: Se
   const [kind, setKind] = useState<Kind>(() => { const r = localStorage.getItem('farmstories.report') ?? ''; return r.startsWith('diary') ? 'diary' : r.startsWith('sustain') ? 'sustain' : r.startsWith('plants') ? 'plants' : r.startsWith('survival') ? 'survival' : r.startsWith('nature') ? 'nature' : r.startsWith('harvest') ? 'harvest' : r.startsWith('invoice') ? 'invoice' : r.startsWith('wages') ? 'wages' : 'story' })
   const [year, setYear] = useState<number>(() => Number((localStorage.getItem('farmstories.report') ?? '').split(':')[1]) || new Date().getFullYear())
   useEffect(() => { localStorage.setItem('farmstories.report', kind === 'story' || kind === 'plants' || kind === 'survival' || kind === 'nature' || kind === 'harvest' || kind === 'invoice' || kind === 'wages' ? kind : `${kind}:${year}`) }, [kind, year])
+  // reports you build: kept in the farm, so every computer sees them
+  const [boards, setBoards] = useState<Boards | null>(null)
+  const [mine, setMine] = useState<FarmReport | null>(null)
+  useEffect(() => { if (live) getBoards(settings).then(setBoards).catch(() => setBoards(null)) }, [settings, live])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to make a report.</p></div>
+  const whole = (k: string, y: number): ReactNode => {
+    const yy = y, sy = () => {}
+    return k === 'story' ? <StoryReport data={data} settings={settings} /> : k === 'plants' ? <PlantsReport data={data} settings={settings} /> : k === 'survival' ? <SurvivalReport data={data} settings={settings} /> : k === 'nature' ? <NatureReport data={data} settings={settings} /> : k === 'harvest' ? <HarvestReport data={data} settings={settings} /> : k === 'invoice' ? <InvoiceReport data={data} settings={settings} /> : k === 'wages' ? <WagesReport data={data} settings={settings} /> : k === 'sustain' ? <SustainReport settings={settings} year={yy} setYear={sy} /> : k === 'diary' ? <DiaryReport data={data} settings={settings} year={yy} setYear={sy} /> : null
+  }
+  const label = KINDS.find((x) => x[0] === kind)?.[2] ?? 'report'
   return (
     <div className="page reports">
       <section className="report-controls no-print">
@@ -70,13 +80,28 @@ export function Reports({ data, settings, live }: { data: FarmData; settings: Se
         <h1 className="hand">Pages to print, keep and pass on.</h1>
         <div className="rp-kinds" role="radiogroup" aria-label="Report">
           {KINDS.map(([k, ic, t, about]) => (
-            <button key={k} role="radio" aria-checked={kind === k} className={`rp-kind k-${k}${kind === k ? ' on' : ''}`} onClick={() => setKind(k)}>
+            <button key={k} role="radio" aria-checked={!mine && kind === k} className={`rp-kind k-${k}${!mine && kind === k ? ' on' : ''}`} onClick={() => { setMine(null); setKind(k) }}>
               <span className="rp-ic" aria-hidden>{ic}</span><b>{t}</b><small>{about}</small>
             </button>
           ))}
         </div>
+        <div className="rp-mine">
+          <p className="eyebrow">Your reports</p>
+          <div className="row">
+            {(boards?.reports ?? []).map((r) => (
+              <button key={r.uid} className={`chip${mine?.uid === r.uid ? ' on' : ''}`} aria-pressed={mine?.uid === r.uid} onClick={() => setMine(r)}>📑 {r.title}</button>
+            ))}
+            <button className="ghost small" onClick={() => setMine(newReport(''))}>+ New report</button>
+            {!mine && <button className="ghost small" title="A report of your own that starts as this one, to add charts, numbers and words around it"
+              onClick={() => setMine(newReport(`My ${label.toLowerCase()}`, [{ uid: crypto.randomUUID().replace(/-/g, ''), kind: 'builtin', name: kind, size: 3 }]))}>Copy and change “{label}”</button>}
+          </div>
+        </div>
       </section>
-      {kind === 'story' ? <StoryReport data={data} settings={settings} /> : kind === 'plants' ? <PlantsReport data={data} settings={settings} /> : kind === 'survival' ? <SurvivalReport data={data} settings={settings} /> : kind === 'nature' ? <NatureReport data={data} settings={settings} /> : kind === 'harvest' ? <HarvestReport data={data} settings={settings} /> : kind === 'invoice' ? <InvoiceReport data={data} settings={settings} /> : kind === 'wages' ? <WagesReport data={data} settings={settings} /> : kind === 'sustain' ? <SustainReport settings={settings} year={year} setYear={setYear} /> : <DiaryReport data={data} settings={settings} year={year} setYear={setYear} />}
+      {mine ? (
+        <MyReport key={mine.uid || 'new'} settings={settings} report={mine} whole={whole}
+          onSaved={(b, uid) => { setBoards(b); setMine(b.reports.find((x) => x.uid === uid) ?? null) }}
+          onGone={(b) => { if (b) setBoards(b); setMine(null) }} />
+      ) : kind === 'story' ? <StoryReport data={data} settings={settings} /> : kind === 'plants' ? <PlantsReport data={data} settings={settings} /> : kind === 'survival' ? <SurvivalReport data={data} settings={settings} /> : kind === 'nature' ? <NatureReport data={data} settings={settings} /> : kind === 'harvest' ? <HarvestReport data={data} settings={settings} /> : kind === 'invoice' ? <InvoiceReport data={data} settings={settings} /> : kind === 'wages' ? <WagesReport data={data} settings={settings} /> : kind === 'sustain' ? <SustainReport settings={settings} year={year} setYear={setYear} /> : <DiaryReport data={data} settings={settings} year={year} setYear={setYear} />}
     </div>
   )
 }

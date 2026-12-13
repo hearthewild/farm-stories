@@ -27,6 +27,30 @@ card names a series, how to combine it and over what time.
 No sign-in is needed: each computer and phone is already a known device of the farm. (Hiding money from a worker's
 phone is a later, separate feature; today every paired device can read the money pages, as before.)
 
+## The phones' Farm screen
+
+The Farm screen on every paired phone is arranged on the computer: in **Arrange**, choose **Arranging: the phones’
+Farm screen**. Its cards (the nature score, the write-up, the assistant, switches, weather, what's due, harvests,
+work, money, water) are drawn on the computer as their names; move them, hide them, or add your own chart, number,
+table, gauge or note. The phone shows them in that order, one under another. Each card's numbers are read with the rest
+of the farm at every sync, so they show in the field too, with "as of your last sync".
+
+## Reports you build
+
+On **Reports**, under **Your reports**:
+
+- **+ New report** starts an empty one; **Copy and change “…”** starts one from the built-in report on screen, to add
+  charts, numbers and words around it.
+- A report has a **title** and a **stretch of time** (this month, last month, the last 90 days, this year, last year,
+  the last 12 months or 5 years, everything, or between two dates). Every chart, number and table in it follows that
+  time.
+- Its **blocks**: a heading, your own words, a chart, number, table or gauge (the same editor as the dashboard), and
+  any built-in report whole. ▲ ▼ to move them, Change, Remove.
+- **Print or save as PDF** prints it like the others. Reports are kept in the farm, so every computer has them;
+  **Delete this report** removes one (Recent changes can bring it back).
+
+The demo farm comes with a few example cards and one report, "Rain and harvests".
+
 ## About this farm
 
 The first card is a short write-up about the farm: what it grows, how it is farmed, its story. Write it on the card

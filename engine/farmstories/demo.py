@@ -46,7 +46,7 @@ FILE_NAME = "Sunbird Hollow (demo).gpkg"
 DEVICE = "demo"
 # Raise when the demo gains something people should see at once (pictures, the write-up): the app makes a demo farm made
 # by an older version again, without waiting for --refresh's days.
-VERSION = 2
+VERSION = 3
 OWNER = "Asha"
 # Made up for the demo: a hillside in the coffee country of the Western Ghats, about 940 m up. Not anyone's farm.
 LAT0, LON0, ALT_M = 12.9137, 75.8264, 940
@@ -657,6 +657,35 @@ class _Farm:
                                {"source": "log", "how": "seen", "what": common, "scientific": sci, "group": group,
                                 "day": d.isoformat()}, _sight._point(*ll(x, y)))
         con.commit()
+
+    # ---------------------------------------------------------------- example cards and a report you build
+    def boards(self) -> None:
+        """A few cards of one's own on the dashboard and the phones' Farm screen, and one report made of blocks, to show
+        what docs/DASHBOARD.md describes. Anyone can move, change or remove them, or go back to the built-in layout."""
+        con = self.con
+        home = _boards.default("home")
+        at = next(i for i, c in enumerate(home) if c["name"] == "vitals") + 1
+        home[at:at] = [
+            {"uid": "demo-rain-months", "kind": "chart", "size": 2, "title": "Rain this year, month by month",
+             "series": [{"key": "station.rain"}], "period": "this_year", "step": "month", "chart": "bar"},
+            {"uid": "demo-spent-12m", "kind": "number", "size": 1, "title": "Spent on farming, last 12 months",
+             "series": [{"key": "money.spent"}], "period": "12m"},
+        ]
+        _boards.save_layout(con, {"screen": "home", "cards": home})
+        phone = _boards.default("phone")
+        at = next(i for i, c in enumerate(phone) if c["name"] == "weather") + 1
+        phone[at:at] = [{"uid": "demo-rain-30d", "kind": "chart", "title": "Rain, last 30 days", "series": [{"key": "station.rain"}],
+                         "period": "30d", "step": "day", "chart": "bar"}]
+        _boards.save_layout(con, {"screen": "phone", "cards": phone})
+        _boards.save_report(con, {"uid": "demo-monsoon", "title": "Rain and harvests", "period": "this_year", "blocks": [
+            {"kind": "heading", "text": "The rain"},
+            {"kind": "note", "text": "The farm's own rain gauge beside NASA's record for this spot since 1981, month by month."},
+            {"kind": "chart", "size": 3, "series": [{"key": "station.rain"}, {"key": "nasa.rain"}], "step": "month", "chart": "bar"},
+            {"kind": "heading", "text": "What came in"},
+            {"kind": "chart", "size": 2, "title": "Harvest by month", "series": [{"key": "harvest.kg"}], "step": "month", "chart": "bar"},
+            {"kind": "number", "size": 1, "title": "Days of work", "series": [{"key": "work.days"}]},
+            {"kind": "builtin", "name": "harvest"},
+        ]})
 
     # ---------------------------------------------------------------- a picture for each wild kind
     def pictures(self) -> None:
@@ -1501,6 +1530,7 @@ def build(path: str, today: Optional[dt.date] = None, seed: int = 2026) -> Dict[
     f.certs()
     f.solar()
     f.diary()
+    f.boards()
     events = f.moments()
     con.commit()
     con.close()

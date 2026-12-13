@@ -3648,3 +3648,27 @@ select.small { font-size: .85rem; padding: 4px 6px; border-radius: 8px; border: 
 .bd-cell > .fcard.life-journal .row-head h2, .bd-cell > .fcard.life-wild .row-head h2 { margin: 0 0 10px; }
 .set-about { margin-top: 18px; }
 .set-about h3 { font: 600 1rem var(--title); margin: 0 0 8px; }
+
+/* ---------------------------------------------------------------- reports you build (MyReport.tsx) */
+.rp-mine { margin-top: 14px; }
+.rp-mine .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mr-controls { margin-top: 14px; }
+.mr-form { display: grid; gap: 10px; max-width: 520px; margin-bottom: 10px; }
+.mr-form label { color: var(--muted); font-size: .9rem; }
+.mr-form input, .mr-form select { display: block; width: 100%; margin-top: 4px; font: 1rem var(--sans); padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); color: var(--ink); }
+.mr-form .row { display: flex; gap: 10px; } .mr-form .row > label { flex: 1; }
+.mr-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.link.danger { color: var(--bad, #b3261e); }
+.mr-sheet { margin-top: 18px; }
+.mr-head h1 { margin: 2px 0 14px; }
+.mr-blocks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.mr-block { min-width: 0; grid-column: span 3; } .mr-block.s1 { grid-column: span 1; } .mr-block.s2 { grid-column: span 2; }
+@media (max-width: 900px) { .mr-blocks { grid-template-columns: minmax(0, 1fr); } .mr-block.s1, .mr-block.s2 { grid-column: span 1; } }
+.mr-heading { margin: 14px 0 0; font-size: 1.45rem; }
+.mr-note p { line-height: 1.6; margin: 0 0 8px; }
+.mr-whole .report-controls { margin-top: 0; }
+.mr-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.mr-add select { font: .95rem var(--sans); padding: 7px 9px; border-radius: 8px; border: 1px solid var(--rule); background: var(--card); color: var(--ink); }
+@media print { .mr-block, .mr-block .fcard { break-inside: avoid; } .mr-blocks { gap: 10px; } }
+.bd-phone-card { background: var(--brand-wash); }
+.bd-phone-card .eyebrow { margin: 0 0 2px; }

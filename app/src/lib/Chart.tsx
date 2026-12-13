@@ -75,7 +75,7 @@ function Plot({ items, step, kind, height, last }: { items: { s: SeriesOut; i: n
   const unit = items[0].s.unit
   const labels = items[0].s.points.map((p) => p[0])
   const n = labels.length
-  const W = 560, L = 56, R = 12, T = 10, B = last ? 24 : 8
+  const W = 560, L = 56, R = 12, T = unit && unit !== 'money' ? 24 : 10, B = last ? 24 : 8
   const H = height
   const vals = items.flatMap(({ s }) => s.points.map((p) => p[1]).filter((v): v is number => v != null))
   const zero = kind !== 'line' || items.every(({ s }) => ZERO_HOWS.has(s.how)) || (vals.length > 0 && Math.min(...vals) >= 0 && Math.min(...vals) < Math.max(...vals) * 0.35)
@@ -104,7 +104,7 @@ function Plot({ items, step, kind, height, last }: { items: { s: SeriesOut; i: n
             <text x={L - 6} y={y(v) + 4} textAnchor="end" className="axis">{valueText(v, unit === 'money' ? 'money' : '')}</text>
           </g>
         ))}
-        {unit && unit !== 'money' && <text x={L - 6} y={T - 1} textAnchor="end" className="axis unit">{unit}</text>}
+        {unit && unit !== 'money' && <text x={L - 6} y={T - 12} textAnchor="end" className="axis unit">{unit}</text>}
         {last && labels.map((lab, i) => (i % every === 0 || i === n - 1) && (n < 3 || i !== n - 1 || (n - 1) % every >= every / 2) ? (
           <text key={i} x={kind === 'bar' ? xb(i) + band / 2 : x(i)} y={H - 6} textAnchor={kind !== 'bar' && i === 0 ? 'start' : kind !== 'bar' && i === n - 1 ? 'end' : 'middle'} className="axis">{stepText(lab, step)}</text>
         ) : null)}

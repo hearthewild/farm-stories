@@ -18,7 +18,46 @@ export type Glance = {
   money?: { spent: number; sold: number; currency: string; year: string }
   water?: { kept_pct: Num; rain_mm: Num; normal_mm: Num; stored_l: Num }
   about?: { title: string; text: string; show: boolean }
+  // the farm's layout for the phones' Farm screen (arranged on the computer), and each data card's numbers
+  board?: PhoneCard[]
+  series?: Record<string, CardData>
 }
+
+export type PhoneCard = {
+  uid: string; kind: 'number' | 'chart' | 'table' | 'gauge' | 'note' | 'builtin' | 'heading'; name?: string; title?: string
+  text?: string; series?: { key: string; how?: string; filters?: Record<string, string> }[]; period?: string; from?: string; to?: string
+  step?: string; chart?: 'line' | 'bar' | 'area'; max?: number
+}
+export type CardData = {
+  from: string; to: string; step: string; before?: number | null
+  series: { label: string; unit: string; how: string; filters: Record<string, string>; total: number | null; points: [string, number | null][] }[]
+}
+
+/** The question a card asks /series/data: as the desktop's Board.cardSpec. */
+function cardSpec(c: PhoneCard) {
+  const spec: Record<string, unknown> = { series: c.series ?? [] }
+  if (c.from || c.to) { spec.from = c.from; spec.to = c.to } else spec.period = c.period || (c.kind === 'gauge' ? '7d' : '30d')
+  if (c.kind === 'number' || c.kind === 'gauge') spec.step = 'all'
+  else if (c.step) spec.step = c.step
+  return spec
+}
+const shift = (d: string, n: number) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10) }
+const days = (a: string, b: string) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5) + 1
+
+async function cardData(get: Get, c: PhoneCard): Promise<CardData | null> {
+  const ask = (spec: Record<string, unknown>) => get<any>(`/series/data?q=${encodeURIComponent(JSON.stringify(spec))}`)
+  const spec = cardSpec(c)
+  const d = await ask(spec)
+  const out: CardData = { from: d.from, to: d.to, step: d.step, series: (d.series ?? []).map((x: any) => ({
+    label: x.label, unit: x.unit, how: x.how, filters: x.filters ?? {}, total: x.total ?? null, points: (x.points ?? []).slice(-400) })) }
+  if (c.kind === 'number' && d.period !== 'all') {
+    const n = days(d.from, d.to)
+    const b = await safe(ask({ ...spec, period: undefined, from: shift(d.from, -n), to: shift(d.from, -1) }))
+    out.before = b?.series?.[0]?.total ?? null
+  }
+  return out
+}
+
 
 type Get = <T>(path: string) => Promise<T>
 
@@ -31,10 +70,10 @@ export async function fetchGlance(get: Get): Promise<Glance> {
   const m = now.toISOString().slice(0, 7)
   const day = now.toISOString().slice(0, 10)
   const week = new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10)
-  const [score, weather, harv, lab, tasks, exp, water, about] = await Promise.all([
+  const [score, weather, harv, lab, tasks, exp, water, about, boards] = await Promise.all([
     safe(get<any>('/farm/score')), safe(get<any>('/farm/weather')),
     safe(get<any>(`/work/harvests?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>(`/work/labour?from=${m}-01&to=${m}-31`)),
-    safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')), safe(get<any>('/farm/about')),
+    safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')), safe(get<any>('/farm/about')), safe(get<any>('/boards')),
   ])
   const g: Glance = { at: now.toISOString() }
   if (about && typeof about.text === 'string') g.about = { title: about.title ?? '', text: about.text, show: about.show !== false }
@@ -58,6 +97,12 @@ export async function fetchGlance(get: Get): Promise<Glance> {
     .slice(0, 12).map((t: any) => ({ uid: t.uid, title: t.title, due: t.due, overdue: t.due < day }))
   if (exp?.farming) g.money = { spent: exp.farming.spent ?? 0, sold: exp.farming.sold ?? 0, currency: exp.money?.display || exp.money?.base || '', year: y }
   if (water?.land) g.water = { kept_pct: water.land.kept_pct, rain_mm: water.land.rain_mm, normal_mm: water.land.normal_mm, stored_l: water.storage?.built_l }
+  if (Array.isArray(boards?.phone?.cards)) {
+    g.board = boards.phone.cards
+    const data = g.board!.filter((c) => ['number', 'chart', 'table', 'gauge'].includes(c.kind) && c.series?.length)
+    const got = await Promise.all(data.map((c) => safe(cardData(get, c))))
+    g.series = Object.fromEntries(data.map((c, i) => [c.uid, got[i]]).filter(([, v]) => v)) as Record<string, CardData>
+  }
   return g
 }
 
