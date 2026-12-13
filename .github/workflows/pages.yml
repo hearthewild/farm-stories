@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   build:
+    # The site is published from the public repo only; the private copy has no Pages.
+    if: github.repository == 'hearthewild/farm-stories'
     name: Put the page together
     runs-on: ubuntu-24.04
     timeout-minutes: 10
