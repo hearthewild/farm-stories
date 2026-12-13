@@ -215,13 +215,11 @@ from . import biodiversity as _bio
 from . import weather as _weather
 from . import farmer as _farmer
 from . import planner as _planner
-from . import connector as _connector
 from . import birds as _birds
 from . import story as _story
 from . import water as _water
 from . import history as _history
 from . import seasons as _seasons
-from .importers import farmos_job as _farmos_job
 from . import assistant as _assistant
 from . import mail as _mail
 from . import guidelines as _guidelines
@@ -231,6 +229,7 @@ from . import farmwork as _fw
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import airoutes as _airoutes
 from . import backuproutes as _backuproutes
 from . import docroutes as _docroutes
 from . import maproutes as _maproutes
@@ -273,7 +272,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1674,18 +1673,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(400, {"error": str(ex)})
             if url.path == "/soil":
                 return self._send(200, {"tests": sync.read(_docread.soil)})
-            if url.path == "/ai":   # Settings › AI (the key only as where it comes from and its last 4 characters)
-                if not self._computers_only("AI settings are kept on the farm's computer."):
-                    return
-                return self._send(200, dict(sync.ai_settings(), on_server=remote))
-            if url.path == "/journal/offline-ai":   # Ollama, models, this computer's memory and disk (docs/JOURNAL.md)
-                if not self._computers_only("Set up offline AI on the farm's computer."):
-                    return
-                return self._send(200, dict(sync.read(_offline_ai.check), on_server=remote))
-            if url.path == "/import/farmos":   # how a farmOS import is going (never the password), for the farm's computers
-                if not self._computers_only("Only the farm's computers can see the farmOS import."):
-                    return
-                return self._send(200, dict(_farmos_job.status(sync), on_server=remote))
             if url.path == "/farm/kind":
                 name = (parse_qs(url.query).get("name") or [""])[0][:200]
                 k = sync.read(_sight.kind, name)
@@ -1757,24 +1744,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_story.get))
             if url.path == "/plan":
                 return self._send(200, sync.read(_planner.plans))
-            if url.path.startswith("/claude/"):   # the Claude Desktop connector (connector.py): never a phone
-                if not self._computers_only("The Claude Desktop connector works on the farm's computer."):
-                    return
-                part = url.path[len("/claude/"):]
-                if part == "setup":
-                    return self._send(200, {"config": _connector.desktop_config()})
-                if part not in _connector.PARTS:
-                    return self._send(404, {"error": "not found"})
-                kw = {}
-                if part == "journal":
-                    try:
-                        kw["days"] = int((parse_qs(url.query).get("days") or ["60"])[0])
-                    except ValueError:
-                        return self._send(400, {"error": "days is a number"})
-                try:
-                    return self._send(200, sync.read(lambda con: _connector.read(con, part, **kw)))
-                except _journal.ReaderUnavailable as ex:
-                    return self._send(403, {"error": str(ex), "ai_off": True})
             if url.path == "/soil/advice":  # what to grow, area by area, and where each number came from
                 if sync.read(lambda c: _cropfit.climate(c)["source"]) is None:
                     try:
@@ -2037,45 +2006,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_planner.to_planner, m.group(1), items))
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/journal/offline-ai/pull":   # {model, confirm: true[, update: true]}: only when the farmer asks
-                if not self._computers_only("Set up offline AI on the farm's computer."):
-                    return
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(202, _offline_ai.PULL.start(str(body.get("model") or ""), body.get("confirm") is True,
-                                                                  update=body.get("update") is True))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/journal/offline-ai/delete", "/journal/offline-ai/updates"):   # only when the farmer asks
-                if not self._computers_only("Set up offline AI on the farm's computer."):
-                    return
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path.endswith("/delete"):
-                        return self._send(200, sync.write(_offline_ai.delete, str(body.get("model") or ""), body.get("confirm") is True))
-                    if "auto" in body:
-                        sync.write(_offline_ai.set_auto_updates, bool(body["auto"]))
-                    if body.get("check") is True:
-                        _offline_ai.UPDATES.check(force=True)
-                    return self._send(200, dict(sync.read(_offline_ai.check), on_server=remote))
-                except (SyncError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/import/farmos":   # {url, username, password}: read farmOS once, in the background
-                if not self._computers_only("Bring in from farmOS on the farm's computer."):   # (a computer's copy never
-                    return                                                                         # gets here: the server does)
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(202, dict(_farmos_job.start(sync, str(body.get("url") or ""),
-                                                                  str(body.get("username") or ""),
-                                                                  str(body.get("password") or "")), on_server=remote))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/soil/estimate":  # fetch SoilGrids' estimate for the farm (outside the lock: slow)
                 p = sync.read(_sg.place)
                 if not p:
@@ -2091,26 +2021,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
                 return self._send(200, sync.read(_cropfit.advice))
-            if self.path == "/ai/key/test":
-                if not self._computers_only("AI settings are kept on the farm's computer."):
-                    return
-                if self._json() is None:
-                    return
-                return self._send(200, _ai.test_key())
-            if self.path == "/claude/plan":   # Claude Desktop proposes a plan: drafts only (connector.py)
-                if not self._computers_only("The Claude Desktop connector works on the farm's computer."):
-                    return
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(
-                        _connector.propose, body.get("plan"), body.get("goals") or [], str(body.get("note") or ""),
-                        str(body.get("name") or "")))
-                except _journal.ReaderUnavailable as ex:
-                    return self._send(403, {"error": str(ex), "ai_off": True})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/plan/draft":
                 body = self._json()
                 if body is None:
@@ -2233,19 +2143,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_planner.decide, uid, str(body.get("status"))))
                 except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path in ("/ai", "/ai/key"):
-                if not self._computers_only("AI settings are kept on the farm's computer."):
-                    return
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path == "/ai/key":
-                        _ai.set_key(str(body.get("key") or ""))
-                        return self._send(200, dict(sync.ai_settings(), on_server=remote))
-                    return self._send(200, dict(sync.ai_settings(body), on_server=remote))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if not self.path.startswith("/sync/media/"):
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_MEDIA)
@@ -2261,11 +2158,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if self._routes("delete", self.path):
                 return
-            if self.path == "/ai/key":
-                if not self._computers_only("AI settings are kept on the farm's computer."):
-                    return
-                _ai.forget_key()
-                return self._send(200, dict(sync.ai_settings(), on_server=remote))
             m = re.fullmatch(r"/plants/([0-9a-zA-Z_-]{8,64})/moments/([0-9a-zA-Z_-]{8,64})", self.path)
             if m:
                 try:
