@@ -220,7 +220,6 @@ from . import story as _story
 from . import water as _water
 from . import history as _history
 from . import seasons as _seasons
-from . import assistant as _assistant
 from . import mail as _mail
 from . import guidelines as _guidelines
 from . import inspection as _inspection
@@ -229,6 +228,7 @@ from . import farmwork as _fw
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import planroutes as _planroutes
 from . import airoutes as _airoutes
 from . import backuproutes as _backuproutes
 from . import docroutes as _docroutes
@@ -272,7 +272,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1724,8 +1724,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.read(fn))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if url.path == "/assistant":
-                return self._send(200, {"messages": sync.read(_assistant.history)})
             if url.path == "/seasons":
                 return self._send(200, sync.write(_seasons.insight))
             if url.path == "/weather/history":
@@ -1740,10 +1738,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, sync.read(_forecast.board))
             if url.path == "/forecast":
                 return self._send(200, sync.read(_forecast.settings))
-            if url.path == "/story":
-                return self._send(200, sync.read(_story.get))
-            if url.path == "/plan":
-                return self._send(200, sync.read(_planner.plans))
             if url.path == "/soil/advice":  # what to grow, area by area, and where each number came from
                 if sync.read(lambda c: _cropfit.climate(c)["source"]) is None:
                     try:
@@ -1935,76 +1929,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path in ("/assistant", "/assistant/apply", "/assistant/forget"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path == "/assistant/forget":
-                        return self._send(200, sync.write(_assistant.forget))
-                    if self.path == "/assistant/apply":
-                        return self._send(200, sync.write(_assistant.apply, int(body.get("msg", -1)), int(body.get("idx", -1)),
-                                                          bool(body.get("accept", True))))
-                    use = str(body.get("use") or "auto")
-                    if use not in ("auto", "claude", "local"):
-                        return self._send(400, {"error": "use is auto, claude or local"})
-                    con = sync._con()          # slow: the model is asked without holding the lock
-                    try:
-                        return self._send(200, _assistant.chat(con, str(body.get("text") or ""), use))
-                    finally:
-                        con.close()
-                except KeyError as ex:
-                    return self._send(404, {"error": str(ex)})
-                except _journal.ReaderUnavailable as ex:
-                    return self._send(503, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path.startswith("/sources/") and self.path.endswith("/sync"):
                 try:
                     return self._send(200, sync.source_sync(self.path.split("/")[2]))
                 except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/story/pick", "/story/forget"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    fn = _story.pick if self.path == "/story/pick" else _story.forget
-                    return self._send(200, sync.write(fn, str(body.get("at") or "")))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/story/write":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.story_write(body))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/plan/([0-9a-f]{32})/talk(/undo)?", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if m.group(2):
-                        return self._send(200, sync.write(_planner.refine_undo, m.group(1)))
-                    return self._send(200, sync.plan_talk(m.group(1), body))
-                except (SyncError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/plan/([0-9a-f]{32})/(copy|planner)", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if m.group(2) == "copy":
-                        return self._send(200, sync.write(_planner.copy, m.group(1), str(body.get("name") or "")))
-                    items = body.get("items")
-                    if items is not None and not (isinstance(items, list) and all(isinstance(i, str) and UID_RE.match(i) for i in items)):
-                        raise SyncError("items is a list of plan lines")
-                    return self._send(200, sync.write(_planner.to_planner, m.group(1), items))
-                except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/soil/estimate":  # fetch SoilGrids' estimate for the farm (outside the lock: slow)
                 p = sync.read(_sg.place)
@@ -2021,14 +1949,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
                 return self._send(200, sync.read(_cropfit.advice))
-            if self.path == "/plan/draft":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.plan_draft(body))
-                except SyncError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path != "/sync/events":
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_JSON)
@@ -2121,28 +2041,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_station.save_settings, body))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/plan/([0-9a-f]{32})", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_planner.rename, m.group(1), str(body.get("name") or "")))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path.startswith("/plan/item/") or self.path == "/designer":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path == "/designer":
-                        return self._send(200, sync.write(_planner.set_designer, body))
-                    uid = self.path[len("/plan/item/"):]
-                    if not UID_RE.match(uid):
-                        raise SyncError("bad plan line")
-                    return self._send(200, sync.write(_planner.decide, uid, str(body.get("status"))))
-                except (SyncError, ValueError) as ex:
-                    return self._send(400, {"error": str(ex)})
             if not self.path.startswith("/sync/media/"):
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_MEDIA)
@@ -2192,12 +2090,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_book.remove, m.group(1), m.group(2)))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/plan/([0-9a-f]{32})", self.path)
-            if m:
-                try:
-                    return self._send(200, sync.write(_planner.remove, m.group(1)))
-                except ValueError:
-                    return self._send(404, {"error": "no such plan"})
             self._send(404, {"error": "not found"})
 
     def recorded(method: Callable[[Any], None]) -> Callable[[Any], None]:
