@@ -47,6 +47,7 @@ SERVICES = {"valve": ("open_valve", "close_valve"), "cover": ("open_cover", "clo
 LINKABLE = ("valve", "borewell", "switch", "sensor", "tank", "equipment", "gate")   # map kinds a switch can be
 ON_STATES = ("on", "open", "opening")
 PRETEND = "pretend:"
+MQTT = ("mqtt://", "mqtts://")         # straight to an MQTT broker, without Home Assistant (mqtt.py)
 LATE_H = 2                             # a schedule more than this many hours late is missed, not run
 _ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,120}$")
 _AAD = b"farmstories-home-assistant"
@@ -112,6 +113,10 @@ def settings(con: sqlite3.Connection) -> Dict[str, Any]:
     s = _meta(con, "controls", {})
     if s.get("url") == PRETEND:
         return {"url": "", "has_token": False, "on": True, "pretend": True}
+    if str(s.get("url") or "").startswith(MQTT):
+        from . import mqtt as _mqtt
+        return {"url": s["url"], "has_token": bool(s.get("token")), "on": True, "pretend": False, "mqtt": True,
+                "user": s.get("user") or "", "connected": _mqtt.HUB.connected, "broker_error": _mqtt.HUB.error}
     return {"url": s.get("url") or "", "has_token": bool(s.get("token")), "on": bool(s.get("url") and s.get("token")),
             "pretend": False}
 
@@ -192,6 +197,12 @@ def _call(con: sqlite3.Connection, method: str, path: str, body: Any = None, fet
     s = _meta(con, "controls", {})
     if not url and s.get("url") == PRETEND:
         return _pretend(con, method, path, body)
+    if not url and str(s.get("url") or "").startswith(MQTT):
+        from . import mqtt as _mqtt
+        try:
+            return _mqtt.call(method, path, body)
+        except _mqtt.MqttError as ex:
+            raise Unreachable(str(ex)) from ex
     url = (url or s.get("url") or "").rstrip("/")
     if not url or not (token or s.get("token")):
         raise Unreachable("Home Assistant isn't set up: add its address and a token in Settings › Switches")
@@ -215,6 +226,8 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any], fetch: Optional
         con.execute("DELETE FROM farm_meta WHERE key IN ('controls')")
         con.commit()
         return settings(con)
+    if url.startswith(MQTT):
+        return _save_mqtt(con, url, body)
     if not re.match(r"^https?://[^\s/]+(:\d+)?(/[^\s]*)?$", url):
         raise ValueError("the address looks like http://homeassistant.local:8123")
     old = _meta(con, "controls", {})
@@ -231,6 +244,38 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any], fetch: Optional
     _put(con, "controls", {"url": url, "token": _seal(token)})
     con.commit()
     return settings(con)
+
+
+def _save_mqtt(con: sqlite3.Connection, url: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """An MQTT broker's address, with a user name and password if it asks for them (the password kept sealed)."""
+    from . import mqtt as _mqtt
+    if not re.match(r"^mqtts?://[^\s/@]+(:\d+)?/?$", url):
+        raise ValueError("the address looks like mqtt://192.168.1.20:1883 (put the user name and password in their boxes)")
+    old = _meta(con, "controls", {})
+    user = str(body.get("user") or "").strip()
+    pw = str(body.get("token") or body.get("password") or "")
+    if not pw and old.get("token") and old.get("url") == url and old.get("user", "") == user:
+        pw = _unseal(old["token"])
+    if pw and not user:
+        raise ValueError("a broker password goes with a user name")
+    try:
+        _mqtt.check(url, user or None, pw or None)
+    except _mqtt.MqttError as ex:
+        raise Unreachable(str(ex)) from ex
+    row: Dict[str, Any] = {"url": url, "user": user}
+    if pw:
+        row["token"] = _seal(pw)
+    _put(con, "controls", row)
+    con.commit()
+    return settings(con)
+
+
+def broker(con: sqlite3.Connection) -> Optional[Tuple[str, str, str]]:
+    """The MQTT broker's address, user and password when the farm's switches go straight to one, else None."""
+    s = _meta(con, "controls", {})
+    if not str(s.get("url") or "").startswith(MQTT):
+        return None
+    return s["url"], s.get("user") or "", _unseal(s["token"]) if s.get("token") else ""
 
 
 # ------------------------------------------------------------------ what there is
@@ -282,11 +327,20 @@ def overview(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str
             "can_switch": dom in DOMAINS, "timed": sp["layer"] in TIMED,
             "state": s.get("state") if s else None, "on": bool(s and s.get("state") in ON_STATES),
             "unit": a.get("unit_of_measurement"), "since": s.get("last_changed") if s else None,
-            "timer": timers.get(uid)})
+            "timer": timers.get(uid), "fills": _fills(con, uid) if sp["layer"] == "borewell" else None})
     out["places"] = [{"uid": u, "name": n or l, "layer": l} for u, n, l in con.execute(
         "SELECT uid, name, layer FROM spots WHERE deleted_at IS NULL AND layer IN (%s) ORDER BY layer, name"
         % ",".join("?" * len(LINKABLE)), LINKABLE) if u not in links]
     out["schedules"] = schedules(con)
+    out["tanks"] = [{"uid": u, "name": n or "Tank"} for u, n in con.execute(
+        "SELECT uid, name FROM spots WHERE layer='tank' AND deleted_at IS NULL UNION ALL "
+        "SELECT uid, name FROM areas WHERE layer='tank' AND deleted_at IS NULL ORDER BY 2")]
+    out["notes"] = []
+    for _u, n, v in _tanks(con, states):
+        if v >= FULL_PCT:
+            out["notes"].append("%s is full (%.0f %%)." % (n, v))
+        elif v < LOW_PCT:
+            out["notes"].append("%s is nearly empty (%.0f %%): the plants' water may run short." % (n, v))
     out["devices"].sort(key=lambda d: (d["layer"] != "borewell", d["layer"] != "valve", d["name"].lower()))
     return out
 
@@ -368,7 +422,7 @@ def switch(con: sqlite3.Connection, spot: str, on: bool, minutes: Optional[float
                 raise ValueError("minutes is a number")
             if not 1 <= minutes <= MAX_MINUTES:
                 raise ValueError("between 1 and %d minutes" % MAX_MINUTES)
-        if sp["layer"] == "borewell":
+        if sp["layer"] == "borewell" and not _fills(con, spot):
             valves = [u for u, s in _spots(con, list(links)).items() if s["layer"] == "valve"]
             if valves:
                 st = _states(con, fetch)
@@ -380,7 +434,7 @@ def switch(con: sqlite3.Connection, spot: str, on: bool, minutes: Optional[float
             others = {u: s for u, s in _spots(con, list(links)).items() if u != spot}
             st = None
             for u, s in others.items():
-                if s["layer"] != "borewell":
+                if s["layer"] != "borewell" or _fills(con, u):
                     continue
                 st = st or _states(con, fetch)
                 if (st.get(links[u]) or {}).get("state") not in ON_STATES:
@@ -390,7 +444,9 @@ def switch(con: sqlite3.Connection, spot: str, on: bool, minutes: Optional[float
                     switch(con, u, False, by="Farm Stories (last valve closing)", fetch=fetch, now=now)
                     timers = _meta(con, "control_timers", {})
     try:
-        _call(con, "POST", _service(eid, on), {"entity_id": eid}, fetch=fetch)
+        _call(con, "POST", _service(eid, on), {"entity_id": eid, **({"minutes": minutes} if on and minutes and
+                                                                   str(_meta(con, "controls", {}).get("url") or "").startswith(MQTT) else {})},
+              fetch=fetch)
     except Unreachable as ex:
         _log(con, "on" if on else "off", spot, sp["name"], by, ok=False, words=str(ex))
         con.commit()
@@ -418,24 +474,76 @@ def _zone_valves(con: sqlite3.Connection) -> Dict[str, str]:
     return {n: u for u, n in con.execute("SELECT uid, name FROM spots WHERE layer='valve' AND deleted_at IS NULL")}
 
 
-def watering(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
-    """Each drip zone's minutes for the next watering (water.zone_runs), with its valve on the map and whether the
-    valve is connected, so the app can offer "Water now"."""
-    from . import counts as _counts
-    from . import water as _water
-    out = _water.zone_runs(con, today or _counts.today(con))
-    valves, links = _zone_valves(con), _meta(con, "control_links", {})
-    for z in out["zones"]:
-        z["spot"] = valves.get(z.get("valve") or "")
-        z["linked"] = bool(z["spot"] and z["spot"] in links)
+WET_PCT = 30.0       # a soil probe at or above this (% water by volume) says the zone needs no water yet
+FULL_PCT = 98.0      # a tank at or above this is full
+LOW_PCT = 15.0       # a tank under this is nearly empty
+
+
+def _sensor_value(st: Dict[str, Dict[str, Any]], eid: str) -> Optional[float]:
+    try:
+        return float((st.get(eid) or {}).get("state"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _soil_probes(con: sqlite3.Connection) -> List[Tuple[str, str, float, float, Dict[str, Any]]]:
+    """Linked soil moisture sensors on the map: (spot, entity, x, y, spot attrs)."""
+    from .gpkg import blob_to_geojson
+    links = _meta(con, "control_links", {})
+    out = []
+    for uid, name, geom, attrs in con.execute("SELECT uid, COALESCE(name,''), geom, attrs FROM spots WHERE deleted_at IS NULL "
+                                              "AND layer='sensor'"):
+        eid = links.get(uid) or ""
+        if not eid.startswith("sensor.") or not re.search(r"soil|moist", (eid + " " + name).lower()):
+            continue
+        g = blob_to_geojson(geom) if geom else None
+        if g and g.get("type") == "Point":
+            out.append((uid, eid, g["coordinates"][0], g["coordinates"][1], json.loads(attrs or "{}")))
     return out
 
 
-def _plan_minutes(con: sqlite3.Connection, spot: str, today: dt.date) -> Optional[int]:
-    for z in watering(con, today)["zones"]:
-        if z["spot"] == spot and z["minutes"]:
-            return z["minutes"]
+def watering(con: sqlite3.Connection, today: Optional[dt.date] = None, fetch: Optional[Fetch] = None) -> Dict[str, Any]:
+    """Each drip zone's minutes for the next watering (water.zone_runs), with its valve on the map and whether the
+    valve is connected, so the app can offer "Water now". A soil probe inside a zone that says the soil is still wet
+    (WET_PCT, or the probe's own 'wet_pct') skips that zone."""
+    from . import counts as _counts
+    from . import water as _water
+    from .gpkg import blob_to_geojson, polygon_contains
+    out = _water.zone_runs(con, today or _counts.today(con))
+    valves, links = _zone_valves(con), _meta(con, "control_links", {})
+    probes = _soil_probes(con) if settings(con)["on"] else []
+    st: Dict[str, Dict[str, Any]] = {}
+    if probes:
+        try:
+            st = _states(con, fetch)
+        except Unreachable:
+            st = {}
+    for z in out["zones"]:
+        z["spot"] = valves.get(z.get("valve") or "")
+        z["linked"] = bool(z["spot"] and z["spot"] in links)
+        z["soil_pct"], z["skip"], z["why"] = None, False, None
+        if not probes:
+            continue
+        row = con.execute("SELECT geom FROM areas WHERE uid=?", (z["uid"],)).fetchone()
+        g = blob_to_geojson(row[0]) if row and row[0] else None
+        for _spot, eid, x, y, attrs in probes:
+            v = _sensor_value(st, eid)
+            if v is None or not g or not polygon_contains(g, x, y):
+                continue
+            z["soil_pct"] = v
+            wet = float(attrs.get("wet_pct") or WET_PCT)
+            if v >= wet:
+                z["skip"], z["why"] = True, "the soil is still wet (%.0f %%, wet from %.0f %%)" % (v, wet)
+    return out
+
+
+def _plan_zone(con: sqlite3.Connection, spot: str, today: dt.date, fetch: Optional[Fetch] = None) -> Optional[Dict[str, Any]]:
+    for z in watering(con, today, fetch)["zones"]:
+        if z["spot"] == spot:
+            return z
     return None
+
+
 
 
 def schedules(con: sqlite3.Connection) -> List[Dict[str, Any]]:
@@ -527,10 +635,13 @@ def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: O
         else:
             if x.get("skip_rain"):
                 rain = _water.recent_rain(con, day) if rain is None else rain
+            zone = _plan_zone(con, x["spot"], day, fetch) if x.get("layer") == "valve" else None
             if x.get("skip_rain") and rain is not None and rain >= _water.RAIN_SKIP_MM:
                 _log(con, "on", x["spot"], x["name"], by, ok=True, words="skipped: %.0f mm of rain in two days" % rain)
+            elif zone and zone.get("skip"):
+                _log(con, "on", x["spot"], x["name"], by, ok=True, words="skipped: %s" % zone["why"])
             else:
-                minutes = x.get("minutes") or _plan_minutes(con, x["spot"], day)
+                minutes = x.get("minutes") or (zone or {}).get("minutes") or None
                 try:
                     if not minutes:
                         raise ValueError("the watering plan has no minutes for this zone")
@@ -567,12 +678,80 @@ def tick(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[d
             pass   # logged by switch(); tried again at the next tick
     if _meta(con, "control_schedules", []) and settings(con)["on"]:
         run_schedules(con, fetch=fetch, now=now)
+    done += _tank_full(con, fetch=fetch, now=now)
+    return done
+
+
+def _tanks(con: sqlite3.Connection, st: Dict[str, Dict[str, Any]]) -> List[Tuple[str, str, float]]:
+    """Linked tank levels in %: (spot, name, value)."""
+    links = _meta(con, "control_links", {})
+    out = []
+    for uid, sp in _spots(con, list(links)).items():
+        a = (st.get(links[uid]) or {}).get("attributes") or {}
+        v = _sensor_value(st, links[uid])
+        if sp["layer"] == "tank" and v is not None and a.get("unit_of_measurement", "%") == "%":
+            out.append((uid, sp["name"], v))
+    return out
+
+
+def _fills(con: sqlite3.Connection, motor: str) -> List[str]:
+    """The tanks a motor fills: water links on the map from the motor to a tank. Such a motor may run with every
+    valve closed (it is filling the tank, as for gravity drip), and stops when the tank says it is full."""
+    return [u for (u,) in con.execute(
+        "SELECT l.to_uid FROM water_links l WHERE l.from_uid=? AND l.deleted_at IS NULL AND "
+        "(EXISTS (SELECT 1 FROM spots t WHERE t.uid=l.to_uid AND t.layer='tank' AND t.deleted_at IS NULL) OR "
+        " EXISTS (SELECT 1 FROM areas t WHERE t.uid=l.to_uid AND t.layer='tank' AND t.deleted_at IS NULL))", (motor,))]
+
+
+def set_fills(con: sqlite3.Connection, motor: str, tank: Optional[str]) -> Dict[str, Any]:
+    """Say which tank a motor fills (a water link on the map), or none."""
+    from . import book as _book
+    sp = _spots(con, [motor]).get(motor)
+    if not sp or sp["layer"] != "borewell":
+        raise KeyError("no such motor on the map")
+    if tank and not con.execute("SELECT 1 FROM spots WHERE uid=? AND layer='tank' AND deleted_at IS NULL UNION "
+                                "SELECT 1 FROM areas WHERE uid=? AND layer='tank' AND deleted_at IS NULL", (tank, tank)).fetchone():
+        raise KeyError("no such tank on the map")
+    for (u,) in con.execute("SELECT uid FROM water_links WHERE from_uid=? AND deleted_at IS NULL", (motor,)).fetchall():
+        if u and con.execute("SELECT 1 FROM water_links w WHERE w.uid=? AND w.to_uid IN (SELECT uid FROM spots WHERE "
+                             "layer='tank' UNION SELECT uid FROM areas WHERE layer='tank')", (u,)).fetchone():
+            _book.remove(con, "water_links", u)
+    if tank:
+        _book.add(con, "water_links", {"from_uid": motor, "to_uid": tank, "carries": "water"})
+    con.commit()
+    return {"fills": _fills(con, motor)}
+
+
+def _tank_full(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> List[str]:
+    """Stop a running motor whose tank says it is full (FULL_PCT, or the tank's own 'full_pct')."""
+    links = _meta(con, "control_links", {})
+    timers = _meta(con, "control_timers", {})
+    spots = _spots(con, list(links))
+    motors = [(u, t) for u in timers if (spots.get(u) or {}).get("layer") == "borewell"
+              for t in _fills(con, u) if t in links]
+    if not motors:
+        return []
+    try:
+        st = _states(con, fetch)
+    except Unreachable:
+        return []
+    done = []
+    for u, tank in motors:
+        v = _sensor_value(st, links[tank])
+        full = float((spots.get(tank) or {}).get("attrs", {}).get("full_pct") or FULL_PCT)
+        if u in done or v is None or v < full or (st.get(links[u]) or {}).get("state") not in ON_STATES:
+            continue
+        try:
+            switch(con, u, False, by="Farm Stories (%s is full, %.0f %%)" % (spots[tank]["name"], v), fetch=fetch, now=now)
+            done.append(spots[u]["name"])
+        except (Unreachable, ValueError, KeyError):
+            pass
     return done
 
 
 # ------------------------------------------------------------------ routes
 def handle_get(sync: Any, h: Any, path: str) -> bool:
-    if path not in ("/controls", "/controls/entities", "/controls/watering"):
+    if path not in ("/controls", "/controls/entities", "/controls/watering") and not path.startswith("/controls/readings/"):
         return False
     con = sync._con()      # Home Assistant is asked without holding the farm's lock
     try:
@@ -580,6 +759,9 @@ def handle_get(sync: Any, h: Any, path: str) -> bool:
             h._send(200, overview(con))
         elif path == "/controls/watering":
             h._send(200, watering(con))
+        elif path.startswith("/controls/readings/"):
+            from . import mqtt as _mqtt
+            h._send(200, {"readings": _mqtt.recent(con, path.rsplit("/", 1)[1])})
         else:
             h._send(200, entities(con))
     except Unreachable as ex:
@@ -590,7 +772,7 @@ def handle_get(sync: Any, h: Any, path: str) -> bool:
 
 
 def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
-    if path not in ("/controls/settings", "/controls/link", "/controls/switch", "/controls/schedule"):
+    if path not in ("/controls/settings", "/controls/link", "/controls/switch", "/controls/schedule", "/controls/fills"):
         return False
     if copy:
         h._send(409, {"error": "Your farm can't be reached just now: switches work when it can."})
@@ -600,9 +782,20 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
         return True
     try:
         if path == "/controls/settings":
-            h._send(200, sync.write(save_settings, body))
+            out = sync.write(save_settings, body)
+            con = sync._con()
+            try:
+                b = broker(con)
+            finally:
+                con.close()
+            if b:   # connect now, not at the next 15-second check
+                from . import mqtt as _mqtt
+                _mqtt.HUB.keep(*b, start=sync._watch, stopping=sync.stopping)
+            h._send(200, out)
         elif path == "/controls/schedule":
             h._send(200, sync.write(save_schedule, body))
+        elif path == "/controls/fills":
+            h._send(200, sync.write(set_fills, str(body.get("motor") or ""), body.get("tank") or None))
         elif path == "/controls/link":
             h._send(200, sync.write(link, str(body.get("spot") or ""), body.get("entity") or None))
         else:

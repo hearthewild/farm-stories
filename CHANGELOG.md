@@ -2,6 +2,12 @@
 
 ## Next
 
+**Switches without Home Assistant, and sensors that steer the watering (new).** The farm can talk straight to
+ESPHome and Tasmota relay and sensor boards through an MQTT broker; they show up by themselves. A wet soil probe in
+a zone skips its watering; a motor that fills a tank may run with the valves closed and stops when the tank is full;
+the Switches page warns when a tank is low or full; linked sensors' readings are kept every 5 minutes. The guide has
+an ESPHome example (relays off after a power cut, an off-timer on the board) and wiring safety.
+
 **Water by the plan, and watering schedules (new).** The Switches page works out how long to open each drip zone
 for the young plants in it, with a Water now button (and "As planned" on the phone), and says to skip after rain.
 Schedules start valves, the motor or a light at a time each day or every few days, valves first, not after rain,

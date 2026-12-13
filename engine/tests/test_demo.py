@@ -117,7 +117,11 @@ class DemoFarmTest(unittest.TestCase):
         self.assertGreater(self.made["satellite"], 40)
         w = controls.watering(self.con, T)
         self.assertEqual([z["valve"] for z in w["zones"]], ["Valve A", "Valve B", "Valve C"])
-        self.assertTrue(all(z["linked"] and 5 <= z["minutes"] <= 240 for z in w["zones"]))      # the land over time, shipped with the engine
+        self.assertTrue(all(z["linked"] and 5 <= z["minutes"] <= 240 for z in w["zones"]))
+        self.assertEqual((w["zones"][0]["soil_pct"], w["zones"][0]["skip"]), (21.0, False))    # the coffee probe
+        self.assertEqual([x["at"] for x in controls.schedules(self.con)], ["05:30", "06:30"])
+        self.assertTrue(controls._fills(self.con, next(d["uid"] for d in controls.overview(self.con)["devices"]
+                                                       if d["layer"] == "borewell")))      # the land over time, shipped with the engine
         self.assertEqual({d["name"] for d in o["devices"]}, {"Valve A", "Valve B", "Valve C", "Well pump", "Shed light",
                                                             "Header tank", "Soil moisture, coffee"})
         self.assertGreater(len(o["log"]), 10)

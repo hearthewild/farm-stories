@@ -1331,6 +1331,14 @@ class _Farm:
              {"value": 72, "unit_of_measurement": "%", "kind": "tank", "filled_by": "switch.well_pump"}),
             (self.spot["Soil moisture, coffee"], "sensor.soil_moisture_coffee", "Soil moisture, coffee",
              {"value": 21, "unit_of_measurement": "%", "kind": "soil", "watered_by": "valve.zone_a_coffee"})])
+        # the pump fills the header tank (gravity drip): it may run with the valves closed and stops when the tank is full
+        _book.add(con, "water_links", {"from_uid": self.spot["Well pump"], "to_uid": self.spot["Header tank"],
+                                       "carries": "water"}, DEVICE)
+        _controls._put(con, "control_schedules", [
+            {"uid": _uid("schedule", "pump"), "spot": self.spot["Well pump"], "at": "05:30", "minutes": 45, "every_days": 1,
+             "skip_rain": True, "on": True},
+            {"uid": _uid("schedule", "valve a"), "spot": self.spot["Valve A"], "at": "06:30", "minutes": None,
+             "every_days": 2, "skip_rain": True, "on": True}])
         log = []
         for back in range(7, 0, -1):
             day = self.today - dt.timedelta(days=back)

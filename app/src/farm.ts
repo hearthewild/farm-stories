@@ -736,13 +736,17 @@ export type ControlDevice = {
   uid: string; name: string; layer: string; entity: string; domain: string; can_switch: boolean; timed: boolean
   state: string | null; on: boolean; unit: string | null; since: string | null
   timer: { since: string; by: string; minutes: number | null; until: string | null } | null
+  fills?: string[] | null   // a motor: the tanks it fills
 }
 export type ControlLog = { at: string; what: 'on' | 'off'; spot: string; name: string; by: string; ok: boolean; words: string }
 export type Controls = {
   url: string; has_token: boolean; on: boolean; error: string | null
   pretend?: boolean   // a demo farm's pretend switches: nothing real is switched
+  mqtt?: boolean; user?: string; connected?: boolean; broker_error?: string | null   // straight to an MQTT broker
   devices: ControlDevice[]; places: { uid: string; name: string; layer: string }[]; log: ControlLog[]
   schedules?: ControlSchedule[]
+  notes?: string[]    // a tank full or nearly empty
+  tanks?: { uid: string; name: string }[]
 }
 export type ControlSchedule = {
   uid: string; spot: string; name: string; layer: string | null; at: string; minutes: number | null
@@ -751,15 +755,17 @@ export type ControlSchedule = {
 export type ZoneRun = {
   uid: string; name: string; valve: string | null; spot: string | null; linked: boolean; flow_lph: number
   plants: number; need_l_day: number; every_days: number; litres: number; minutes: number
+  soil_pct: number | null; skip: boolean; why: string | null   // a soil probe in the zone says it is still wet
 }
 export type Watering = { zones: ZoneRun[]; rain_2d_mm: number | null; skip: boolean; why: string | null; how: string }
 export type HaEntity = { entity: string; name: string; state: string; domain: string; unit: string | null; can_switch: boolean }
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Name': 'This computer' }, body: JSON.stringify(body) })
 export const getControls = (s: Settings) => call<Controls>(s, '/controls')
 export const haEntities = (s: Settings) => call<{ entities: HaEntity[] }>(s, '/controls/entities')
-export const saveControlSettings = (s: Settings, url: string, token: string) =>
-  call<{ url: string; has_token: boolean; on: boolean }>(s, '/controls/settings', postJson({ url, token }))
+export const saveControlSettings = (s: Settings, url: string, token: string, user = '') =>
+  call<{ url: string; has_token: boolean; on: boolean }>(s, '/controls/settings', postJson({ url, token, user }))
 export const linkControl = (s: Settings, spot: string, entity: string | null) => call<unknown>(s, '/controls/link', postJson({ spot, entity }))
+export const setFills = (s: Settings, motor: string, tank: string | null) => call<{ fills: string[] }>(s, '/controls/fills', postJson({ motor, tank }))
 export const controlWatering = (s: Settings) => call<Watering>(s, '/controls/watering')
 export const saveSchedule = (s: Settings, b: Partial<ControlSchedule> & { delete?: boolean }) =>
   call<{ schedules: ControlSchedule[] }>(s, '/controls/schedule', postJson(b))

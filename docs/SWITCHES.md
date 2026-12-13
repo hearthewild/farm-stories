@@ -45,6 +45,74 @@ The switches then show on the Switches page and on the phone's Farm screen whene
   A motor or a light needs its minutes; a valve can go by the plan. Pause, resume or remove them on the Switches
   page. Each start shows in the log as "Schedule (06:00)" and goes off when its minutes are up.
 
+## Sensors that steer the watering
+
+- **A soil moisture probe** linked to a sensor place on the map, inside a drip zone: when it reads at or above 30 %
+  (or the place's own `wet_pct`), the zone's line in the plan says "Skip: the soil is still wet", its schedule is
+  noted as skipped, and the phone leaves out its "As planned" button.
+- **A tank level** (in %) linked to the tank on the map: the Switches page warns when it is under 15 % or full.
+- **A motor that fills a tank**: on the motor's card in Switches, pick the tank under "Fills" (it is kept as a
+  water link from the motor to the tank). That motor may then run with every valve closed (it is filling the tank, as for gravity drip) and is stopped as soon
+  as the tank reads 98 % (or the tank's own `full_pct`).
+- **Readings are kept**: with the MQTT driver, each linked sensor's value every 5 minutes (`/controls/readings/<place>`).
+
+## Without Home Assistant: straight to the boards (MQTT)
+
+For a farm that doesn't want to run Home Assistant. Relay and sensor boards flashed with **ESPHome** or **Tasmota**
+talk to an MQTT broker on the farm's network, and the farm's computer listens to the same broker.
+
+1. **A broker.** Mosquitto on the farm's computer or a Raspberry Pi (`brew install mosquitto`, `sudo apt install
+   mosquitto`). Give it a user and password (`mosquitto_passwd`), and keep it on the farm's own network.
+2. **In Farm Stories:** Switches › Change › *Straight to the boards (MQTT)*: the broker's address
+   (`mqtt://192.168.1.20:1883`, or `mqtts://` with TLS), user and password. Farm Stories checks it can connect
+   before saving; the password is kept encrypted.
+3. **The boards show up by themselves** when they publish: from Home Assistant discovery messages (ESPHome and
+   Tasmota send them), or from ESPHome's own `<node>/switch/<name>/state` topics, or Tasmota's `stat/<device>/POWER`
+   and `tele/<device>/SENSOR`. Link each to its place on the map as with Home Assistant.
+
+**An ESPHome relay board for a valve** (the important lines: relays start off after a power cut, and the board
+switches itself off after 4 hours even if the farm's computer is down):
+
+```yaml
+esphome:
+  name: field1
+esp32:
+  board: esp32dev
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+mqtt:
+  broker: 192.168.1.20
+  username: farm
+  password: !secret mqtt_password
+switch:
+  - platform: gpio
+    pin: GPIO16
+    name: "Zone A valve"
+    id: zone_a
+    restore_mode: ALWAYS_OFF          # after a power cut the valve stays shut
+    on_turn_on:
+      - delay: 240min                 # the board's own end, if the farm's computer never says stop
+      - switch.turn_off: zone_a
+sensor:
+  - platform: adc
+    pin: GPIO34
+    name: "Soil moisture coffee"
+    unit_of_measurement: "%"
+    update_interval: 60s
+    attenuation: 12db
+    filters:
+      - calibrate_linear: [2.8 -> 0.0, 1.2 -> 45.0]   # dry air -> 0 %, a glass of water -> about 45 %; measure yours
+```
+
+**Tasmota**: set the MQTT host, user and password in its web page (Configuration › MQTT). Farm Stories sends
+`PulseTime` before each timed start, so the relay switches itself off at the end even if the farm's computer goes down.
+
+**Wiring, safely.** A board's relay is for a 12 V or 24 V solenoid valve, or for the *coil* of the motor's starter
+or contactor, never for the motor's own current. Mains wiring (230 V, the starter panel) is for a licensed
+electrician. Use normally closed solenoid valves, so a dead board or a power cut leaves the water off. A tank level
+sensor (ultrasonic, JSN-SR04T) reports distance: convert it to % in the board (ESPHome `filters`) or Tasmota rules.
+
 ## Pretend switches (the demo farm)
 
 The demo farm has pretend switches in place of Home Assistant: three drip valves, the well pump, a shed light, the
@@ -52,8 +120,8 @@ header tank's level and a soil moisture probe. Switching them works as it would 
 watering register, schedules), and nothing real is switched. The tank's level falls while valves are open and rises
 while the pump runs; the soil gets wetter while its zone is watered. Saving a real Home Assistant replaces them.
 
-Not yet: the off-timer living on the device itself, so a valve closes even if the farm and Home Assistant are both
-down (with ESPHome boards); direct MQTT without Home Assistant; GSM motor starters.
+Not yet: GSM motor starters; litres from a flow meter (its readings are kept, not yet counted into the watering
+register).
 
 ## Home Assistant in a virtual machine on a Mac (for trying it)
 
@@ -68,4 +136,5 @@ Shared Network. Start it; after a few minutes Home Assistant answers at `http://
 `{url, token}`, `POST /controls/link` `{spot, entity}`, `POST /controls/switch` `{spot, on, minutes}`,
 `GET /controls/watering` (each zone's minutes, `water.zone_runs`), `POST /controls/schedule` `{uid?, spot, at,
 minutes, every_days, skip_rain, on}` or `{uid, delete: true}`. Tests with a stand-in Home Assistant and the pretend
-switches: `engine/tests/test_controls.py`.
+switches: `engine/tests/test_controls.py`; the MQTT driver (`engine/farmstories/mqtt.py`, a small MQTT 3.1.1
+client on the standard library) against a stand-in broker and boards: `engine/tests/test_mqtt.py`.

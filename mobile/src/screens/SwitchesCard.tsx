@@ -14,7 +14,7 @@ type Device = {
   state: string | null; on: boolean; unit: string | null
   timer: { by: string; until: string | null } | null
 }
-type Controls = { on: boolean; error: string | null; devices: Device[]; pretend?: boolean }
+type Controls = { on: boolean; error: string | null; devices: Device[]; pretend?: boolean; notes?: string[] }
 
 const ICON: Record<string, string> = { valve: '🚰', borewell: '⚙️', switch: '💡', sensor: '📟', tank: '🛢️', equipment: '🔧', gate: '🚪' }
 const left = (until: string, now: number) => {
@@ -39,8 +39,8 @@ export function SwitchesCard({ live }: { live: boolean }) {
   useEffect(() => {
     const p = pairing()
     if (!live || !p || !x?.on) return
-    call<{ zones: { spot: string | null; minutes: number }[]; skip: boolean }>(p.base, '/controls/watering', p.code, {}, 15000)
-      .then((w) => setPlan(w.skip ? {} : Object.fromEntries(w.zones.filter((z) => z.spot && z.minutes).map((z) => [z.spot as string, z.minutes]))))
+    call<{ zones: { spot: string | null; minutes: number; skip?: boolean }[]; skip: boolean }>(p.base, '/controls/watering', p.code, {}, 15000)
+      .then((w) => setPlan(w.skip ? {} : Object.fromEntries(w.zones.filter((z) => z.spot && z.minutes && !z.skip).map((z) => [z.spot as string, z.minutes]))))
       .catch(() => setPlan({}))
   }, [live, x?.on])
   useEffect(() => {
@@ -77,6 +77,7 @@ export function SwitchesCard({ live }: { live: boolean }) {
       <Badge icon="🎛️" c={c} />
       <Text style={s.cardTitle}>Switches</Text>
       {x.pretend ? <Text style={s.hint}>Pretend switches on the demo farm: nothing real is switched.</Text> : null}
+      {(x.notes ?? []).map((n) => <Text key={n} style={s.hint}>⚠️ {n}</Text>)}
       {x.error ? <Text style={[s.hint, { color: c.warn }]}>{x.error}</Text> : null}
       {err ? <Text style={[s.hint, { color: c.warn }]}>{err}</Text> : null}
       {x.devices.map((d) => {

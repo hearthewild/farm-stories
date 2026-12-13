@@ -185,6 +185,7 @@ from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
 from . import controls as _controls
+from . import mqtt as _mqtt
 from . import talk as _talk
 from . import whatsapp as _whatsapp
 from . import homecopy as _hc
@@ -865,6 +866,13 @@ class FarmSync:
                 try:
                     con = self._con()
                     try:
+                        b = _controls.broker(con)
+                        if b:     # straight to an MQTT broker: keep connected, keep the linked sensors' readings
+                            _mqtt.HUB.keep(*b, start=self._watch, stopping=self.stopping)
+                            with self.lock:
+                                _mqtt.save_readings(con, _controls._meta(con, "control_links", {}))
+                        elif _mqtt.HUB.key:
+                            _mqtt.HUB.stop()
                         if con.execute("SELECT 1 FROM farm_meta WHERE (key='control_timers' AND value!='{}') "
                                        "OR (key='control_schedules' AND value!='[]')").fetchone():
                             with self.lock:

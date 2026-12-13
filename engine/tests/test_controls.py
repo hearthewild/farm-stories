@@ -230,5 +230,79 @@ class ScheduleTest(PretendTest):
         self.assertEqual(controls.save_schedule(self.con, {"uid": x["uid"], "delete": True})["schedules"], [])
 
 
+class SensorRulesTest(PretendTest):
+    """Sensors feed the watering: a wet soil probe skips its zone; a full tank stops a motor that only fills it."""
+
+    def setUp(self):
+        super().setUp()
+        from farmstories.gpkg import geojson_to_wkb, make_blob
+        pt = lambda x, y: make_blob(geojson_to_wkb({"type": "Point", "coordinates": [x, y]}))   # noqa: E731
+        self.con.execute("UPDATE spots SET geom=? WHERE uid='soil'", (pt(76.001, 12.001),))
+        self.con.execute("UPDATE spots SET name='Valve A' WHERE uid='va'")
+        ring = [[76.0, 12.0], [76.002, 12.0], [76.002, 12.002], [76.0, 12.002], [76.0, 12.0]]
+        self.con.execute("INSERT INTO areas (uid, name, layer, geom, attrs, created_at, updated_at) VALUES "
+                         "('za','Zone A','irrigation_zone',?,?,?,?)",
+                         (make_blob(geojson_to_wkb({"type": "Polygon", "coordinates": [ring]})),
+                          json.dumps({"valve": "Valve A", "flow_lph": 1000, "state": "built"}), "2026-12-13T00:00:00Z",
+                          "2026-12-13T00:00:00Z"))
+        self.con.commit()
+
+    def soil(self, v):
+        st = controls._meta(self.con, "pretend_states", {})
+        st["sensor.soil"]["state"] = str(v)
+        st["_at"] = controls._iso(controls._now())
+        controls._put(self.con, "pretend_states", st)
+
+    def test_wet_soil_skips_the_zone_and_its_schedule(self):
+        self.soil(20)
+        z = controls.watering(self.con)["zones"][0]
+        self.assertEqual((z["spot"], z["soil_pct"], z["skip"]), ("va", 20.0, False))
+        self.soil(34)
+        z = controls.watering(self.con)["zones"][0]
+        self.assertTrue(z["skip"])
+        self.assertIn("still wet (34 %", z["why"])
+        controls.save_schedule(self.con, {"spot": "va", "at": "06:00", "minutes": 30})
+        now = dt.datetime(2026, 12, 14, 0, 35, tzinfo=dt.timezone.utc)          # 06:05 on the farm's clock
+        controls.run_schedules(self.con, now=now)
+        self.assertIn("skipped: the soil is still wet", controls._meta(self.con, "control_log", [])[-1]["words"])
+
+    def test_a_motor_filling_a_tank_runs_with_valves_closed_and_stops_when_full(self):
+        self.assertEqual(controls.set_fills(self.con, "pump", "tank")["fills"], ["tank"])
+        self.assertEqual(controls.set_fills(self.con, "pump", None)["fills"], [])
+        controls.set_fills(self.con, "pump", "tank")
+        self.assertEqual({d["uid"]: d["fills"] for d in controls.overview(self.con)["devices"]}["pump"], ["tank"])
+        self.assertTrue(controls.switch(self.con, "pump", True, 60, by="t")["on"])     # no valve open: it fills the tank
+        self.assertEqual(controls.tick(self.con), [])
+        st = controls._meta(self.con, "pretend_states", {})
+        st["sensor.tank"]["state"] = "99"
+        st["_at"] = controls._iso(controls._now())
+        controls._put(self.con, "pretend_states", st)
+        self.assertEqual(controls.overview(self.con)["notes"], ["tank is full (99 %)."])
+        self.assertEqual(controls.tick(self.con), ["pump"])
+        self.assertIn("tank is full", controls._meta(self.con, "control_log", [])[-1]["by"])
+        self.assertNotIn("pump", controls._meta(self.con, "control_timers", {}))
+
+class RoutesTest(PretendTest):
+    """The read routes answer (a guard: they once went missing in an edit)."""
+
+    def test_get_routes(self):
+        path = [r[2] for r in self.con.execute("PRAGMA database_list")][0]
+
+        class Sync:
+            def _con(self):
+                return sqlite3.connect(path)
+
+        class H:
+            sent = []
+
+            def _send(self, code, body):
+                self.sent.append((code, body))
+        h = H()
+        for p in ("/controls", "/controls/watering", "/controls/entities", "/controls/readings/tank"):
+            self.assertTrue(controls.handle_get(Sync(), h, p), p)
+        self.assertEqual([c for c, _ in h.sent], [200, 200, 200, 200])
+        self.assertFalse(controls.handle_get(Sync(), h, "/elsewhere"))
+
+
 if __name__ == "__main__":
     unittest.main()

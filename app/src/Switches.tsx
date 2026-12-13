@@ -3,7 +3,7 @@
 // reports, not what was asked. Valves and motors are only ever switched on for a number of minutes.
 import { useCallback, useEffect, useState } from 'react'
 import {
-  controlWatering, getControls, haEntities, linkControl, saveControlSettings, saveSchedule, switchControl,
+  controlWatering, getControls, setFills, haEntities, linkControl, saveControlSettings, saveSchedule, switchControl,
   type ControlDevice, type Controls, type HaEntity, type Settings, type Watering,
 } from './farm'
 
@@ -45,6 +45,8 @@ const STYLE = `
 .sw-set .sw-sched label { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; color: var(--muted); margin: 0; }
 .sw-sched input[type=number] { width: 90px; }
 .sw-off { opacity: .55; }
+.sw-skip { color: var(--warn-ink); }
+.sw-notes { list-style: none; padding: 10px 14px; margin: 10px 0; background: var(--warn-wash); color: var(--warn-ink); border-radius: var(--radius); }
 .sw-set { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin: 10px 0; }
 .sw-set label { display: block; margin: 8px 0; }
 .sw-set input, .sw-set select { width: 100%; max-width: 460px; }
@@ -52,7 +54,10 @@ const STYLE = `
 .sw-link select { max-width: 280px; }
 `
 
-function Card({ d, now, busy, act }: { d: ControlDevice; now: number; busy: boolean; act: (on: boolean, minutes?: number) => void }) {
+function Card({ d, now, busy, act, tanks, fills }: {
+  d: ControlDevice; now: number; busy: boolean; act: (on: boolean, minutes?: number) => void
+  tanks: { uid: string; name: string }[]; fills: (tank: string | null) => void
+}) {
   const known = d.state != null
   const label = !known ? 'No answer' : d.can_switch ? (d.on ? (d.domain === 'valve' ? 'Open' : 'On') : (d.domain === 'valve' ? 'Closed' : 'Off')) : `${d.state}${d.unit ? ' ' + d.unit : ''}`
   return (
@@ -81,6 +86,15 @@ function Card({ d, now, busy, act }: { d: ControlDevice; now: number; busy: bool
               </>}
         </div>
       )}
+      {d.layer === 'borewell' && tanks.length > 0 && (
+        <label className="sw-time" title="A motor that fills a tank may run with every valve closed, and stops when the tank's level sensor says it is full.">
+          Fills{' '}
+          <select value={d.fills?.[0] ?? ''} onChange={(e) => fills(e.target.value || null)}>
+            <option value="">the pipes (needs a valve open)</option>
+            {tanks.map((t) => <option key={t.uid} value={t.uid}>{t.name} (stops when full)</option>)}
+          </select>
+        </label>
+      )}
     </div>
   )
 }
@@ -92,6 +106,8 @@ export function Switches({ settings }: { settings: Settings }) {
   const [now, setNow] = useState(() => Date.now())
   const [url, setUrl] = useState('')
   const [token, setToken] = useState('')
+  const [user, setUser] = useState('')
+  const [via, setVia] = useState<'ha' | 'mqtt' | null>(null)
   const [setup, setSetup] = useState(false)
   const [ents, setEnts] = useState<HaEntity[] | null>(null)
   const [place, setPlace] = useState('')
@@ -99,7 +115,7 @@ export function Switches({ settings }: { settings: Settings }) {
   const [plan, setPlan] = useState<Watering | null>(null)
   const [sch, setSch] = useState({ spot: '', at: '06:00', minutes: '', every_days: '1', skip_rain: true })
 
-  const load = useCallback(() => getControls(settings).then((x) => { setC(x); setUrl((u) => u || x.url) }).catch((e: Error) => setErr(e.message)), [settings])
+  const load = useCallback(() => getControls(settings).then((x) => { setC(x); setUrl((u) => u || x.url); setUser((u) => u || x.user || '') }).catch((e: Error) => setErr(e.message)), [settings])
   useEffect(() => {
     load()
     const a = setInterval(load, 5000)          // what Home Assistant reports, every few seconds while the page is open
@@ -119,7 +135,7 @@ export function Switches({ settings }: { settings: Settings }) {
   }
   const save = async () => {
     setBusy('settings'); setErr('')
-    try { await saveControlSettings(settings, url.trim(), token.trim()); setToken(''); setSetup(false); setEnts(null); await load() }
+    try { await saveControlSettings(settings, url.trim(), token.trim(), user.trim()); setToken(''); setSetup(false); setEnts(null); await load() }
     catch (e) { setErr((e as Error).message) } finally { setBusy('') }
   }
   const link = async (spot: string, ent: string | null) => {
@@ -141,19 +157,22 @@ export function Switches({ settings }: { settings: Settings }) {
   const switchable = (c?.devices ?? []).filter((d) => d.can_switch)
   const schedSpot = switchable.find((d) => d.uid === sch.spot)
 
+  const mode = via ?? (url.startsWith('mqtt') ? 'mqtt' : 'ha')
   const showSetup = setup || (c != null && !c.on)
   return (
     <div className="page switches">
       <style>{STYLE}</style>
-      <p className="hint">Valves, motors and lights on the farm, switched through Home Assistant. Phones switch them too, through the farm. A valve or a motor is only ever switched on for a number of minutes, and the motor won't start while every valve is closed.</p>
+      <p className="hint">Valves, motors and lights on the farm, switched through Home Assistant or straight through an MQTT broker. Phones switch them too, through the farm. A valve or a motor is only ever switched on for a number of minutes, and a motor won&apos;t start while every valve is closed unless it fills a tank.</p>
       {err && <p className="err" onClick={() => setErr('')}>{err}</p>}
       {c?.error && <p className="err">{c.error}</p>}
 
       {c && c.devices.length > 0 && (
         <div className="sw-grid">
-          {c.devices.map((d) => <Card key={d.uid} d={d} now={now} busy={busy === d.uid} act={(on, m) => act(d, on, m)} />)}
+          {c.devices.map((d) => <Card key={d.uid} d={d} now={now} busy={busy === d.uid} act={(on, m) => act(d, on, m)}
+            tanks={c.tanks ?? []} fills={(t) => setFills(settings, d.uid, t).then(load).catch((e: Error) => setErr(e.message))} />)}
         </div>
       )}
+      {(c?.notes ?? []).length > 0 && <ul className="sw-notes">{c!.notes!.map((n) => <li key={n}>{n}</li>)}</ul>}
       {c?.on && c.devices.length === 0 && <p className="hint">Nothing is connected yet: pick a place on the map and its Home Assistant switch below.</p>}
 
       {c?.on && plan && plan.zones.length > 0 && (
@@ -167,13 +186,13 @@ export function Switches({ settings }: { settings: Settings }) {
               const dev = c.devices.find((d) => d.uid === z.spot)
               return (
                 <tr key={z.uid}>
-                  <td><b>{z.name}</b><br /><small>{z.valve ?? 'no valve named'} · {z.plants} young plants · every {z.every_days} day{z.every_days === 1 ? '' : 's'}</small></td>
+                  <td><b>{z.name}</b><br /><small>{z.valve ?? 'no valve named'} · {z.plants} young plants · every {z.every_days} day{z.every_days === 1 ? '' : 's'}{z.soil_pct != null ? ` · soil ${z.soil_pct} %` : ''}</small>{z.skip && <><br /><small className="sw-skip">Skip: {z.why}</small></>}</td>
                   <td className="n">{z.litres.toLocaleString()} L</td>
                   <td className="n">{z.minutes} min</td>
                   <td className="n">
                     {!z.linked ? <small>valve not connected</small>
                       : dev?.on ? <small>open now</small>
-                      : <button className="solid" disabled={busy === z.spot || !z.minutes} onClick={() => dev && act(dev, true, z.minutes)}>Water now</button>}
+                      : <button className={z.skip ? 'ghost' : 'solid'} disabled={busy === z.spot || !z.minutes} onClick={() => dev && act(dev, true, z.minutes)}>Water now</button>}
                   </td>
                 </tr>
               )
@@ -257,10 +276,21 @@ export function Switches({ settings }: { settings: Settings }) {
 
       {c && (showSetup ? (
         <section className="sw-set">
-          <h3>Home Assistant</h3>
-          <p className="hint">Home Assistant runs on the farm's network (a Raspberry Pi 4 or 5, a mini PC, or this computer). In Home Assistant, open your profile › Security › Long-lived access tokens › Create token, and paste it here. The token is kept encrypted on the farm's computer and never shown again.</p>
-          <label>Address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" /></label>
-          <label>Token<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={c.has_token ? 'Saved (paste a new one to change it)' : 'Paste the long-lived token'} autoComplete="off" /></label>
+          <h3>How the farm reaches its switches</h3>
+          <div className="sw-btns" style={{ marginBottom: 8 }}>
+            <button className={mode === 'ha' ? 'solid' : 'ghost'} onClick={() => { setVia('ha'); if (url.startsWith('mqtt')) setUrl('') }}>Home Assistant</button>
+            <button className={mode === 'mqtt' ? 'solid' : 'ghost'} onClick={() => { setVia('mqtt'); if (!url.startsWith('mqtt')) setUrl('') }}>Straight to the boards (MQTT)</button>
+          </div>
+          {mode === 'ha' ? <>
+            <p className="hint">Home Assistant runs on the farm's network (a Raspberry Pi 4 or 5, a mini PC, or this computer). In Home Assistant, open your profile › Security › Long-lived access tokens › Create token, and paste it here. The token is kept encrypted on the farm's computer and never shown again.</p>
+            <label>Address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" /></label>
+            <label>Token<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={c.has_token ? 'Saved (paste a new one to change it)' : 'Paste the long-lived token'} autoComplete="off" /></label>
+          </> : <>
+            <p className="hint">Relay and sensor boards flashed with ESPHome or Tasmota talk to an MQTT broker (Mosquitto) on the farm's network; the farm's computer listens to the same broker and finds the boards by themselves. The wiring and the board settings are in the Switches guide. The password is kept encrypted and never shown again.</p>
+            <label>Broker address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="mqtt://192.168.1.20:1883" /></label>
+            <label>User name<input value={user} onChange={(e) => setUser(e.target.value)} placeholder="if the broker asks for one" autoComplete="off" /></label>
+            <label>Password<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={c.has_token ? 'Saved (type a new one to change it)' : 'if the broker asks for one'} autoComplete="off" /></label>
+          </>}
           <div className="sw-btns">
             <button className="solid" disabled={!url.trim() || busy === 'settings'} onClick={save}>{busy === 'settings' ? 'Checking…' : 'Check and save'}</button>
             {c.on && <button className="ghost" onClick={() => setSetup(false)}>Cancel</button>}
@@ -269,7 +299,9 @@ export function Switches({ settings }: { settings: Settings }) {
       ) : (
         c.pretend
           ? <p className="hint">These are <b>pretend switches</b>: this demo farm has no Home Assistant, so nothing real is switched. The timers, the safety rules, the log and the watering register work just as they would. The header tank's level falls while valves are open and rises while the pump runs. <button className="link" onClick={() => setSetup(true)}>Use a real Home Assistant</button></p>
-          : <p className="hint">Connected to Home Assistant at {c.url}. <button className="link" onClick={() => setSetup(true)}>Change</button></p>
+          : c.mqtt
+            ? <p className="hint">{c.connected ? 'Listening to the MQTT broker at' : 'Not connected yet to the MQTT broker at'} {c.url}{c.broker_error ? ` (${c.broker_error})` : ''}. Boards show up here by themselves once they publish. <button className="link" onClick={() => setSetup(true)}>Change</button></p>
+            : <p className="hint">Connected to Home Assistant at {c.url}. <button className="link" onClick={() => setSetup(true)}>Change</button></p>
       ))}
     </div>
   )
