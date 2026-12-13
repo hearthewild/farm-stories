@@ -182,6 +182,9 @@ from . import ai as _ai
 from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
+from . import controls as _controls
+from . import talk as _talk
+from . import whatsapp as _whatsapp
 from . import homecopy as _hc
 from . import ids as _ids
 from . import __version__ as _version
@@ -852,6 +855,22 @@ class FarmSync:
                     return
         self._watch(loop)
 
+    def watch_controls(self) -> None:
+        """Every 15 seconds: switch off the valves, motors and lights whose time is up (controls.tick)."""
+        def loop() -> None:
+            while not self.stopping.wait(15):
+                try:
+                    con = self._con()
+                    try:
+                        if con.execute("SELECT 1 FROM farm_meta WHERE key='control_timers' AND value!='{}'").fetchone():
+                            with self.lock:
+                                _controls.tick(con)
+                    finally:
+                        con.close()
+                except Exception as ex:  # never stops the engine; tried again in 15 seconds
+                    print("switches: %s" % ex)
+        self._watch(loop)
+
     def watch_birds(self) -> None:
         """Keep the birds up to date by themselves: the farm's recorders every 10 minutes, Hear The Wild every hour."""
         def loop() -> None:
@@ -1277,6 +1296,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
     if not copy:
         sync.watch_inat()
         sync.watch_models()
+        sync.watch_controls()
     if not remote and not copy:
         sync.watch_satellite()
 
@@ -1480,6 +1500,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         def do_GET(self) -> None:
             if self.path == "/sync/hello":
                 return self._send(200, {"app": "Farm Stories", "farm": sync.farm_name(), "engine": _version, "same_ids": 1})
+            if _whatsapp.handle_open_get(sync, self):   # Meta's webhook check: its verify token, not a pairing code
+                return
             if self.path == "/station/upload/state":
                 if self._station_ok():
                     self._send(200, sync.read(_station.upload_state))
@@ -1488,6 +1510,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             url = urlsplit(self.path)
             if not copy and _hc.handle_get(sync, self, remote):   # the farm's home, and copies of it
+                return
+            if _controls.handle_get(sync, self, url.path):   # valves, motors and lights through Home Assistant
+                return
+            if _talk.handle_get(sync, self, url.path) or _whatsapp.handle_get(sync, self, url.path):   # the farm assistant
                 return
             if url.path == "/sync/computer-code":   # for Settings on this computer's own screen only
                 if not self._here() or copy:
@@ -1874,6 +1900,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             return body
 
         def do_POST(self) -> None:
+            if _whatsapp.handle_open_post(sync, self):   # a WhatsApp message: Meta's signature, not a pairing code
+                return
             if self.path == "/station/upload":
                 if not self._station_ok():
                     return
@@ -1887,6 +1915,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if not self._authed():
                 return
             if not copy and (_hc.handle_home_post(sync, self) or _hc.handle_write(sync, self, remote)):
+                return
+            if _controls.handle_post(sync, self, self.path, copy):
+                return
+            if _talk.handle_post(sync, self, self.path, copy) or _whatsapp.handle_post(sync, self, self.path.split("?")[0], copy):
                 return
             if self.path == "/station/upload-key":   # a key that can add weather readings: computers only
                 if copy:

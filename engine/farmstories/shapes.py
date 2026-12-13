@@ -24,7 +24,7 @@ KINDS: Dict[str, List[Tuple[str, str]]] = {
     "areas": [("land", "The farm's boundary"), ("plot", "Plot"), ("grove", "Grove"), ("bed", "Bed"),
               ("water", "Pond or water"), ("building", "Building"), ("compost", "Compost place"),
               ("nursery", "Nursery"), ("road", "Road or yard"), ("wild", "Left wild")],
-    "spots": [("tank", "Tank"), ("borewell", "Borewell or well"), ("valve", "Valve"), ("sensor", "Sensor"),
+    "spots": [("tank", "Tank"), ("borewell", "Borewell or well"), ("valve", "Valve"), ("sensor", "Sensor"), ("switch", "Light or switch"),
               ("hive", "Bee hive"), ("equipment", "Equipment"), ("gate", "Gate"), ("marker", "Marker or stone"),
               ("nest", "Nest"), ("other", "Something else")],
     "lines": [("fence", "Fence"), ("path", "Path"), ("irrigation_line", "Pipe"), ("swale", "Swale or trench"),

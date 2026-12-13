@@ -2,6 +2,22 @@
 
 ## Next
 
+**Farm assistant (new).** Say or type what happened ("paid Ravi and Selvi 600 each for weeding today, bought neem cake
+for 900") or ask ("how much did we spend on labour this month?"). It answers from the farm's records and drafts the
+entries (work and wages, expenses and sales, harvests, notes, to-dos done, switches) to check and **Save**; nothing is
+saved before that. Voice notes in English, Tamil, Kannada and other Indian languages are heard by Sarvam with your own
+key, or by Whisper on the computer. On the desktop (Farm › Farm assistant) and on the phone (Farm screen). Off until
+you turn it on. docs/ASSISTANT.md
+
+**The farm assistant on WhatsApp (new).** With your own Meta app and a number for the farm, the people you add can
+message or send voice notes to the farm on WhatsApp and get the same answers, with Save and Don't save buttons.
+Workers can tell the farm what happened; only owners and partners see money and can switch things. docs/ASSISTANT.md
+
+**Switches (new).** Valves, motors and lights on the farm, switched from the desktop and the phone through Home
+Assistant. Link a place on the map to a Home Assistant switch; a valve or motor is only ever switched on for a number
+of minutes, the motor won't start with every valve closed, closing the last valve stops the motor first, and a
+valve's run goes into the watering register. docs/SWITCHES.md
+
 **Computer models: delete and update.** Settings › AI lists every model installed on the computer, with its size and
 whether it's in use. **Delete…** removes one after asking. Once a day Farm Stories asks Ollama's library whether a
 newer version is out (a few hundred bytes); if so, an **Update** button appears. **Update models by themselves** is

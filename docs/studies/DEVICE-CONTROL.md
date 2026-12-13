@@ -1,6 +1,6 @@
 # Study: switching valves and motors from Farm Stories
 
-Status: study, December 2026. Not built yet. Tracked in the GitHub enhancement issue "Control valves, motors and
+Status: study, December 2026. Phase 1 built 13 Dec 2026 (docs/SWITCHES.md). Tracked in the GitHub enhancement issue "Control valves, motors and
 sensors from the app".
 
 ## What was asked

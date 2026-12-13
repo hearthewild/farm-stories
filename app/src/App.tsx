@@ -44,6 +44,8 @@ import { PlannerPage } from './Planner'
 import { WaterPage } from './Water'
 import { LandOverTime } from './LandOverTime'
 import { Solar } from './Solar'
+import { Switches } from './Switches'
+import { Talk } from './Talk'
 import { FarmMap, type PlantAct } from './map/FarmMap'
 import type { Look } from './Sidebar'
 import { setTextSize, stepTextSize } from './lib/textsize'
@@ -501,6 +503,12 @@ export default function App() {
       )}
       {view === 'weather' && (
         <main className="scroll"><WeatherPage settings={settings} live={live} /></main>
+      )}
+      {view === 'talk' && (
+        <main className="scroll"><Talk settings={settings} /></main>
+      )}
+      {view === 'switches' && (
+        <main className="scroll"><Switches settings={settings} /></main>
       )}
       {view === 'solar' && (
         <main className="scroll"><Solar settings={settings} /></main>

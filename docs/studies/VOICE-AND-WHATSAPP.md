@@ -1,6 +1,6 @@
 # Study: a farm assistant you can talk to, in the app and on WhatsApp
 
-Status: study, December 2026. Not built yet. Tracked in the GitHub enhancement issue "A farm assistant you can talk
+Status: study, December 2026. Phase 1 built 13 Dec 2026 (docs/ASSISTANT.md). Tracked in the GitHub enhancement issue "A farm assistant you can talk
 to: voice notes and WhatsApp".
 
 ## What was asked

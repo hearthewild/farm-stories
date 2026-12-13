@@ -1,0 +1,388 @@
+"""Switching the farm's valves, motors and lights from the app, through Home Assistant (docs/studies/DEVICE-CONTROL.md).
+
+The farm's home (the server or the farm's computer) talks to Home Assistant on the farm's own network with its REST
+API and a long-lived token the farmer makes in Home Assistant (their profile › Security). Phones and other computers
+never talk to Home Assistant themselves: they ask the farm, which checks, switches, keeps the timer and the log.
+
+- farm_meta 'controls': {"url": "http://homeassistant.local:8123", "token": <sealed>} (the token is kept encrypted, the
+  same way as the mail password, and never returned by the API).
+- farm_meta 'control_links': {spot uid: "switch.borewell_motor"}: which Home Assistant switch each map spot is.
+- farm_meta 'control_timers': {spot uid: {"until", "minutes", "by", "since"}}: what was switched on, and when it goes
+  off. The engine checks every 15 seconds (tick()); after a restart, anything overdue is switched off at once.
+- farm_meta 'control_log': the last LOG_KEEP starts and stops, with who did it. A valve's run also goes into the
+  watering register (irrigation_runs) when it stops, so the water it gave is counted.
+
+Rules: a valve or a motor (borewell) is only ever switched on for a number of minutes (1..MAX_MINUTES); a motor is
+refused while every linked valve is closed; closing the last open valve stops a running motor first. The app shows
+the state Home Assistant reports, not the one asked for.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import sqlite3
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from . import mail as _mail
+
+MAX_MINUTES = 240
+LOG_KEEP = 200
+TIMED = ("valve", "borewell")          # map kinds that are only ever switched on for a while
+DOMAINS = ("switch", "light", "valve", "fan", "input_boolean", "cover")   # what can be switched
+READ_ONLY = ("sensor", "binary_sensor")                                   # shown, not switched
+SERVICES = {"valve": ("open_valve", "close_valve"), "cover": ("open_cover", "close_cover")}
+LINKABLE = ("valve", "borewell", "switch", "sensor", "tank", "equipment", "gate")   # map kinds a switch can be
+ON_STATES = ("on", "open", "opening")
+_ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,120}$")
+_AAD = b"farmstories-home-assistant"
+
+# fetch(method, url, headers, body bytes or None) -> (status, parsed JSON or None); tests pass a fake Home Assistant
+Fetch = Callable[[str, str, Dict[str, str], Optional[bytes]], Tuple[int, Any]]
+
+
+class Unreachable(Exception):
+    """Home Assistant couldn't be reached or refused: the words say what to do."""
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
+def _iso(t: dt.datetime) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _meta(con: sqlite3.Connection, k: str, default: Any) -> Any:
+    r = con.execute("SELECT value FROM farm_meta WHERE key=?", (k,)).fetchone()
+    try:
+        return json.loads(r[0]) if r else default
+    except ValueError:
+        return default
+
+
+def _put(con: sqlite3.Connection, k: str, v: Any) -> None:
+    con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", (k, json.dumps(v, ensure_ascii=False)))
+
+
+def _seal(text: str) -> Dict[str, str]:
+    import secrets
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    n = secrets.token_bytes(12)
+    return {"nonce": n.hex(), "ct": AESGCM(_mail._key()).encrypt(n, text.encode(), _AAD).hex()}
+
+
+def _unseal(sealed: Dict[str, str]) -> str:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    try:
+        return AESGCM(_mail._key()).decrypt(bytes.fromhex(sealed["nonce"]), bytes.fromhex(sealed["ct"]), _AAD).decode()
+    except (InvalidTag, ValueError, KeyError, TypeError) as ex:
+        raise Unreachable("the saved Home Assistant token can't be read on this computer; paste it again in Settings") from ex
+
+
+def _http(method: str, url: str, headers: Dict[str, str], body: Optional[bytes]) -> Tuple[int, Any]:
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as ex:
+        return ex.code, None
+    except (OSError, ValueError) as ex:
+        raise Unreachable("Home Assistant can't be reached at that address (%s)" % getattr(ex, "reason", ex)) from ex
+
+
+# ------------------------------------------------------------------ settings
+def settings(con: sqlite3.Connection) -> Dict[str, Any]:
+    s = _meta(con, "controls", {})
+    return {"url": s.get("url") or "", "has_token": bool(s.get("token")), "on": bool(s.get("url") and s.get("token"))}
+
+
+def _call(con: sqlite3.Connection, method: str, path: str, body: Any = None, fetch: Optional[Fetch] = None,
+          url: Optional[str] = None, token: Optional[str] = None) -> Any:
+    s = _meta(con, "controls", {})
+    url = (url or s.get("url") or "").rstrip("/")
+    if not url or not (token or s.get("token")):
+        raise Unreachable("Home Assistant isn't set up: add its address and a token in Settings › Switches")
+    token = token or _unseal(s["token"])
+    st, out = (fetch or _http)(method, url + path, {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                               json.dumps(body).encode() if body is not None else None)
+    if st == 401:
+        raise Unreachable("Home Assistant didn't accept the token: make a new long-lived token in Home Assistant "
+                          "(your profile › Security) and paste it in Settings")
+    if st == 404:
+        raise Unreachable("Home Assistant doesn't know that (%s)" % path)
+    if st >= 400:
+        raise Unreachable("Home Assistant had a problem (%d)" % st)
+    return out
+
+
+def save_settings(con: sqlite3.Connection, body: Dict[str, Any], fetch: Optional[Fetch] = None) -> Dict[str, Any]:
+    """Save the address and token after checking that Home Assistant answers with them. An empty address turns it off."""
+    url = str(body.get("url") or "").strip().rstrip("/")
+    if not url:
+        con.execute("DELETE FROM farm_meta WHERE key IN ('controls')")
+        con.commit()
+        return settings(con)
+    if not re.match(r"^https?://[^\s/]+(:\d+)?(/[^\s]*)?$", url):
+        raise ValueError("the address looks like http://homeassistant.local:8123")
+    old = _meta(con, "controls", {})
+    token = str(body.get("token") or "").strip()
+    if not token:
+        if not old.get("token") or old.get("url") != url:
+            raise ValueError("paste a long-lived token from Home Assistant (your profile › Security)")
+        token = _unseal(old["token"])
+    if len(token) > 2000 or re.search(r"\s", token):
+        raise ValueError("that doesn't look like a Home Assistant token")
+    out = _call(con, "GET", "/api/", fetch=fetch, url=url, token=token)
+    if not isinstance(out, dict) or "message" not in out:
+        raise Unreachable("that address answered, but not as Home Assistant does")
+    _put(con, "controls", {"url": url, "token": _seal(token)})
+    con.commit()
+    return settings(con)
+
+
+# ------------------------------------------------------------------ what there is
+def _states(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str, Dict[str, Any]]:
+    out = _call(con, "GET", "/api/states", fetch=fetch) or []
+    return {s["entity_id"]: s for s in out if isinstance(s, dict) and s.get("entity_id")}
+
+
+def entities(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str, Any]:
+    """Home Assistant's switches, lights, valves and sensors, for linking to the map."""
+    xs = []
+    for eid, s in sorted(_states(con, fetch).items()):
+        dom = eid.split(".", 1)[0]
+        if dom in DOMAINS or dom in READ_ONLY:
+            a = s.get("attributes") or {}
+            xs.append({"entity": eid, "name": a.get("friendly_name") or eid, "state": s.get("state"), "domain": dom,
+                       "unit": a.get("unit_of_measurement"), "can_switch": dom in DOMAINS})
+    return {"entities": xs}
+
+
+def _spots(con: sqlite3.Connection, uids: List[str]) -> Dict[str, Dict[str, Any]]:
+    if not uids:
+        return {}
+    q = "SELECT uid, name, layer, attrs FROM spots WHERE deleted_at IS NULL AND uid IN (%s)" % ",".join("?" * len(uids))
+    return {u: {"name": n or l, "layer": l, "attrs": json.loads(a or "{}")} for u, n, l, a in con.execute(q, uids)}
+
+
+def overview(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str, Any]:
+    """Each linked map spot with what Home Assistant says it is doing now, the timers, and the recent log."""
+    links = _meta(con, "control_links", {})
+    timers = _meta(con, "control_timers", {})
+    spots = _spots(con, list(links))
+    out: Dict[str, Any] = {**settings(con), "devices": [], "log": _meta(con, "control_log", [])[-30:][::-1], "error": None}
+    states: Dict[str, Dict[str, Any]] = {}
+    if out["on"] and links:
+        try:
+            states = _states(con, fetch)
+        except Unreachable as ex:
+            out["error"] = str(ex)
+    for uid, eid in links.items():
+        sp = spots.get(uid)
+        if not sp:
+            continue
+        s = states.get(eid)
+        a = (s or {}).get("attributes") or {}
+        dom = eid.split(".", 1)[0]
+        out["devices"].append({
+            "uid": uid, "name": sp["name"], "layer": sp["layer"], "entity": eid, "domain": dom,
+            "can_switch": dom in DOMAINS, "timed": sp["layer"] in TIMED,
+            "state": s.get("state") if s else None, "on": bool(s and s.get("state") in ON_STATES),
+            "unit": a.get("unit_of_measurement"), "since": s.get("last_changed") if s else None,
+            "timer": timers.get(uid)})
+    out["places"] = [{"uid": u, "name": n or l, "layer": l} for u, n, l in con.execute(
+        "SELECT uid, name, layer FROM spots WHERE deleted_at IS NULL AND layer IN (%s) ORDER BY layer, name"
+        % ",".join("?" * len(LINKABLE)), LINKABLE) if u not in links]
+    out["devices"].sort(key=lambda d: (d["layer"] != "borewell", d["layer"] != "valve", d["name"].lower()))
+    return out
+
+
+def link(con: sqlite3.Connection, spot: str, entity: Optional[str]) -> Dict[str, Any]:
+    """Say which Home Assistant switch a map spot is (or none)."""
+    if not _spots(con, [spot]):
+        raise KeyError("no such place on the map")
+    links = _meta(con, "control_links", {})
+    if entity:
+        if not _ENTITY.match(entity):
+            raise ValueError("a Home Assistant name looks like switch.borewell_motor")
+        links[spot] = entity
+    else:
+        links.pop(spot, None)
+        t = _meta(con, "control_timers", {})
+        if t.pop(spot, None) is not None:
+            _put(con, "control_timers", t)
+    _put(con, "control_links", links)
+    con.commit()
+    return {"links": links}
+
+
+# ------------------------------------------------------------------ switching
+def _log(con: sqlite3.Connection, what: str, spot: str, name: str, by: str, ok: bool = True, words: str = "") -> None:
+    log = _meta(con, "control_log", [])
+    log.append({"at": _iso(_now()), "what": what, "spot": spot, "name": name, "by": by[:80], "ok": ok, "words": words[:300]})
+    _put(con, "control_log", log[-LOG_KEEP:])
+
+
+def _service(eid: str, on: bool) -> str:
+    dom = eid.split(".", 1)[0]
+    on_s, off_s = SERVICES.get(dom, ("turn_on", "turn_off"))
+    return "/api/services/%s/%s" % (dom, on_s if on else off_s)
+
+
+def _record_run(con: sqlite3.Connection, spot: str, sp: Dict[str, Any], timer: Dict[str, Any], end: dt.datetime) -> None:
+    """A valve that ran goes into the watering register, so the water it gave is counted."""
+    if sp["layer"] != "valve":
+        return
+    try:
+        start = dt.datetime.strptime(timer["since"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except (KeyError, ValueError):
+        return
+    minutes = round((end - start).total_seconds() / 60, 1)
+    if minutes < 0.5:
+        return
+    from . import book as _book
+    local = start.astimezone()
+    zone = sp["attrs"].get("zone")
+    try:
+        _book.add(con, "irrigation_runs", {"day": local.date().isoformat(), "start": local.strftime("%H:%M"),
+                                           "minutes": minutes, "zone_uid": zone if isinstance(zone, str) else None,
+                                           "notes": "%s, switched from Farm Stories by %s." % (sp["name"], timer.get("by") or "someone")})
+    except Exception:  # noqa: BLE001 - the log line is already kept; the register is a convenience
+        pass
+
+
+def switch(con: sqlite3.Connection, spot: str, on: bool, minutes: Optional[float] = None, by: str = "someone",
+           fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    now = now or _now()
+    links = _meta(con, "control_links", {})
+    eid = links.get(spot)
+    if not eid:
+        raise KeyError("this place isn't linked to a Home Assistant switch")
+    if eid.split(".", 1)[0] not in DOMAINS:
+        raise ValueError("this is a sensor: it can be read, not switched")
+    sp = _spots(con, [spot]).get(spot)
+    if not sp:
+        raise KeyError("no such place on the map")
+    timers = _meta(con, "control_timers", {})
+    if on:
+        if minutes in (None, "", 0) and sp["layer"] in TIMED:
+            raise ValueError("say for how many minutes: a valve or a motor is never left on without an end")
+        if minutes not in (None, "", 0):
+            try:
+                minutes = float(minutes)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                raise ValueError("minutes is a number")
+            if not 1 <= minutes <= MAX_MINUTES:
+                raise ValueError("between 1 and %d minutes" % MAX_MINUTES)
+        if sp["layer"] == "borewell":
+            valves = [u for u, s in _spots(con, list(links)).items() if s["layer"] == "valve"]
+            if valves:
+                st = _states(con, fetch)
+                if not any((st.get(links[u]) or {}).get("state") in ON_STATES for u in valves):
+                    raise ValueError("open a valve first: the motor would run against closed pipes")
+    else:
+        # closing the last open valve: stop the motor first
+        if sp["layer"] == "valve":
+            others = {u: s for u, s in _spots(con, list(links)).items() if u != spot}
+            st = None
+            for u, s in others.items():
+                if s["layer"] != "borewell":
+                    continue
+                st = st or _states(con, fetch)
+                if (st.get(links[u]) or {}).get("state") not in ON_STATES:
+                    continue
+                if not any(o["layer"] == "valve" and (st.get(links[o_u]) or {}).get("state") in ON_STATES
+                           for o_u, o in others.items()):
+                    switch(con, u, False, by="Farm Stories (last valve closing)", fetch=fetch, now=now)
+                    timers = _meta(con, "control_timers", {})
+    try:
+        _call(con, "POST", _service(eid, on), {"entity_id": eid}, fetch=fetch)
+    except Unreachable as ex:
+        _log(con, "on" if on else "off", spot, sp["name"], by, ok=False, words=str(ex))
+        con.commit()
+        raise
+    old = timers.pop(spot, None)
+    if on:
+        timers[spot] = {"since": _iso(now), "by": by[:80], "minutes": minutes or None,
+                        "until": _iso(now + dt.timedelta(minutes=float(minutes))) if minutes else None}
+    elif old:
+        _record_run(con, spot, sp, old, now)
+    _put(con, "control_timers", timers)
+    _log(con, "on" if on else "off", spot, sp["name"], by,
+         words=("for %g minutes" % minutes) if on and minutes else "")
+    con.commit()
+    try:  # what Home Assistant says now (it may take a moment to report)
+        s = _call(con, "GET", "/api/states/" + eid, fetch=fetch) or {}
+    except Unreachable:
+        s = {}
+    return {"uid": spot, "state": s.get("state"), "on": s.get("state") in ON_STATES, "timer": timers.get(spot)}
+
+
+def tick(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> List[str]:
+    """Switch off whatever's time is up. Returns the spots switched off (a failed try is logged and tried again)."""
+    now = now or _now()
+    done = []
+    for spot, t in list(_meta(con, "control_timers", {}).items()):
+        until = t.get("until")
+        if not until or until > _iso(now):
+            continue
+        try:
+            switch(con, spot, False, by="Farm Stories (time up)", fetch=fetch, now=now)
+            done.append(spot)
+        except KeyError:  # unlinked or removed from the map meanwhile
+            ts = _meta(con, "control_timers", {})
+            ts.pop(spot, None)
+            _put(con, "control_timers", ts)
+            con.commit()
+        except (Unreachable, ValueError):
+            pass   # logged by switch(); tried again at the next tick
+    return done
+
+
+# ------------------------------------------------------------------ routes
+def handle_get(sync: Any, h: Any, path: str) -> bool:
+    if path not in ("/controls", "/controls/entities"):
+        return False
+    con = sync._con()      # Home Assistant is asked without holding the farm's lock
+    try:
+        if path == "/controls":
+            h._send(200, overview(con))
+        else:
+            h._send(200, entities(con))
+    except Unreachable as ex:
+        h._send(502, {"error": str(ex)})
+    finally:
+        con.close()
+    return True
+
+
+def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
+    if path not in ("/controls/settings", "/controls/link", "/controls/switch"):
+        return False
+    if copy:
+        h._send(409, {"error": "Your farm can't be reached just now: switches work when it can."})
+        return True
+    body = h._json()
+    if body is None:
+        return True
+    try:
+        if path == "/controls/settings":
+            h._send(200, sync.write(save_settings, body))
+        elif path == "/controls/link":
+            h._send(200, sync.write(link, str(body.get("spot") or ""), body.get("entity") or None))
+        else:
+            from urllib.parse import unquote
+            by = unquote(str(h.headers.get("X-Device-Name") or "")) or str(h.headers.get("X-Device") or "someone")
+            h._send(200, sync.write(switch, str(body.get("spot") or ""), body.get("on") is True, body.get("minutes"), by))
+    except KeyError as ex:
+        h._send(404, {"error": str(ex).strip("'\"")})
+    except ValueError as ex:
+        h._send(400, {"error": str(ex)})
+    except Unreachable as ex:
+        h._send(502, {"error": str(ex)})
+    return True

@@ -5,7 +5,7 @@ import type * as React from 'react'
 import type { ReactNode } from 'react'
 
 export type View = 'home' | 'planner' | 'water' | 'farm' | 'weather' | 'journal' | 'map' | 'land' | 'solar' | 'nature' | 'plan' | 'certs' | 'papers' | 'money' | 'story' | 'reports'
-  | 'harvest' | 'labour' | 'stock' | 'nursery' | 'irrigation' | 'assets' | 'budget' | 'animals' | 'compost' | 'soil'
+  | 'switches' | 'talk' | 'harvest' | 'labour' | 'stock' | 'nursery' | 'irrigation' | 'assets' | 'budget' | 'animals' | 'compost' | 'soil'
 
 const I = (d: ReactNode) => (
   <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
@@ -16,6 +16,8 @@ export const ICONS: Record<View, ReactNode> = {
   farm: I(<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.6" /></>),
   journal: I(<><path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6z" /><path d="M6 3v18" /><path d="M10 8h5M10 12h5" /></>),
   map: I(<><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>),
+  talk: I(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>),
+  switches: I(<><rect x="3" y="8" width="18" height="8" rx="4" /><circle cx="16" cy="12" r="2.4" /></>),
   solar: I(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>),
   land: I(<><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M3 15l5-5 4 4 3-3 6 6" /><circle cx="16" cy="8" r="1.5" /></>),
   nature: I(<><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z" /><path d="M5 19l7-7" /></>),
@@ -41,7 +43,7 @@ export const ICONS: Record<View, ReactNode> = {
 /** Each page's own colour, for its icon: [light look, dark look]. */
 export const TINTS: Record<View, [string, string]> = {
   home: ['#c97a1a', '#f0b25a'], planner: ['#6a55c8', '#a99bf0'], farm: ['#2f8a4f', '#7fd497'], water: ['#1f7fc4', '#6cc0f2'],
-  solar: ['#d99a00', '#ffd056'], weather: ['#3a8fd0', '#8cc8f5'], journal: ['#9a5d32', '#e0a777'], map: ['#138a83', '#5fd1c8'],
+  solar: ['#d99a00', '#ffd056'], switches: ['#2a7d6b', '#6ed3bb'], talk: ['#8a4fc0', '#c79bf2'], weather: ['#3a8fd0', '#8cc8f5'], journal: ['#9a5d32', '#e0a777'], map: ['#138a83', '#5fd1c8'],
   land: ['#8a6d2e', '#d3b56c'], harvest: ['#d9622b', '#f59a6b'], labour: ['#b2453a', '#f08d80'], irrigation: ['#0f8fa8', '#5bd0e6'],
   stock: ['#7b5ca8', '#bfa2e8'], nursery: ['#5f9a1a', '#a8dc5e'], animals: ['#b0603a', '#e8a27d'], compost: ['#7d5a32', '#caa074'],
   nature: ['#2e9a5c', '#78dba0'], plan: ['#4f8f2a', '#9ad46a'], soil: ['#8d5a2b', '#d79c66'], certs: ['#b8860b', '#f2c94c'],
@@ -49,7 +51,7 @@ export const TINTS: Record<View, [string, string]> = {
   story: ['#c2457a', '#f291bb'], reports: ['#3f6fb0', '#8fb5ec'],
 }
 export const GROUPS: { title: string; items: [View, string][] }[] = [
-  { title: 'Farm', items: [['home', 'Home'], ['planner', 'Planner'], ['farm', 'My farm'], ['water', 'Water'], ['solar', 'Solar power'], ['weather', 'Weather'], ['journal', 'Journal'], ['map', 'Farm map'], ['land', 'Land over time']] },
+  { title: 'Farm', items: [['home', 'Home'], ['talk', 'Farm assistant'], ['planner', 'Planner'], ['farm', 'My farm'], ['water', 'Water'], ['switches', 'Switches'], ['solar', 'Solar power'], ['weather', 'Weather'], ['journal', 'Journal'], ['map', 'Farm map'], ['land', 'Land over time']] },
   { title: 'Work', items: [['harvest', 'Harvests'], ['labour', 'Work and labour'], ['irrigation', 'Watering and pipes'], ['stock', 'Stock'], ['nursery', 'Nursery'], ['animals', 'Animals'], ['compost', 'Compost and manure']] },
   { title: 'Grow', items: [['nature', 'Nature'], ['plan', 'Plan my farm'], ['soil', 'Soil and water'], ['certs', 'Certifications'], ['papers', 'Farm papers'], ['money', 'Money and bills'], ['budget', 'Budget and profit'], ['assets', 'Machines and buildings']] },
   { title: 'Tell', items: [['story', 'The farm\'s story'], ['reports', 'Reports']] },

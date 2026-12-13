@@ -92,6 +92,14 @@
         {
           "motionPermission": "Farm Stories reads the phone's tilt to measure a plant's height."
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Farm Stories uses the microphone for voice notes to the farm assistant.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
       ]
     ],
     "scheme": "farmstories"

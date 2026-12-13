@@ -727,3 +727,42 @@ export const findSurveyKgis = (s: Settings, b: { survey: string; lat?: number; l
   call<{ outlines: FileOutline[]; notes: string[]; survey: string; village: { village: string | null; hobli: string | null; taluk: string | null; district: string | null } }>(s, '/map/kgis', json(b))
 export const exportMap = (s: Settings, name: string, ext: 'csv' | 'geojson', text: string) =>
   call<{ saved: string }>(s, '/map/export', json({ name, ext, text }))
+
+// ---------------------------------------------------------------- switches: valves, motors and lights through Home Assistant
+export type ControlDevice = {
+  uid: string; name: string; layer: string; entity: string; domain: string; can_switch: boolean; timed: boolean
+  state: string | null; on: boolean; unit: string | null; since: string | null
+  timer: { since: string; by: string; minutes: number | null; until: string | null } | null
+}
+export type ControlLog = { at: string; what: 'on' | 'off'; spot: string; name: string; by: string; ok: boolean; words: string }
+export type Controls = {
+  url: string; has_token: boolean; on: boolean; error: string | null
+  devices: ControlDevice[]; places: { uid: string; name: string; layer: string }[]; log: ControlLog[]
+}
+export type HaEntity = { entity: string; name: string; state: string; domain: string; unit: string | null; can_switch: boolean }
+const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Name': 'This computer' }, body: JSON.stringify(body) })
+export const getControls = (s: Settings) => call<Controls>(s, '/controls')
+export const haEntities = (s: Settings) => call<{ entities: HaEntity[] }>(s, '/controls/entities')
+export const saveControlSettings = (s: Settings, url: string, token: string) =>
+  call<{ url: string; has_token: boolean; on: boolean }>(s, '/controls/settings', postJson({ url, token }))
+export const linkControl = (s: Settings, spot: string, entity: string | null) => call<unknown>(s, '/controls/link', postJson({ spot, entity }))
+export const switchControl = (s: Settings, spot: string, on: boolean, minutes?: number) =>
+  call<{ uid: string; state: string | null; on: boolean }>(s, '/controls/switch', postJson({ spot, on, minutes }))
+
+// ---------------------------------------------------------------- the farm assistant (talk.py) and WhatsApp (whatsapp.py)
+export type TalkDraft = { kind: 'note' | 'expense' | 'work' | 'harvest' | 'done' | 'switch'; line: string; state: 'draft' | 'saved' | 'dropped' | 'failed'; error?: string }
+export type TalkMessage = { role: 'person' | 'assistant'; text: string; at: string; by?: string; heard?: { lang: string | null; by: string }; drafts?: TalkDraft[]; model?: string }
+export type SpeechState = { sarvam: boolean; last4: string; local: boolean; chosen: 'auto' | 'sarvam' | 'local'; uses: 'sarvam' | 'local' | null }
+export type TalkState = { on: boolean; speech: SpeechState; messages: TalkMessage[] }
+export type WhatsAppSettings = { phone_id: string; has_token: boolean; has_secret: boolean; verify: string; on: boolean; people: { number: string; name: string; can: 'work' | 'all' }[] }
+const talkPost = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Name': 'This computer' }, body: JSON.stringify(body) })
+export const getTalk = (s: Settings) => call<TalkState>(s, '/talk')
+export const talkSay = (s: Settings, text: string) => call<{ messages: TalkMessage[] }>(s, '/talk', talkPost({ text }))
+export const talkVoice = (s: Settings, audio: Blob, lang = '') =>
+  call<{ messages: TalkMessage[] }>(s, `/talk/voice${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`, { method: 'POST', headers: { 'Content-Type': audio.type || 'audio/mp4', 'X-Device-Name': 'This computer' }, body: audio })
+export const talkSave = (s: Settings, msg: number, drop = false) => call<{ messages: TalkMessage[] }>(s, '/talk/save', talkPost({ msg, drop }))
+export const talkForget = (s: Settings) => call<{ messages: TalkMessage[] }>(s, '/talk/forget', talkPost({}))
+export const talkSettings = (s: Settings, body: { on?: boolean; speech?: string; sarvam_key?: string; forget_sarvam?: boolean }) => call<TalkState>(s, '/talk/settings', talkPost(body))
+export const getWhatsApp = (s: Settings) => call<WhatsAppSettings>(s, '/whatsapp/settings')
+export const saveWhatsApp = (s: Settings, body: Partial<{ phone_id: string; token: string; secret: string; verify: string; on: boolean }>) => call<WhatsAppSettings>(s, '/whatsapp/settings', talkPost(body))
+export const whatsAppPerson = (s: Settings, body: { number: string; name?: string; can?: string; remove?: boolean }) => call<WhatsAppSettings>(s, '/whatsapp/people', talkPost(body))

@@ -12,6 +12,8 @@ import { isLive, pairing, useLive } from '../lib/live'
 import { call } from '../sync'
 import { tickSent, tickTask, tickedTasks } from '../db'
 import { plantings } from '../lib/story'
+import { SwitchesCard } from './SwitchesCard'
+import { TalkCard } from './TalkCard'
 
 const BAND: Record<string, string> = { good: '#2d6a4f', fair: '#b08a1e', weak: '#c0622b', poor: '#9a3e1b' }
 const band = (b: string | undefined, c: Palette) => BAND[(b ?? '').toLowerCase()] ?? c.brand
@@ -78,6 +80,9 @@ export function FarmScreen() {
         {g.score?.wording ? <Text style={{ color: '#e8efe0', fontSize: 15, lineHeight: 21 }}>{g.score.wording}</Text> : null}
         {!live && <HeroButton label="Sync now" onPress={() => router.push('/sync')} />}
       </Hero>
+
+      <TalkCard live={live} />
+      <SwitchesCard live={live} />
 
       {g.score && (
         <Rise i={1} style={s.card}>
