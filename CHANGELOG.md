@@ -2,6 +2,9 @@
 
 ## Next
 
+**Fixed:** naming a phone in Where is my farm did nothing in the desktop app. Android phones now show their maker
+with their model code ("OnePlus CPH2649").
+
 **Who may see what (new).** Each phone is an owner's, a manager's or a worker's, set on the computer in Where is my
 farm. A worker's phone records work, harvests, bills and the journal, but is never shown the farm's money, wages or
 switches. No logins. See docs/ROLES.md.

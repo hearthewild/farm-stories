@@ -95,10 +95,14 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
     if (!(await ask(`Take ${extra} old entr${extra > 1 ? 'ies' : 'y'} off the list? Each device keeps its newest entry; one comes back if it syncs again.`, 'Take them off'))) return
     try { for (const g of groups) for (const d of g.older) await forgetDevice(settings, d.uid); onChanged() } catch (e) { setErr((e as Error).message) }
   }
-  const name = async (d: FarmDevice) => {
-    const n = window.prompt('A name for this device', d.name ?? '')
-    if (!n) return
-    try { await renameDevice(settings, d.uid, n); onChanged() } catch (e) { setErr((e as Error).message) }
+  // naming happens in the row itself: the desktop app's window has no prompt() box
+  const [naming, setNaming] = useState<{ uid: string; text: string } | null>(null)
+  const name = (d: FarmDevice) => setNaming({ uid: d.uid, text: d.name ?? '' })
+  const saveName = async () => {
+    if (!naming) return
+    const n = naming.text.trim()
+    if (!n) { setNaming(null); return }
+    try { await renameDevice(settings, naming.uid, n); setNaming(null); onChanged() } catch (e) { setErr((e as Error).message) }
   }
   const roles = st.roles ?? { new: 'owner' as const, devices: {} }
   const roleOf = (d: FarmDevice): Role => roles.devices[d.uid] ?? roles.new
@@ -196,7 +200,15 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
               return (
                 <li key={d.uid} className={stale ? 'stale' : ''}>
                   <div>
-                    <b>{d.name ?? (isPhone(d) ? 'A phone' : 'A device')}</b>
+                    {naming?.uid === d.uid
+                      ? <form className="wf-name" onSubmit={(e) => { e.preventDefault(); void saveName() }}>
+                          <input autoFocus value={naming.text} maxLength={60} aria-label="A name for this device"
+                            placeholder="Asha’s phone" onChange={(e) => setNaming({ uid: d.uid, text: e.target.value })}
+                            onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setNaming(null) } }} />
+                          <button type="submit" className="primary">Save</button>
+                          <button type="button" className="ghost" onClick={() => setNaming(null)}>Cancel</button>
+                        </form>
+                      : <b>{d.name ?? (isPhone(d) ? 'A phone' : 'A device')}</b>}
                     <small>
                       seen {ago(d.last_seen)}{d.where ? ` on ${d.where === 'server' ? 'the server' : 'this computer'}` : ''}
                       {d.app_version ? ` · app ${d.app_version}` : ''}{older.length ? ` · ${older.length} older entr${older.length > 1 ? 'ies' : 'y'}` : ''}

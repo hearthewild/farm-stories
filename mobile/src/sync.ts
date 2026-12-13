@@ -40,6 +40,18 @@ export function clean(base: string): string {
   return b
 }
 
+/** The phone's name for the farm's device list. Android often gives only a model code ("CPH2649"), so the maker goes
+ * in front of it ("OnePlus CPH2649"); a name the person gave the phone is kept as it is. */
+function phoneName(): string {
+  const n = Constants.deviceName || ''
+  if (Platform.OS !== 'android') return n || 'iPhone'
+  const c = (Platform.constants ?? {}) as { Brand?: string; Manufacturer?: string; Model?: string }
+  const maker = (c.Brand || c.Manufacturer || '').replace(/^./, (x) => x.toUpperCase())
+  const code = n || c.Model || ''
+  if (!code) return maker ? `${maker} phone` : 'Android phone'
+  return /^[A-Z]{2,4}[-\d]/.test(code) && maker && !code.toLowerCase().includes(maker.toLowerCase()) ? `${maker} ${code}` : code
+}
+
 /** Who is syncing, for the desktop's "Where is my farm" list: this phone's id and name, the app's version, and how
  * many changes it still holds. The name is URI-encoded: a header carries only plain ASCII ("Asha’s iPhone"). */
 export function who(): Record<string, string> {
@@ -47,7 +59,7 @@ export function who(): Record<string, string> {
   const waiting = p.events + p.media + mapPending() + diaryPending() + unsentRecords().length
   return {
     'X-Device': deviceUid(), 'X-Device-Kind': 'phone', 'X-Waiting': String(waiting),
-    'X-Device-Name': encodeURIComponent(Constants.deviceName || `${Platform.OS === 'ios' ? 'iPhone' : 'Android phone'}`),
+    'X-Device-Name': encodeURIComponent(phoneName()),
     'X-App-Version': String(Constants.expoConfig?.version ?? ''),
   }
 }
