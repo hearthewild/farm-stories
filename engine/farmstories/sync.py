@@ -232,6 +232,7 @@ from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import docroutes as _docroutes
 from . import maproutes as _maproutes
 from . import certroutes as _certroutes
 from . import moneyroutes as _moneyroutes
@@ -239,7 +240,6 @@ from . import waterroutes as _waterroutes
 from . import journalroutes as _journalroutes
 from . import forecast as _forecast
 from . import docs as _docs
-from . import vault as _vault
 from . import satellite as _sat
 # the drone photo and contour routes (/map/drone, /map/contours, /map/elevation), in their own module; skipped only
 # while that module doesn't exist yet (an error inside it still stops the engine, so it isn't hidden)
@@ -273,7 +273,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1664,12 +1664,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(502, {"error": "Hear The Wild didn't answer; try again when online"})
                 except Exception:  # noqa: BLE001 - offline, or Hear The Wild is down
                     return self._send(502, {"error": "Hear The Wild didn't answer; try again when online"})
-            if url.path == "/docs":
-                q = parse_qs(url.query)
-                return self._send(200, sync.read(_docs.listing, (q.get("kind") or [""])[0], (q.get("cert") or [""])[0],
-                                                 self._vault_dir()))
-            if url.path == "/vault":
-                return self._send(200, sync.read(_vault.status, sync.vault_dir))
             if url.path == "/solar":
                 return self._send(200, sync.write(_solar.summary))
             if url.path == "/solar/day":
@@ -1678,8 +1672,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_solar.day, d))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if url.path == "/docs/to-check":
-                return self._send(200, {"papers": sync.read(_docread.to_check, self._vault_dir())})
             if url.path == "/soil":
                 return self._send(200, {"tests": sync.read(_docread.soil)})
             if url.path == "/ai":   # Settings › AI (the key only as where it comes from and its last 4 characters)
@@ -1694,24 +1686,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 if not self._computers_only("Only the farm's computers can see the farmOS import."):
                     return
                 return self._send(200, dict(_farmos_job.status(sync), on_server=remote))
-            if url.path == "/land":
-                return self._send(200, sync.read(_docread.parcels, self._vault_dir()))
-            m = re.match(r"^/docs/([0-9a-f-]{36})/file$", url.path)
-            if m:
-                try:
-                    d = sync.read(_docs.one, m.group(1), self._vault_dir())
-                    if d["vault"]:
-                        if not self._here():
-                            return self._send(403, {"error": "vault papers open only on the farm's own computer"})
-                        return self._send_bytes(_docs.vault_bytes(sync.vault_dir, d), _docs.content_type(d))
-                    path = _docs.path_of(sync.media_dir, d)
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
-                if not os.path.isfile(path):
-                    return self._send(404, {"error": "the file is missing from the media folder"})
-                return self._send_file(path, _docs.content_type(d))
             if url.path == "/farm/kind":
                 name = (parse_qs(url.query).get("name") or [""])[0][:200]
                 k = sync.read(_sight.kind, name)
@@ -1998,23 +1972,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path in ("/vault/setup", "/vault/open", "/vault/lock", "/vault/recover", "/vault/password"):
-                if not self._here():
-                    return self._send(403, {"error": "the vault opens only on the farm's own computer"})
-                body = self._json() if self.path != "/vault/lock" else {}
-                if body is None:
-                    return
-                act = {"/vault/setup": lambda c, p: _vault.set_up(c, p, body.get("password") or ""),
-                       "/vault/open": lambda c, p: _vault.open_vault(c, p, body.get("password") or ""),
-                       "/vault/lock": lambda c, p: _vault.lock(c, p),
-                       "/vault/recover": lambda c, p: _vault.recover(c, p, body.get("recovery_key") or "", body.get("password") or ""),
-                       "/vault/password": lambda c, p: _vault.change_password(c, p, body.get("old") or "", body.get("password") or "")}[self.path]
-                try:
-                    return self._send(200, sync.write(act, sync.vault_dir))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
             if self.path in ("/backup/run", "/backup/check", "/backup/restore"):
                 body = self._json() if self.path != "/backup/run" else {}
                 if body is None:
@@ -2057,33 +2014,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                         con.close()
                 except KeyError as ex:
                     return self._send(404, {"error": str(ex)})
-                except _journal.ReaderUnavailable as ex:
-                    return self._send(503, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/docs/([0-9a-f-]{36})/(read|accept|throw)$", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                uid, act = m.group(1), m.group(2)
-                try:
-                    if act == "read":   # slow: the reader is asked without holding the lock, like the story
-                        use = str(body.get("use") or "auto")
-                        if use not in ("auto", "claude", "local"):
-                            return self._send(400, {"error": "use is auto, claude or local"})
-                        con = sync._con()
-                        try:
-                            return self._send(200, _docread.read(con, uid, sync.media_dir, self._vault_dir(), use))
-                        finally:
-                            con.close()
-                    if act == "accept":
-                        return self._send(200, sync.write(_docread.accept, uid, body.get("data"), self._vault_dir()))
-                    return self._send(200, sync.write(_docread.throw_away, uid, self._vault_dir()))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
                 except _journal.ReaderUnavailable as ex:
                     return self._send(503, {"error": str(ex)})
                 except ValueError as ex:
@@ -2268,34 +2198,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.sources(body))
                 except SyncError as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path.startswith("/docs/upload?"):
-                q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
-                if not q.get("name"):
-                    return self._send(400, {"error": "name the file: ?name=paper.pdf"})
-                raw = self._body(_docs.MAX_BYTES)
-                if raw is None:
-                    return
-                meta = {k: q.get(k) for k in ("kind", "title", "day", "cert_uid", "folder", "expires_on", "notes", "source")}
-                meta["tags"] = [t for t in (q.get("tags") or "").split(",") if t]
-                try:
-                    return self._send(200, sync.write(_docs.add, sync.media_dir, meta, q["name"][:160], raw, self._vault_dir()))
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/docs/([0-9a-f-]{36})$", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_docs.change, m.group(1), body, self._vault_dir(), sync.media_dir))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except PermissionError as ex:
-                    return self._send(403, {"error": str(ex)})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             m = re.match(r"^/book/([a-z_]+)/([0-9a-zA-Z_-]{8,64})/media\?name=([^&]{1,160})(?:&caption=([^&]{0,300}))?(?:&taken=([0-9T:-]{10,19}))?$", self.path)
             if m:
                 raw = self._body(200 * 1024 * 1024)
@@ -2448,12 +2350,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_planner.remove, m.group(1)))
                 except ValueError:
                     return self._send(404, {"error": "no such plan"})
-            m = re.match(r"^/docs/([0-9a-f-]{36})$", self.path)
-            if m:
-                try:
-                    return self._send(200, sync.write(_docs.remove, m.group(1)))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
             self._send(404, {"error": "not found"})
 
     def recorded(method: Callable[[Any], None]) -> Callable[[Any], None]:

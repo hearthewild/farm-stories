@@ -1,12 +1,25 @@
 // Today: the day's greeting in a deep-green hero, the quick ways in (log a moment, plant here), what the phone holds,
 // the kinds of plant, this week's logging, and the diary, in the desktop app's look.
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { usePalette } from '../theme'
-import { dayString, diaryEntries, diaryPending, recordsPending, diaryStreak, farmMap, getSetting, kindCounts, localPlants, logDays, mapPending, pendingCount, plantCount } from '../db'
+import { dayString, diaryEntries, diaryPending, recordsPending, diaryStreak, farmMap, getSetting, kindCounts, setSetting, localPlants, logDays, mapPending, pendingCount, plantCount } from '../db'
 import { appStyles } from '../ui/styles'
 import { Badge, Bar, Chip, Hero, HeroButton, Rise } from '../ui/look'
+
+type Held = { uid: string; line: string; reason?: string | null; decided_by?: string | null }
+
+/** What this phone sent that waits for the owner's OK, and what came back to be done again (kept at the last sync). */
+function heldEntries(): { waiting: Held[]; back: Held[] } {
+  try {
+    const m = JSON.parse(getSetting('approvals_mine') ?? '{}') as { waiting?: Held[]; sent_back?: Held[] }
+    const gone: string[] = JSON.parse(getSetting('approvals_gone') ?? '[]')
+    return { waiting: m.waiting ?? [], back: (m.sent_back ?? []).filter((e) => !gone.includes(e.uid)) }
+  } catch {
+    return { waiting: [], back: [] }
+  }
+}
 
 const BARS = ['#1f6f4a', '#4e8f3a', '#7aa63c', '#b98a2e', '#c0602f']
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -29,6 +42,12 @@ export function TodayScreen() {
   const week = logDays(7)
   const most = Math.max(1, ...week)
   const hour = new Date().getHours()
+  const [held, setHeld] = useState(heldEntries)
+  const gotIt = (u: string) => {
+    const gone: string[] = JSON.parse(getSetting('approvals_gone') ?? '[]')
+    setSetting('approvals_gone', JSON.stringify([...gone, u]))
+    setHeld(heldEntries())
+  }
   const hello = hour < 12 ? 'Good morning.' : hour < 17 ? 'Good afternoon.' : 'Good evening.'
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
@@ -53,6 +72,23 @@ export function TodayScreen() {
           </Pressable>
         </Rise>
       </View>
+
+      {(held.back.length > 0 || held.waiting.length > 0) && (
+        <Rise i={3} style={s.card}>
+          <Badge icon={held.back.length ? '↩︎' : '⏳'} c={c} tint={held.back.length ? (c.dark ? 'rgba(240,160,122,0.18)' : '#fbe8d8') : undefined} />
+          <Text style={s.cardTitle}>{held.back.length ? 'Sent back to do again' : 'Waiting for the owner’s OK'}</Text>
+          {held.back.map((e) => (
+            <View key={e.uid} style={{ gap: 4, paddingVertical: 6 }}>
+              <Text style={s.body}>{e.line}</Text>
+              <Text style={[s.hint, { color: c.warn }]}>{e.decided_by ? `${e.decided_by}: ` : ''}{e.reason}</Text>
+              <Pressable onPress={() => gotIt(e.uid)} accessibilityRole="button" style={({ pressed }) => [{ alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: c.line }, pressed && { opacity: 0.7 }]}>
+                <Text style={s.body}>Got it, I’ll do it again</Text>
+              </Pressable>
+            </View>
+          ))}
+          {held.waiting.length > 0 && (
+            <Text style={s.hint}>{held.back.length ? 'Still waiting for the owner’s OK: ' : ''}{held.waiting.map((e) => e.line).join(' · ')}</Text>)}
+        </Rise>)}
 
       <Rise i={3}>
         <Pressable style={({ pressed }) => [s.card, s.diary, pressed && s.pressedGhost]} onPress={() => go('/journal')} accessibilityRole="button">

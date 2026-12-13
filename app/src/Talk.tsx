@@ -48,7 +48,7 @@ function Bubble({ m, i, busy, act }: { m: TalkMessage; i: number; busy: boolean;
           {m.drafts.map((d, j) => (
             <div key={j} className={`tk-draft ${d.state}`}>
               <span aria-hidden>{ICON[d.kind]}</span><span>{d.line}</span>
-              <em>{d.state === 'draft' ? 'not saved yet' : d.state === 'saved' ? 'saved' : d.state === 'dropped' ? 'not saved' : `didn't save: ${d.error ?? ''}`}</em>
+              <em>{d.state === 'draft' ? 'not saved yet' : d.state === 'saved' ? 'saved' : d.state === 'held' ? 'sent for the owner’s OK' : d.state === 'dropped' ? 'not saved' : `didn't save: ${d.error ?? ''}`}</em>
             </div>
           ))}
           {open && (
@@ -89,6 +89,9 @@ function WhatsAppSetup({ settings }: { settings: Settings }) {
       <ul className="tk-people">
         {w.people.map((x) => (
           <li key={x.number}><b>{x.name}</b><span>{x.number}</span><span className="hint">{x.can === 'all' ? 'can ask anything and switch' : 'tells what happened'}</span>
+            {x.can === 'work' && <label className="hint" style={{ margin: 0 }} title="When workers' entries wait for your OK (Who may see what), a trusted worker's are saved straight away">
+              <input type="checkbox" style={{ width: 'auto' }} checked={!!x.trusted}
+                onChange={(e) => run(() => whatsAppPerson(settings, { number: x.number, name: x.name, can: x.can, trusted: e.target.checked }))} /> trusted</label>}
             <button className="ghost small" onClick={() => run(() => whatsAppPerson(settings, { number: x.number, remove: true }))}>Remove</button></li>
         ))}
       </ul>

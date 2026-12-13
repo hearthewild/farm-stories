@@ -346,8 +346,9 @@ def _save_one(con: sqlite3.Connection, d: Dict[str, Any], by: str, rec_workers: 
 
 
 def save(con: sqlite3.Connection, msg: int, which: Optional[List[int]] = None, who: str = "app", by: str = "",
-         drop: bool = False) -> Dict[str, Any]:
-    """Save (or drop) the drafts of message `msg`: all of them, or those numbered in `which`."""
+         drop: bool = False, hold: Optional[Callable[[Dict[str, Any]], str]] = None) -> Dict[str, Any]:
+    """Save (or drop) the drafts of message `msg`: all of them, or those numbered in `which`. With `hold` (a worker's,
+    when the owner wants to approve: approvals.py), money, work and harvest drafts wait for the owner instead."""
     from . import book as _book
     past = history(con, who)
     if msg < 0:
@@ -364,6 +365,10 @@ def save(con: sqlite3.Connection, msg: int, which: Optional[List[int]] = None, w
             d["state"] = "dropped"
             continue
         try:
+            if hold is not None and d.get("kind") in ("expense", "work", "harvest"):
+                d["held_as"] = hold(d)
+                d["state"] = "held"
+                continue
             d["saved_as"] = _save_one(con, d, by, workers)
             d["state"] = "saved"
         except Exception as ex:  # noqa: BLE001 - the words go back to the person; the other drafts still save
@@ -464,8 +469,17 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
             h._send(200, sync.write(forget, who))
         elif url.path == "/talk/save":
             which = body.get("which")
-            h._send(200, sync.write(save, int(body.get("msg", -1)), [int(i) for i in which] if isinstance(which, list) else None,
-                                    who, _by(h), body.get("drop") is True))
+            dev = str(h.headers.get("X-Device") or "")
+            by = _by(h)
+
+            def saving(con: sqlite3.Connection) -> Dict[str, Any]:
+                from . import approvals as _approvals
+                held = None
+                if worker and _approvals.needs_ok(con, "worker", dev):
+                    held = lambda d: _approvals.hold_draft(con, d, dev, by)   # noqa: E731
+                return save(con, int(body.get("msg", -1)), [int(i) for i in which] if isinstance(which, list) else None,
+                            who, by, body.get("drop") is True, held)
+            h._send(200, sync.write(saving))
         else:
             use = str(body.get("use") or "auto")
             if use not in ("auto", "claude", "local"):

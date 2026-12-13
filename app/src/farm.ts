@@ -69,6 +69,7 @@ export type FarmStatus = {
   backup: { at: string; ok: boolean; error: string | null; stores: string[] | null; failed: string[] | null } | null
   devices: FarmDevice[]; now: string
   // who may see what (engine/farmstories/roles.py): each device's role, the role of one not given any, and the asker's
+  waiting_ok?: number
   roles?: { new: 'owner' | 'worker'; devices: Record<string, Role> }; my_role?: Role
 }
 export type Role = 'owner' | 'manager' | 'worker'
@@ -79,6 +80,19 @@ export const setDeviceRole = (s: Settings, uid: string, role: Role) =>
   call<{ new: string; devices: Record<string, Role> }>(s, `/sync/devices/${encodeURIComponent(uid)}/role`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
 export const setNewRole = (s: Settings, role: 'owner' | 'worker') =>
   call<{ new: string; devices: Record<string, Role> }>(s, '/sync/roles/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
+// ---------------------------------------------------------------- workers' entries waiting for the owner's OK (docs/ROLES.md)
+export type HeldEntry = { uid: string; what: string; line: string; by: string | null; device: string | null; at: string;
+  state: 'waiting' | 'approved' | 'sent_back'; reason: string | null; decided_at: string | null; decided_by: string | null;
+  media: { name: string }[] }
+export type Approvals = { on: boolean; trusted: string[]; waiting: HeldEntry[]; decided: HeldEntry[] }
+export const getApprovals = (s: Settings) => call<Approvals>(s, '/approvals')
+const postOk = <T,>(s: Settings, path: string, body: unknown) =>
+  call<T>(s, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const setApprovals = (s: Settings, body: { on?: boolean; device?: string; trusted?: boolean }) => postOk<Approvals>(s, '/approvals/settings', body)
+export const approveEntry = (s: Settings, uid: string) => postOk<Approvals>(s, `/approvals/${encodeURIComponent(uid)}/approve`, {})
+export const sendBackEntry = (s: Settings, uid: string, reason: string) =>
+  postOk<Approvals>(s, `/approvals/${encodeURIComponent(uid)}/send-back`, { reason })
+
 export const forgetDevice = (s: Settings, uid: string) =>
   call<{ ok: boolean }>(s, `/sync/devices/${encodeURIComponent(uid)}/forget`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
 
@@ -788,11 +802,11 @@ export const switchControl = (s: Settings, spot: string, on: boolean, minutes?: 
   call<{ uid: string; state: string | null; on: boolean }>(s, '/controls/switch', postJson({ spot, on, minutes }))
 
 // ---------------------------------------------------------------- the farm assistant (talk.py) and WhatsApp (whatsapp.py)
-export type TalkDraft = { kind: 'note' | 'expense' | 'work' | 'harvest' | 'done' | 'switch'; line: string; state: 'draft' | 'saved' | 'dropped' | 'failed'; error?: string }
+export type TalkDraft = { kind: 'note' | 'expense' | 'work' | 'harvest' | 'done' | 'switch'; line: string; state: 'draft' | 'saved' | 'held' | 'dropped' | 'failed'; error?: string }
 export type TalkMessage = { role: 'person' | 'assistant'; text: string; at: string; by?: string; heard?: { lang: string | null; by: string }; drafts?: TalkDraft[]; model?: string }
 export type SpeechState = { sarvam: boolean; last4: string; local: boolean; chosen: 'auto' | 'sarvam' | 'local'; uses: 'sarvam' | 'local' | null }
 export type TalkState = { on: boolean; speech: SpeechState; messages: TalkMessage[] }
-export type WhatsAppSettings = { phone_id: string; has_token: boolean; has_secret: boolean; verify: string; on: boolean; people: { number: string; name: string; can: 'work' | 'all' }[] }
+export type WhatsAppSettings = { phone_id: string; has_token: boolean; has_secret: boolean; verify: string; on: boolean; people: { number: string; name: string; can: 'work' | 'all'; trusted?: boolean }[] }
 const talkPost = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Name': 'This computer' }, body: JSON.stringify(body) })
 export const getTalk = (s: Settings) => call<TalkState>(s, '/talk')
 export const talkSay = (s: Settings, text: string) => call<{ messages: TalkMessage[] }>(s, '/talk', talkPost({ text }))
@@ -803,7 +817,7 @@ export const talkForget = (s: Settings) => call<{ messages: TalkMessage[] }>(s, 
 export const talkSettings = (s: Settings, body: { on?: boolean; speech?: string; sarvam_key?: string; forget_sarvam?: boolean }) => call<TalkState>(s, '/talk/settings', talkPost(body))
 export const getWhatsApp = (s: Settings) => call<WhatsAppSettings>(s, '/whatsapp/settings')
 export const saveWhatsApp = (s: Settings, body: Partial<{ phone_id: string; token: string; secret: string; verify: string; on: boolean }>) => call<WhatsAppSettings>(s, '/whatsapp/settings', talkPost(body))
-export const whatsAppPerson = (s: Settings, body: { number: string; name?: string; can?: string; remove?: boolean }) => call<WhatsAppSettings>(s, '/whatsapp/people', talkPost(body))
+export const whatsAppPerson = (s: Settings, body: { number: string; name?: string; can?: string; trusted?: boolean; remove?: boolean }) => call<WhatsAppSettings>(s, '/whatsapp/people', talkPost(body))
 
 // ---------------------------------------------------------------- dashboards and reports you arrange (series.py, boards.py)
 export type SeriesInfo = { key: string; label: string; unit: string; group: string; how: string; hows: string[]; by: string[]; money: boolean; about: string; many: boolean }

@@ -53,6 +53,9 @@ You need, from Meta (developers.facebook.com, your own account):
 In Farm Stories: Farm assistant › Settings › WhatsApp: paste the phone number id, token and app secret, choose a verify
 token, Save, then tick **Answer WhatsApp messages**. Add each person who may message the farm, with their number:
 - **Worker**: tells the farm what happened (work, bills, harvests); isn't told about the farm's money; can't switch.
+  When the owner has turned on **Workers' entries wait for my OK** (docs/ROLES.md), a worker's **Save** sends the bill,
+  work day or harvest to the owner instead, and WhatsApp answers "⏳ Sent to the owner for their OK". Tick **trusted**
+  for a worker whose entries should be saved straight away.
 - **Owner or partner**: anything, including money questions and switches.
 
 Anyone else who messages the number is told politely that it isn't on a farm. WhatsApp allows assistants that serve

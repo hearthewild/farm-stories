@@ -4,7 +4,7 @@
 // back), so this is the whole answer to "has everything synced?".
 import { createPortal } from 'react-dom'
 import { useEffect, useState } from 'react'
-import { farmStatus, forgetDevice, renameDevice, setDeviceRole, setNewRole, type FarmDevice, type FarmStatus, type Role, type Settings } from './farm'
+import { farmStatus, forgetDevice, getApprovals, setApprovals, type Approvals, renameDevice, setDeviceRole, setNewRole, type FarmDevice, type FarmStatus, type Role, type Settings } from './farm'
 import { ask } from './lib/ask'
 
 const DAY = 864e5
@@ -97,6 +97,8 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
   }
   // naming happens in the row itself: the desktop app's window has no prompt() box
   const [naming, setNaming] = useState<{ uid: string; text: string } | null>(null)
+  const [appr, setAppr] = useState<Approvals | null>(null)
+  useEffect(() => { getApprovals(settings).then(setAppr).catch(() => setAppr(null)) }, [settings])
   const name = (d: FarmDevice) => setNaming({ uid: d.uid, text: d.name ?? '' })
   const saveName = async () => {
     if (!naming) return
@@ -109,6 +111,9 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
   const canSet = (st.my_role ?? 'owner') === 'owner'
   const setRole = async (d: FarmDevice, r: Role) => {
     try { await setDeviceRole(settings, d.uid, r); onChanged() } catch (e) { setErr((e as Error).message) }
+  }
+  const setOk = async (body: { on?: boolean; device?: string; trusted?: boolean }) => {
+    try { setAppr(await setApprovals(settings, body)) } catch (e) { setErr((e as Error).message) }
   }
   const setNew = async (r: 'owner' | 'worker') => {
     try { await setNewRole(settings, r); onChanged() } catch (e) { setErr((e as Error).message) }
@@ -179,6 +184,17 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
                 </select>
               </li>))}
           </ol>
+          {appr && (
+            <div className="wf-ok">
+              <label><input type="checkbox" checked={appr.on} disabled={!canSet} onChange={(e) => setOk({ on: e.target.checked })} />{' '}
+                <b>Workers’ entries wait for my OK</b></label>
+              <p className="hint">Bills, work days and harvests sent from a worker’s phone, or through the farm assistant and WhatsApp,
+                wait on Home until you approve them, then become records. Send one back with a reason and the worker does it again.
+                A trusted worker’s entries are saved straight away.</p>
+              {appr.on && groups.filter(({ d }) => roleOf(d) === 'worker').map(({ d }) => (
+                <label key={d.uid} className="wf-trust"><input type="checkbox" checked={appr.trusted.includes(d.uid)} disabled={!canSet}
+                  onChange={(e) => setOk({ device: d.uid, trusted: e.target.checked })} /> Trust {d.name ?? 'this phone'}: save straight away</label>))}
+            </div>)}
           <label className="wf-new">A phone that hasn’t been given a role is{' '}
             <select value={roles.new} disabled={!canSet} onChange={(e) => setNew(e.target.value as 'owner' | 'worker')}>
               <option value="owner">an owner’s (sees everything)</option>

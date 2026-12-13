@@ -45,6 +45,7 @@ WORKER_OK = [
     ("POST|PUT", r"/book/[a-z_]+/[^/]+/media"),
     ("POST", r"/talk"), ("POST", r"/talk/voice"), ("POST", r"/talk/save"), ("POST", r"/talk/forget"),
     ("POST", r"/boards/layout"),
+    ("GET", r"/approvals/mine"), ("POST", r"/approvals/[0-9A-Za-z_-]{8,64}/forget"),
 ]
 _OK = [(set(m.split("|")), re.compile("^%s$" % p)) for m, p in WORKER_OK]
 

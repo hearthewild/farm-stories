@@ -1,0 +1,52 @@
+// Workers' entries waiting for the owner's OK (engine approvals.py, docs/ROLES.md): shown at the top of Home while any
+// wait. Approve makes it a record (photos too); Send back asks why, and the worker's phone shows the reason.
+import { useEffect, useState } from 'react'
+import { approveEntry, getApprovals, sendBackEntry, type Approvals, type HeldEntry, type Settings } from './farm'
+
+const when = (t: string) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+export function WaitingForOk({ settings, live, stamp }: { settings: Settings; live: boolean; stamp?: unknown }) {
+  const [a, setA] = useState<Approvals | null>(null)
+  const [back, setBack] = useState<{ uid: string; text: string } | null>(null)
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    if (!live) return
+    getApprovals(settings).then(setA).catch(() => setA(null))   // a worker's or manager's computer, an older farm: nothing
+  }, [settings, live, stamp])
+  if (!a || a.waiting.length === 0) return null
+  const act = async (e: HeldEntry, fn: () => Promise<Approvals>) => {
+    setBusy(e.uid); setErr('')
+    try { setA(await fn()); setBack(null) } catch (x) { setErr((x as Error).message) } finally { setBusy('') }
+  }
+  return (
+    <section className="fcard ok-wait" aria-label="Waiting for your OK">
+      <p className="eyebrow">⏳ Waiting for your OK</p>
+      <h3>{a.waiting.length} {a.waiting.length === 1 ? 'entry' : 'entries'} from workers</h3>
+      <p className="hint">Each becomes a record when you approve it. Send one back with a reason and the worker’s phone shows it,
+        so they can do it again.</p>
+      {err && <p className="err" role="alert">{err}</p>}
+      <ol className="ok-list">
+        {a.waiting.map((e) => (
+          <li key={e.uid}>
+            <div>
+              <b>{e.line}</b>
+              <small>{e.by ?? 'A phone'} · {when(e.at)}{e.media.length ? ` · 📷 ${e.media.length}` : ''}</small>
+            </div>
+            {back?.uid === e.uid
+              ? <form className="ok-back" onSubmit={(ev) => { ev.preventDefault(); void act(e, () => sendBackEntry(settings, e.uid, back.text)) }}>
+                  <input autoFocus value={back.text} maxLength={300} placeholder="What to fix, e.g. it was one day, not two"
+                    aria-label="Why it is sent back" onChange={(ev) => setBack({ uid: e.uid, text: ev.target.value })}
+                    onKeyDown={(ev) => { if (ev.key === 'Escape') setBack(null) }} />
+                  <button type="submit" className="solid" disabled={!back.text.trim() || busy === e.uid}>Send back</button>
+                  <button type="button" className="ghost" onClick={() => setBack(null)}>Cancel</button>
+                </form>
+              : <div className="ok-acts">
+                  <button type="button" className="solid" disabled={busy === e.uid} onClick={() => act(e, () => approveEntry(settings, e.uid))}>Approve</button>
+                  <button type="button" className="ghost" disabled={busy === e.uid} onClick={() => setBack({ uid: e.uid, text: '' })}>Send back…</button>
+                </div>}
+          </li>))}
+      </ol>
+    </section>
+  )
+}

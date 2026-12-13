@@ -91,14 +91,15 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, An
     return settings(con)
 
 
-def add_person(con: sqlite3.Connection, number: str, name: str, can: str = "work") -> Dict[str, Any]:
+def add_person(con: sqlite3.Connection, number: str, name: str, can: str = "work", trusted: bool = False) -> Dict[str, Any]:
+    """`trusted`: when the owner approves workers' entries (approvals.py), this person's are saved straight away."""
     if can not in ("work", "all"):
         raise ValueError("can is work or all")
     name = str(name or "").strip()[:60]
     if not name:
         raise ValueError("say who this is")
     s = _meta(con)
-    s.setdefault("people", {})[_digits(number)] = {"name": name, "can": can}
+    s.setdefault("people", {})[_digits(number)] = {"name": name, "can": can, "trusted": trusted is True}
     _put(con, s)
     return settings(con)
 
@@ -210,13 +211,13 @@ def handle(con: sqlite3.Connection, m: Dict[str, Any], meta: Meta, hear=None, as
                 idx = int(rid.split(":", 1)[1])
             except ValueError:
                 return "bad button"
-            return _answer_saved(con, meta, sender, who, by, idx, drop=rid.startswith("drop:"), can=person.get("can"), lock=lock)
+            return _answer_saved(con, meta, sender, who, by, idx, drop=rid.startswith("drop:"), can=person.get("can"), lock=lock, trusted=person.get("trusted") is True)
         text = ((m.get("interactive") or {}).get("button_reply") or {}).get("title") or ""
     elif kind == "text":
         text = ((m.get("text") or {}).get("body") or "").strip()
         waiting = _talk.last_open(con, who)
         if waiting is not None and (YES.match(text) or NO.match(text)):
-            return _answer_saved(con, meta, sender, who, by, waiting, drop=bool(NO.match(text)), can=person.get("can"), lock=lock)
+            return _answer_saved(con, meta, sender, who, by, waiting, drop=bool(NO.match(text)), can=person.get("can"), lock=lock, trusted=person.get("trusted") is True)
     elif kind == "audio":
         try:
             data, mime = meta.media((m.get("audio") or {}).get("id") or "")
@@ -255,12 +256,15 @@ def handle(con: sqlite3.Connection, m: Dict[str, Any], meta: Meta, hear=None, as
 
 
 def _answer_saved(con: sqlite3.Connection, meta: Meta, sender: str, who: str, by: str, idx: int, drop: bool,
-                  can: Optional[str], lock: Any = None) -> str:
+                  can: Optional[str], lock: Any = None, trusted: bool = False) -> str:
     lock = lock or contextlib.nullcontext()
-    from . import talk as _talk
+    from . import approvals as _approvals, talk as _talk
+    held = None
+    if can != "all" and not trusted and _approvals.settings(con)["on"]:     # waits for the owner's OK
+        held = lambda d: _approvals.hold_draft(con, d, "wa:" + _digits(sender), by)   # noqa: E731
     try:
         with lock:
-            _talk.save(con, idx, who=who, by=by, drop=drop)
+            _talk.save(con, idx, who=who, by=by, drop=drop, hold=held)
     except KeyError:
         meta.text(sender, "That's no longer waiting.")
         return "gone"
@@ -270,7 +274,10 @@ def _answer_saved(con: sqlite3.Connection, meta: Meta, sender: str, who: str, by
         return "dropped"
     ok = [d for d in ds if d.get("state") == "saved"]
     bad = [d for d in ds if d.get("state") == "failed"]
-    words = "✅ Saved: " + "; ".join(d["line"] for d in ok) if ok else "Nothing new to save."
+    wait = [d for d in ds if d.get("state") == "held"]
+    words = "✅ Saved: " + "; ".join(d["line"] for d in ok) if ok else ("" if wait else "Nothing new to save.")
+    if wait:
+        words = (words + "\n" if words else "") + "⏳ Sent to the owner for their OK: " + "; ".join(d["line"] for d in wait)
     if bad:
         words += "\n⚠️ Not saved: " + "; ".join("%s (%s)" % (d["line"], d.get("error")) for d in bad)
     meta.text(sender, words)
@@ -363,7 +370,7 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
             h._send(200, sync.write(remove_person, str(body.get("number") or "")))
         else:
             h._send(200, sync.write(add_person, str(body.get("number") or ""), str(body.get("name") or ""),
-                                    str(body.get("can") or "work")))
+                                    str(body.get("can") or "work"), body.get("trusted") is True))
     except ValueError as ex:
         h._send(400, {"error": str(ex)})
     return True

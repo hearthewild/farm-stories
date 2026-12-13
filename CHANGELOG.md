@@ -2,6 +2,11 @@
 
 ## Next
 
+- **Workers' entries can wait for your OK.** Turn it on under Who may see what: bills, work days and harvests from a
+  worker's phone, the farm assistant or WhatsApp wait on Home until you approve them, or you send them back with a
+  reason that the worker's phone shows on Today. Trusted workers' entries are saved straight away (docs/ROLES.md).
+- This computer shows once in the device list, under its own name.
+
 **Fixed:** naming a phone in Where is my farm did nothing in the desktop app. Android phones now show their maker
 with their model code ("OnePlus CPH2649").
 

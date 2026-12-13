@@ -280,10 +280,21 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   if (places) cacheFarmMap({ places })
   onStep('Getting the farm at a glance…')
   keepGlance(await fetchGlance((path) => call(base, path, code)))
+  await syncApprovals(base, code)
   // the map, and every plant's story, to read in the field with no signal
   if (all) cacheFarmMap({ areas: all['areas.geojson'], lines: all['lines.geojson'], spots: all['spots.geojson'], plantings: all['plantings.json'] ?? {}, farm: all.farm ?? hello.farm })
   setSetting('synced_farm', hello.farm)   // the farm this phone syncs with: a quiet sync goes only to it
   return { farm: hello.farm, sent, media: uploaded, plants: plants ? plants.plants.length : plantCount(), mapped, refused, diary, records }
+}
+
+/** What this phone sent that waits for the owner's OK, or was sent back with a reason (engine approvals.py): kept
+ * for the Today screen. Entries the worker has cleared ("Got it") are forgotten on the farm. Old farms say 404: none. */
+async function syncApprovals(base: string, code: string): Promise<void> {
+  const gone: string[] = JSON.parse(getSetting('approvals_gone') ?? '[]')
+  for (const u of gone) await call(base, `/approvals/${u}/forget`, code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null)
+  setSetting('approvals_gone', '[]')
+  const mine = await call<Record<string, unknown>>(base, '/approvals/mine', code).catch(() => null)
+  setSetting('approvals_mine', JSON.stringify(mine ?? {}))
 }
 
 const NAMES: Record<string, string> = { harvest_lots: 'harvest', work_days: 'work day', expenses: 'expense' }

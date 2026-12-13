@@ -11,7 +11,7 @@ import { Badge, Rise } from '../ui/look'
 import { pairing } from '../lib/live'
 import { call, who } from '../sync'
 
-type Draft = { kind: string; line: string; state: 'draft' | 'saved' | 'dropped' | 'failed'; error?: string }
+type Draft = { kind: string; line: string; state: 'draft' | 'saved' | 'held' | 'dropped' | 'failed'; error?: string }
 type Msg = { role: 'person' | 'assistant'; text: string; heard?: { lang: string | null }; drafts?: Draft[] }
 type Talk = { on: boolean; speech: { uses: string | null }; messages: Msg[] }
 const ICON: Record<string, string> = { note: '📝', expense: '💰', work: '👷', harvest: '🧺', done: '✅', switch: '🎛️' }
@@ -83,7 +83,7 @@ export function TalkCard({ live }: { live: boolean }) {
             <Text style={{ color: m.role === 'person' ? c.onBrand : c.ink, fontSize: 15 }}>{m.heard ? '🎙️ ' : ''}{m.text}</Text>
             {(m.drafts ?? []).map((d, j) => (
               <Text key={j} style={[s.hint, { color: d.state === 'failed' ? c.warn : c.ink, textDecorationLine: d.state === 'dropped' ? 'line-through' : 'none' }]}>
-                {ICON[d.kind] ?? '•'} {d.line}{d.state === 'saved' ? '  ✓ saved' : d.state === 'failed' ? `  (${d.error ?? 'not saved'})` : ''}
+                {ICON[d.kind] ?? '•'} {d.line}{d.state === 'saved' ? '  ✓ saved' : d.state === 'held' ? '  ⏳ sent for the owner’s OK' : d.state === 'failed' ? `  (${d.error ?? 'not saved'})` : ''}
               </Text>
             ))}
             {open && (

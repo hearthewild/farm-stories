@@ -17,9 +17,33 @@ see. On the computer: click the farm's name in the sidebar (**Where is my farm**
   day wages, and the farm assistant keeps that phone's own conversation and never tells it about money.
 - WhatsApp has the same split: each number is a **worker** or **owner or partner** (docs/ASSISTANT.md).
 
+## Workers' entries wait for your OK
+
+Turn on **Workers' entries wait for my OK** under **Who may see what**. From then on a bill, a work day or a harvest
+from a worker:
+
+- sent from a worker's phone (with its photo),
+- or drafted by the farm assistant for a worker, in the app or on WhatsApp,
+
+waits at the top of **Home** under **Waiting for your OK** instead of becoming a record.
+
+1. **Approve** makes it a record, photos and all. Like any change, it can be undone.
+2. **Send back…** asks what to fix ("it was one day, not two"). At its next sync the worker's phone shows it on
+   **Today** under **Sent back to do again**, with your reason. They tap **Got it, I'll do it again** and enter it
+   afresh.
+3. Entries still waiting show on the worker's phone as **Waiting for the owner's OK**.
+
+A worker you trust can be ticked **Trust … : save straight away**; their entries are saved as before. On WhatsApp,
+each worker number has its own **trusted** tick. Journal notes, to-dos done and map changes never wait: they don't
+touch the farm's money or wages. A manager can approve and send back too. Owners' and managers' own entries never
+wait.
+
 **A fence, not a lock.** A worker's phone holds the farm's pairing code. Someone who knows how could send another
 phone's id and be taken for it. This keeps money off workers' screens and out of their phones; it isn't protection
 against a determined person with the code.
 
-For developers: `engine/farmstories/roles.py` (the roles, the worker allow-list, kept in farm_meta `device_roles`);
+For developers: approvals are `engine/farmstories/approvals.py` (table `held_entries`, settings in farm_meta
+`approvals`; `intercept()` holds a worker's `POST /expenses` and `/book/<work_days|harvest_lots|…>` and their
+photos; `GET /approvals`, `/approvals/mine`, `POST /approvals/<uid>/approve|send-back|forget`, `/approvals/settings`).
+Roles: `engine/farmstories/roles.py` (the roles, the worker allow-list, kept in farm_meta `device_roles`);
 the gate is `_gate()` in `sync.py`, run on every request after the pairing check.

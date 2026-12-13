@@ -135,7 +135,7 @@ class WhatsAppTest(unittest.TestCase):
     def test_settings_never_show_the_token_or_secret(self):
         s = whatsapp.settings(self.con)
         self.assertTrue(s["on"] and s["has_token"] and s["has_secret"])
-        self.assertEqual(s["people"], [{"number": "+919876543210", "name": "Ravi", "can": "work"}])
+        self.assertEqual(s["people"], [{"number": "+919876543210", "name": "Ravi", "can": "work", "trusted": False}])
         raw = self.con.execute("SELECT value FROM farm_meta WHERE key='whatsapp'").fetchone()[0]
         self.assertNotIn("EAAG", raw)
 
