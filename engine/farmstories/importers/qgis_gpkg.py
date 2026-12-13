@@ -219,8 +219,9 @@ class Importer:
             self.out.close()
             os.remove(self.out_path)
             raise
+        finally:
+            self.src.close()        # the source is closed whether the import worked or not
         self.out.close()
-        self.src.close()
         return self.report
 
     def _import_features(self) -> None:
