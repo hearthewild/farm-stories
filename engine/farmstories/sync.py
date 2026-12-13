@@ -201,18 +201,16 @@ from . import backup as _backup
 from . import places as _places
 from . import names as _names
 from . import sightings as _sight
-from . import weather as _weather
 from . import planner as _planner
 from . import birds as _birds
 from . import story as _story
 from . import water as _water
-from . import history as _history
-from . import seasons as _seasons
 from . import mail as _mail
 from . import guidelines as _guidelines
 from . import inspection as _inspection
 from . import terrain as _terrain
 from . import taskroutes as _taskroutes
+from . import weatherroutes as _weatherroutes
 from . import natureroutes as _natureroutes
 from . import plantroutes as _plantroutes
 from . import bookroutes as _bookroutes
@@ -225,14 +223,12 @@ from . import certroutes as _certroutes
 from . import moneyroutes as _moneyroutes
 from . import waterroutes as _waterroutes
 from . import journalroutes as _journalroutes
-from . import forecast as _forecast
 from . import docs as _docs
 from . import satellite as _sat
 # the drone photo and contour routes (/map/drone, /map/contours, /map/elevation), in their own module; skipped only
 # while that module doesn't exist yet (an error inside it still stops the engine, so it isn't hidden)
 _landroutes = (importlib.import_module(".landroutes", __package__)
                if importlib.util.find_spec(__package__ + ".landroutes") else None)
-from . import solar as _solar
 
 NUMBER_KEYS = ("acres", "sprays", "chem", "labour", "skip", "rat", "crop", "harvest", "wage", "handDays", "seedlings",
                "sapling", "upkeep", "survey")
@@ -260,7 +256,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes, _natureroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes, _natureroutes, _weatherroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1619,30 +1615,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return self._send(200, {"stamp": sync.stamp()})
             if url.path == "/sync/plants":
                 return self._send_kept(lambda: {"plants": sync.plants()})
-            if url.path == "/solar":
-                return self._send(200, sync.write(_solar.summary))
-            if url.path == "/solar/day":
-                try:
-                    d = (parse_qs(url.query).get("d") or [""])[0]
-                    return self._send(200, sync.write(_solar.day, d))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if url.path == "/farm/weather":
-                return self._send(200, sync.read(_weather.farm_weather))
-            if url.path == "/seasons":
-                return self._send(200, sync.write(_seasons.insight))
-            if url.path == "/weather/history":
-                return self._send(200, sync.read(_history.overview))
-            if url.path == "/station":
-                return self._send(200, sync.read(_station.settings))
-            if url.path == "/station/live":
-                return self._send(200, sync.read(_station.live))
-            if url.path == "/birds":
-                return self._send(200, sync.read(_birds.settings))
-            if url.path == "/weather/board":
-                return self._send(200, sync.read(_forecast.board))
-            if url.path == "/forecast":
-                return self._send(200, sync.read(_forecast.settings))
             if url.path == "/farm/all.json":
                 return self._send_kept(sync.farm_data)
             if url.path.startswith("/farm/media/"):
@@ -1701,12 +1673,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _talk.handle_post(sync, self, self.path, copy) or _whatsapp.handle_post(sync, self, self.path.split("?")[0], copy):
                 return
-            if self.path == "/station/upload-key":   # a key that can add weather readings: computers only
-                if copy:
-                    return self._send(409, {"error": "Your server can't be reached just now: make the key when it can."})
-                if not self._computers_only("Make the station's key on the farm's computer."):
-                    return
-                return self._send(200, sync.write(_station.make_upload_key))
             device = str(self.headers.get("X-Device", "desktop"))[:64]
             m = re.fullmatch(r"/sync/devices/([0-9A-Za-z_.:-]{4,64})/name", self.path)
             if m:  # the farmer names a phone ("Asha's phone")
@@ -1763,18 +1729,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _landroutes and _landroutes.handle_post(sync, self):
                 return
-            if self.path == "/solar/import":
-                if not self._here():   # a folder on this computer, named by this computer only
-                    return self._send(403, {"error": "solar logs are imported on the farm's own computer"})
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    # a folder of inverter logs and/or Solar Assistant backups, or one backup .zip; the slow
-                    # decoding runs between short writes, so saves elsewhere don't wait for it
-                    return self._send(200, _solar.run_import(sync.write, str(body.get("folder") or "")))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path != "/sync/events":
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_JSON)
@@ -1794,35 +1748,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if self._routes("put", self.path):
                 return
-            if self.path == "/forecast":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_forecast.save_settings, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/birds":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_birds.save_settings, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/weather/online":
-                body = self._json()
-                if body is None:
-                    return
-                return self._send(200, sync.write(_history.set_use_online, bool(body.get("online"))))
-            if self.path == "/station":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_station.save_settings, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if not self.path.startswith("/sync/media/"):
                 return self._send(404, {"error": "not found"})
             raw = self._body(MAX_MEDIA)
