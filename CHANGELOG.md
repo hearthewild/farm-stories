@@ -2,6 +2,10 @@
 
 ## Next
 
+- **A user guide with a picture for every step:** <https://hearthewild.github.io/farm-stories/guide/>. Installing,
+  a first look round, the phone, Home and your dashboard, the journal, the farm assistant, the planner, the map, water
+  and weather, nature, harvests, work and wages, money, reports, who may see what, and approving workers' entries.
+  The pictures come from the demo farm and are retaken before each release (guide/README.md).
 - **Workers' entries can wait for your OK.** Turn it on under Who may see what: bills, work days and harvests from a
   worker's phone, the farm assistant or WhatsApp wait on Home until you approve them, or you send them back with a
   reason that the worker's phone shows on Today. Trusted workers' entries are saved straight away (docs/ROLES.md).

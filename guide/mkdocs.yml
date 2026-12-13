@@ -1,0 +1,88 @@
+# The Farm Stories user guide: how to use each part of the app, step by step, with pictures from the demo farm.
+# Built into the website at /guide/ (.github/workflows/pages.yml). Write pages in docs/, take the pictures with
+# shots/ (guide/README.md).
+site_name: Farm Stories guide
+site_description: How to use Farm Stories, step by step
+site_url: https://hearthewild.github.io/farm-stories/guide/
+repo_url: https://github.com/hearthewild/farm-stories
+repo_name: hearthewild/farm-stories
+edit_uri: edit/main/guide/docs/
+copyright: Farm Stories is free and open source under the AGPL. The pictures show Sunbird Hollow, a made-up demo farm.
+
+theme:
+  name: material
+  font: false                 # the site's own fonts (docs/fonts): nothing is loaded from elsewhere
+  favicon: favicon.svg
+  logo: favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-night, name: Dark }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-sunny, name: Light }
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.tabs.link
+    - toc.follow
+
+extra_css: [css/guide.css]
+
+plugins:
+  - search
+  - glightbox:
+      touchNavigation: true
+      zoomable: true
+      skip_classes: [no-zoom]
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - def_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed: { alternate_style: true }
+  - pymdownx.keys
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Welcome: index.md
+  - Getting started:
+      - Install Farm Stories: start/install.md
+      - A first look round: start/first-look.md
+      - Your phone and your computer: start/phone.md
+  - Every day:
+      - Home and your dashboard: daily/home.md
+      - The journal: daily/journal.md
+      - The farm assistant: daily/assistant.md
+      - The planner: daily/planner.md
+  - The land:
+      - The farm map: land/map.md
+      - Water and weather: land/water-weather.md
+      - Nature: land/nature.md
+  - Work and money:
+      - Harvests: work/harvests.md
+      - Work and wages: work/work.md
+      - Money and bills: work/money.md
+      - Reports: work/reports.md
+  - People:
+      - Who may see what: people/roles.md
+      - Approving workers' entries: people/approvals.md
+  - Help:
+      - Questions and answers: help/faq.md

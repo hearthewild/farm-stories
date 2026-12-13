@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://github.com/hearthewild/farm-stories/releases/latest"><b>Download</b></a> ·
   <a href="docs/INSTALL.md">Install guide</a> ·
+  <a href="https://hearthewild.github.io/farm-stories/guide/"><b>How to use it</b></a> ·
   <a href="https://hearthewild.github.io/farm-stories/">Website and videos</a> ·
   <a href="https://github.com/hearthewild/farm-stories/discussions">Ideas and questions</a> ·
   <a href="https://github.com/hearthewild/farm-stories/issues/new/choose">Report a problem</a> ·

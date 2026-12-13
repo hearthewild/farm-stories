@@ -713,7 +713,9 @@ class Remote:
 
 
 def computer_name() -> str:
-    return (socket.gethostname() or "a computer").split(".")[0][:60]
+    """This computer's name, as the farm's device list shows it. FARMSTORIES_COMPUTER_NAME replaces it: the user
+    guide's screenshots (guide/shots) use a made-up one, so no real computer's name is published."""
+    return (os.environ.get("FARMSTORIES_COMPUTER_NAME") or socket.gethostname() or "a computer").split(".")[0][:60]
 
 
 class Copy:

@@ -1,0 +1,5 @@
+# The tools that build the guide (pinned; MkDocs 2 drops the plugin system this uses)
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+mkdocs-glightbox==0.5.3
+pymdown-extensions==10.21.3

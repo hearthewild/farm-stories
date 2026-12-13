@@ -1,0 +1,40 @@
+# Workers' entries wait for your OK
+
+When this is on, a bill, a work day or a harvest from a worker waits for you before it becomes a record. That covers
+entries sent from a worker's phone (with their photos) and those the farm assistant drafts for a worker, in the app
+or on WhatsApp.
+
+## Turn it on
+
+<div class="steps" markdown>
+
+1. Click the farm's name at the top of the sidebar, and open **Who may see what**.
+2. Tick **Workers' entries wait for my OK**.
+3. For a worker you trust, tick **Trust … : save straight away**. Their entries are saved as before.
+
+</div>
+
+## Approve, or send back
+
+Waiting entries show at the top of **Home**, under **Waiting for your OK**, with who sent it, when, and its photo.
+
+![Waiting for your OK](../img/approvals-1.jpg){ .shot }
+
+<div class="steps" markdown>
+
+1. **Approve** makes it a record, photos and all. Like any change, it can be undone.
+2. **Send back…** asks what to fix ("it was one day, not two"). Type the reason and press **Send back**.
+
+</div>
+
+![Sending a work day back with a reason](../img/approvals-2.jpg){ .shot }
+
+## On the worker's phone
+
+- Entries still waiting show on **Today** as **Waiting for the owner's OK**.
+- An entry sent back shows under **Sent back to do again**, with your reason. The worker taps **Got it, I'll do it
+  again** and enters it afresh.
+
+!!! note "What never waits"
+    Journal notes, to-dos done and map changes are saved straight away: they don't touch the farm's money or wages.
+    Owners' and managers' own entries never wait, and a manager can approve and send back too.
