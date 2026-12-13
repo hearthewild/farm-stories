@@ -183,6 +183,16 @@ def _day(v: Any, today: dt.date) -> str:
         return today.isoformat()
 
 
+def _supplier(name: Optional[str], what: Optional[str]) -> Optional[str]:
+    """A made-up supplier ("Neem cake supplier", "local market", "the shop") is no supplier: left empty."""
+    if not name:
+        return None
+    m = re.fullmatch(r"(?:the |a |local |some )?(.*?)\s*(?:supplier|vendor|seller|shop|store|market|dealer)s?", name.strip(), re.I)
+    if m and (not m.group(1) or m.group(1).lower() in ("local", "nearby", "village") or m.group(1).lower() in (what or "").lower()):
+        return None
+    return name
+
+
 def _clean(d: Dict[str, Any], rec: Dict[str, Any], today: dt.date) -> Optional[Dict[str, Any]]:
     """A draft the model made, checked: anything that doesn't hold together is dropped."""
     from . import expenses as _exp
@@ -199,7 +209,7 @@ def _clean(d: Dict[str, Any], rec: Dict[str, Any], today: dt.date) -> Optional[D
         cat = s("category")
         return {"kind": k, "day": _day(d.get("day"), today), "amount": round(amt, 2), "sale": sale,
                 "category": cat if cat in cats else "Other" if not sale else "Other produce",
-                "supplier": s("supplier"), "what": s("what")}
+                "supplier": _supplier(s("supplier"), s("what")), "what": s("what")}
     if k == "work":
         if not s("person"):
             return None

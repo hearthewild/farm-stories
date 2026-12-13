@@ -7,7 +7,7 @@ import * as maplibregl from 'maplibre-gl'
 import { baseStyle, useSatellite, type Basemap } from './basemaps'
 import { BasemapPicker } from './map/Basemaps'
 import { withFarm } from './farmLayers'
-import { copyPlan, decidePlan, draftPlan, dropPlan, getAi, getPlans, getTasks, openSettings, planToPlanner, renamePlan, setDesigner, type Settings } from './farm'
+import { copyPlan, decidePlan, draftPlan, dropPlan, getAi, getPlans, getTasks, openSettings, planToPlanner, renamePlan, setDesigner, talkPlan, undoPlanTalk, type Settings } from './farm'
 import { MONTHS, partsOf, type Parts } from './lib/planParts'
 import { printPage } from './Certs'
 import { ask as confirm } from './lib/ask'
@@ -173,9 +173,47 @@ function PlanRead({ parts, tab }: { parts: Parts; tab: 'overview' | 'years' | 'm
   ) : <p className="hint">This plan has no month-by-month steps. Draft a new plan to get them.</p>
 }
 
+/** Talk the plan over with the planner that drafted it: ask why, or ask for a change. A change rewrites the lines
+ *  still to decide (lines already added stay on the farm) and can be undone one step. */
+const TRY = ['Why did you choose these trees?', 'Move the fruit trees closer to the house', 'Fewer plants, and only ones that need no watering', 'Add a windbreak on the west side', 'Make it cheaper to start this year']
+function PlanTalk({ plan, busy, say, undo }: { plan: Plan; busy: boolean; say: (t: string) => Promise<boolean>; undo: () => void }) {
+  const [text, setText] = useState('')
+  const end = useRef<HTMLDivElement>(null)
+  const chat = plan.chat ?? []
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [chat.length, busy])
+  const send = async (t: string) => { const w = t.trim(); if (!w || busy) return; setText(''); if (!await say(w)) setText(w) }
+  return (
+    <div className="pt-talk">
+      <p className="hint">Ask the planner about this plan, or tell it what to change. It sees the plan, the farm in metres and what you said before. A change redraws the lines still to decide; lines you added stay on the farm.</p>
+      <div className="pt-log" aria-live="polite">
+        {chat.length === 0 && <div className="pt-try">{TRY.map((t) => <button key={t} className="chip" disabled={busy} onClick={() => send(t)}>{t}</button>)}</div>}
+        {chat.map((m, i) => (
+          <div key={i} className={`pt-msg ${m.role === 'person' ? 'pt-me' : 'pt-ai'}`}>
+            <p>{m.text}</p>
+            {m.role === 'planner' && m.changed && m.by !== 'undo' && <small>✎ The plan changed · {byWho(m.by ?? '')}</small>}
+          </div>
+        ))}
+        {busy && <div className="pt-msg pt-ai thinking"><p>Thinking… (a minute or two for a change)</p></div>}
+        <div ref={end} />
+      </div>
+      <form className="pt-say" onSubmit={(e) => { e.preventDefault(); send(text) }}>
+        <textarea rows={2} value={text} placeholder="e.g. Put the jackfruit on the east edge instead, and add pepper on the silver oaks" disabled={busy}
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text) } }} aria-label="Say to the planner" />
+        <div className="pt-go">
+          {plan.can_undo && <button type="button" className="ghost" disabled={busy} onClick={undo} title="Back to the plan before the last change">↶ Undo that change</button>}
+          <button className="solid" disabled={busy || !text.trim()}>Send</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+/** Detail pages for the print: the plan cut into pieces, each pictured close up to fill a page. */
+type Detail = { img: string; label: string; lines: { n: number; what: string; here: number; colour: string }[] }
+
 /** The plan on paper, all of it in one place: overview and notes, the map, year by year, the 12 months, every line
  *  with a box to tick in the field, and the plan's tasks in the Planner with their steps. */
-function PlanSheet({ plan, goals, snap, parts, tasks }: { plan: Plan; goals: Record<string, string>; snap: string | null; parts: Parts; tasks: Task[] }) {
+function PlanSheet({ plan, goals, snap, parts, tasks, details }: { plan: Plan; goals: Record<string, string>; snap: string | null; parts: Parts; tasks: Task[]; details: Detail[] }) {
   const word = { draft: 'To decide', accepted: 'Added', declined: 'Left out' } as const
   const by = new Map(parts.months.map((m) => [m.month, m.steps]))
   return (
@@ -185,6 +223,7 @@ function PlanSheet({ plan, goals, snap, parts, tasks }: { plan: Plan; goals: Rec
       <p className="ps-meta">Drafted {when(plan.at)} by {byWho(plan.by)} · {plan.goals.map((g) => goals[g] ?? g).join(' · ')}</p>
       {parts.overview && <p className="ps-sum">{parts.overview}</p>}
       {snap && <img className="ps-map" src={snap} alt="The plan on the farm map" />}
+      {snap && details.length > 0 && <p className="ps-meta">The boxes on the map are the close-up pages at the end ({details.length}).</p>}
       {parts.notes.length > 0 && <div className="ps-notesgrid">
         {parts.notes.map((n, i) => <div key={i}><b>{n.title}</b> {n.text}</div>)}
       </div>}
@@ -222,6 +261,13 @@ function PlanSheet({ plan, goals, snap, parts, tasks }: { plan: Plan; goals: Rec
       </>}
       {parts.avoid.length > 0 && <p className="ps-avoid"><b>Never plant here:</b> {parts.avoid.map((x) => x.plant + (x.why ? ` (${x.why})` : '')).join('; ')}</p>}
       <div className="ps-notes"><b>Notes from the field</b></div>
+      {details.map((d, i) => (
+        <div key={i} className="ps-detail">
+          <p className="ps-eyebrow">{plan.name} · close-up {i + 1} of {details.length} · {d.label}</p>
+          <img src={d.img} alt={`Close-up ${i + 1}: ${d.label}`} />
+          <p className="ps-dlines">{d.lines.map((l) => <span key={l.n}><i className="num" style={{ background: l.colour }}>{l.n}</i> {l.what}{l.here > 1 ? ` (${l.here} here)` : ''}</span>)}</p>
+        </div>
+      ))}
     </section>
   )
 }
@@ -241,8 +287,10 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   const [naming, setNaming] = useState<string | null>(null)
   const [said, setSaid] = useState('')
   const [snap, setSnap] = useState<string | null>(null)
-  const [tab, setTab] = useState<'overview' | 'years' | 'months' | 'lines'>('overview')
+  const [tab, setTab] = useState<'overview' | 'years' | 'months' | 'lines' | 'talk'>('overview')
   const [printTasks, setPrintTasks] = useState<Task[]>([])
+  const [details, setDetails] = useState<Detail[]>([])
+  const [printing, setPrinting] = useState<string | false>(false)
   const [aiOn, setAiOn] = useState(true)
   useEffect(() => {   // AI on or off for the farm (Settings › AI), again whenever it changes there
     if (!live) return
@@ -323,7 +371,8 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
   }
   const toPlanner = (items?: string[]) => plan && run(() => planToPlanner(settings, plan.uid, items),
     (o) => { const n = (o as Plans & { added: number }).added; return n ? `${n} ${n === 1 ? 'task' : 'tasks'} added to the Planner, in the list \u201c🌱 ${plan.name}\u201d, each due when its season starts.` : 'Those lines are in the Planner already.' })
-  // The map is drawn by the graphics card, so it is pictured first, then the page prints with the picture.
+  // The map is drawn by the graphics card, so it is pictured first, then the page prints with the pictures: the whole
+  // plan (with boxes for the close-ups), then each box close up, a page each, so every number can be read.
   const print = async () => {
     const want = new Set(plan?.items.map((i) => i.task?.uid).filter(Boolean) as string[])
     if (want.size) {
@@ -334,17 +383,31 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
       } catch { setPrintTasks([]) }
     } else setPrintTasks([])
     const m = mapRef.current
-    if (!m) { printPage(); return }
-    m.once('render', () => {
-      try { setSnap(m.getCanvas().toDataURL('image/png')) } catch { setSnap(null) }
-      setTimeout(printPage, 250)
-    })
-    m.triggerRepaint()
+    if (!m || !plan) { setDetails([]); printPage(); return }
+    setPrinting('Picturing the map…')
+    try {
+      const out = await pictureForPrint(m, plan, (d, n) => setPrinting(`Picturing the map… ${d} of ${n}`))
+      setSnap(out.whole); setDetails(out.details)
+    } catch (e) { console.warn('The map could not be pictured for printing:', e); setDetails([]) }
+    setPrinting(false)
+    setTimeout(printPage, 300)
+  }
+  const say = async (text: string) => {
+    if (!plan) return false
+    setBusy(true); setErr('')
+    try { const out = await talkPlan(settings, plan.uid, text, use); setP({ ...p, plans: p.plans.map((x) => out.plans.find((y) => y.uid === x.uid) ?? x) }); onChanged(); return true }
+    catch (e) { setErr((e as Error).message); return false } finally { setBusy(false) }
+  }
+  const undoTalk = async () => {
+    if (!plan) return
+    setBusy(true); setErr('')
+    try { const out = await undoPlanTalk(settings, plan.uid); setP({ ...p, plans: p.plans.map((x) => out.plans.find((y) => y.uid === x.uid) ?? x) }) }
+    catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
 
   return (
     <div className="page plan">
-      {plan && parts && <PlanSheet plan={plan} goals={p.goals} snap={snap} parts={parts} tasks={printTasks} />}
+      {plan && parts && <PlanSheet plan={plan} goals={p.goals} snap={snap} parts={parts} tasks={printTasks} details={details} />}
       <div className="fp-head plan-top no-print">
         <div>
           <p className="eyebrow">Plan my farm</p>
@@ -423,7 +486,7 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
                   {toPlan.length > 0
                     ? <button className="solid" disabled={busy} onClick={() => toPlanner()} title="Each line not left out becomes a task with steps, due when its season starts">📋 Add to the Planner ({toPlan.length})</button>
                     : inPlanner > 0 && <button className="ghost" onClick={() => go?.('planner')}>📋 All in the Planner: open it</button>}
-                  <button className="ghost" onClick={print}>🖨 Print</button>
+                  <button className="ghost" disabled={!!printing} onClick={print}>{printing || '🖨 Print'}</button>
                   <button className="ghost" disabled={busy} onClick={copy} title="Try another version without changing this one">⧉ Make a copy</button>
                   <button className="ghost danger" disabled={busy} onClick={drop}>Delete</button>
                 </div>
@@ -434,10 +497,11 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
               </div>
             </header>
             <nav className="plan-tabs" role="tablist" aria-label="The plan">
-              {([['overview', 'Overview'], ['years', 'Year by year'], ['months', 'Month by month'], ['lines', `What to plant (${plan.items.length})`]] as const).map(([k, l]) =>
+              {([['overview', 'Overview'], ['years', 'Year by year'], ['months', 'Month by month'], ['lines', `What to plant (${plan.items.length})`], ['talk', `💬 Talk it over${plan.chat?.length ? ` (${Math.ceil(plan.chat.length / 2)})` : ''}`]] as const).map(([k, l]) =>
                 <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
             </nav>
-            {tab !== 'lines' && parts && <PlanRead parts={parts} tab={tab} />}
+            {tab !== 'lines' && tab !== 'talk' && parts && <PlanRead parts={parts} tab={tab} />}
+            {tab === 'talk' && <PlanTalk plan={plan} busy={busy} say={say} undo={undoTalk} />}
             {tab === 'lines' && <>
             <div className="plan-tools">
               <div className="seg" role="radiogroup" aria-label="Show">
@@ -457,4 +521,82 @@ export function PlanPage({ settings, live, data, onChanged, go }: { settings: Se
       )}
     </div>
   )
+}
+
+/** Pictures for the print. The map is made page-shaped and sharp for a moment (it is clipped by its box on screen, but
+ *  draws whole): first the whole plan with numbered boxes, then each box that has spots in it, close up (about 140 m
+ *  across). Then the map goes back as it was. */
+async function pictureForPrint(m: maplibregl.Map, plan: Plan, step: (done: number, of: number) => void): Promise<{ whole: string; details: Detail[] }> {
+  const W = 800, H = 900, ACROSS = 140   // CSS pixels of the page-shaped map (drawn at twice that); metres across one close-up
+  const box = m.getContainer(), was = { w: box.style.width, h: box.style.height }, ratio = m.getPixelRatio(), cam = { center: m.getCenter(), zoom: m.getZoom() }
+  const numSize = m.getLayer('plan-num') ? m.getLayoutProperty('plan-num', 'text-size') : undefined
+  const settle = () => new Promise<void>((r) => { const t = setTimeout(r, 12000); m.once('idle', () => { clearTimeout(t); r() }) })
+  const shot = () => new Promise<string>((r) => {
+    const t = setTimeout(() => r(m.getCanvas().toDataURL('image/jpeg', 0.92)), 4000)
+    m.once('render', () => { clearTimeout(t); r(m.getCanvas().toDataURL('image/jpeg', 0.92)) }); m.triggerRepaint()
+  })
+  box.style.width = `${W}px`; box.style.height = `${H}px`
+  m.setPixelRatio(Math.max(2, ratio)); m.resize()
+  try { if (numSize !== undefined) m.setLayoutProperty('plan-num', 'text-size', 15) } catch { /* the map is still loading */ }
+  try {
+    if (!m.isStyleLoaded()) await settle()
+    const shown = plan.items.map((it, n) => ({ it, n })).filter(({ it }) => it.status !== 'declined')
+    const pts = shown.flatMap(({ it, n }) => (it.map ?? []).map((ll) => ({ ll: ll as [number, number], n })))
+    if (!pts.length) { await settle(); return { whole: await shot(), details: [] } }
+    const lat = pts.reduce((a, p) => a + p.ll[1], 0) / pts.length
+    const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110574
+    const lon0 = Math.min(...pts.map((p) => p.ll[0])), lat0 = Math.min(...pts.map((p) => p.ll[1]))
+    const xs = pts.map((p) => (p.ll[0] - lon0) * kx), ys = pts.map((p) => (p.ll[1] - lat0) * ky)
+    const tw = ACROSS, th = (ACROSS * H) / W
+    const spanX = Math.max(...xs) + 10, spanY = Math.max(...ys) + 10
+    const nx = Math.max(1, Math.ceil(spanX / tw)), ny = Math.max(1, Math.ceil(spanY / th))
+    const ox = (spanX - nx * tw) / 2 - 5, oy = (spanY - ny * th) / 2 - 5   // the grid centred on the spots
+    const dir = (c: number, r: number) => {
+      const ns = ny === 1 ? '' : r === ny - 1 ? 'north' : r === 0 ? 'south' : 'middle'
+      const ew = nx === 1 ? '' : c === 0 ? 'west' : c === nx - 1 ? 'east' : 'middle'
+      return [ns, ew].filter(Boolean).join('-').replace('middle-middle', 'middle') || 'the whole plan'
+    }
+    const corner = (x: number, y: number): [number, number] => [lon0 + x / kx, lat0 + y / ky]
+    const tiles: { c: number; r: number; ll: [number, number][]; lines: Detail['lines'] }[] = []
+    for (let r = ny - 1; r >= 0; r--) for (let c = 0; c < nx; c++) {
+      const x0 = ox + c * tw, y0 = oy + r * th
+      const count = new Map<number, number>()
+      pts.forEach((p, i) => { if (xs[i] >= x0 && xs[i] < x0 + tw && ys[i] >= y0 && ys[i] < y0 + th) count.set(p.n, (count.get(p.n) ?? 0) + 1) })
+      if (!count.size) continue
+      tiles.push({ c, r, ll: [corner(x0, y0), corner(x0 + tw, y0 + th)],
+        lines: [...count].sort((a, b) => a[0] - b[0]).map(([n, here]) => ({ n: n + 1, what: `${plan.items[n].count} × ${plan.items[n].what}`, here, colour: HUES[n % HUES.length] })) })
+    }
+    const many = tiles.length > 1
+    if (many) try {   // the whole plan, with the close-ups' boxes numbered on it (left off if the map won't take them)
+      m.addSource('print-tiles', { type: 'geojson', data: { type: 'FeatureCollection', features: tiles.map((t, i) => ({ type: 'Feature', properties: { n: String(i + 1) },
+        geometry: { type: 'Polygon', coordinates: [[t.ll[0], [t.ll[1][0], t.ll[0][1]], t.ll[1], [t.ll[0][0], t.ll[1][1]], t.ll[0]]] } })) } })
+      m.addLayer({ id: 'print-tiles-line', type: 'line', source: 'print-tiles', paint: { 'line-color': '#111', 'line-width': 1.5, 'line-dasharray': [3, 2] } })
+      m.addLayer({ id: 'print-tiles-n', type: 'symbol', source: 'print-tiles', layout: { 'text-field': ['get', 'n'], 'text-size': 24, 'text-font': ['Noto Sans Bold'], 'text-allow-overlap': true },
+        paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 2.5 } })
+    } catch { /* printed without the boxes */ }
+    const all = new maplibregl.LngLatBounds()
+    for (const p of pts) all.extend(p.ll)
+    for (const t of tiles) { all.extend(t.ll[0]); all.extend(t.ll[1]) }
+    m.fitBounds(all, { padding: 24, maxZoom: 19, duration: 0 })
+    await settle()
+    step(1, tiles.length + 1)
+    const whole = await shot()
+    if (!many) return { whole, details: [] }
+    if (m.getLayer('print-tiles-n')) { m.removeLayer('print-tiles-n'); m.removeLayer('print-tiles-line'); m.removeSource('print-tiles') }
+    const details: Detail[] = []
+    for (const t of tiles.slice(0, 24)) {
+      m.fitBounds(new maplibregl.LngLatBounds(t.ll[0], t.ll[1]), { padding: 0, duration: 0, maxZoom: 21 })
+      await settle()
+      step(details.length + 2, Math.min(tiles.length, 24) + 1)
+      details.push({ img: await shot(), label: `${dir(t.c, t.r)} (box ${details.length + 1} on the first map)`, lines: t.lines })
+    }
+    return { whole, details }
+  } finally {
+    try {
+      if (m.getLayer('print-tiles-n')) { m.removeLayer('print-tiles-n'); m.removeLayer('print-tiles-line'); m.removeSource('print-tiles') }
+      if (numSize !== undefined) m.setLayoutProperty('plan-num', 'text-size', numSize)
+    } catch { /* the map was reloaded meanwhile */ }
+    box.style.width = was.w; box.style.height = was.h
+    m.setPixelRatio(ratio); m.resize(); m.jumpTo(cam)
+  }
 }

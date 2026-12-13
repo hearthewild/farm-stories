@@ -186,5 +186,17 @@ class WhatsAppTest(unittest.TestCase):
         self.assertEqual([(m["from"], m["_name"]) for m in ms], [("919876543210", "Ravi K")])
 
 
+
+
+class SupplierTest(unittest.TestCase):
+    def test_made_up_suppliers_are_left_empty(self):
+        from farmstories.talk import _supplier
+        self.assertIsNone(_supplier("Neem cake supplier", "Neem cake, 2 bags"))
+        self.assertIsNone(_supplier("Local market", None))
+        self.assertIsNone(_supplier("the shop", ""))
+        self.assertEqual(_supplier("Krishna Agro Store", "neem cake"), "Krishna Agro Store")
+        self.assertEqual(_supplier("Ravi Traders", None), "Ravi Traders")
+
+
 if __name__ == "__main__":
     unittest.main()

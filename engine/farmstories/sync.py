@@ -138,6 +138,8 @@ code. The phone sends that code with every request.
   GET  /harvest/insights           what shaped each crop's harvest: weather, wildlife, plant age and care in its key windows
   PUT  /plan/<uid> {name}          name a plan; POST /plan/<uid>/copy {name?} a copy to try another version;
                                    DELETE /plan/<uid>; POST /plan/<uid>/planner {items?} its lines become Planner tasks
+  POST /plan/<uid>/talk {text, use}  talk the plan over: an answer, or the open lines and parts changed (one step
+                                   back with POST /plan/<uid>/talk/undo)
   PUT  /designer                   the farmer's training {pdc, pdc_year, pdc_course}
   GET  /farm/inaturalist/feed?limit=  the newest iNaturalist sightings, with links (fetched by themselves every 30 min)
   GET  /farm/nature                nature positive: scorecard, biodiversity by year, the pact's targets
@@ -978,6 +980,24 @@ class FarmSync:
             raise SyncError(str(ex))
         finally:
             con.close()
+
+    def plan_talk(self, plan_uid: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """One turn of talking a plan over: the planner is asked without the lock; the answer is kept under it."""
+        use = str(body.get("use") or "auto")
+        if use not in ("auto", "claude", "local"):
+            raise SyncError("use is auto, claude or local")
+        text = str(body.get("text") or "")
+        try:
+            system, user, where = self.read(_planner.refine_question, plan_uid, text)
+            con = self._con()
+            try:
+                ask = _planner._choose(con, use)
+                out, by = ask(system, user, _planner.REFINE_SCHEMA)
+            finally:
+                con.close()
+            return self.write(_planner.refine_store, plan_uid, text, out, by, where)
+        except (_journal.ReaderUnavailable, ValueError) as ex:
+            raise SyncError(str(ex))
 
     def story_write(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """Slow, like a plan: the writer is asked without holding the lock."""
@@ -2317,6 +2337,17 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 try:
                     return self._send(200, sync.story_write(body))
                 except SyncError as ex:
+                    return self._send(400, {"error": str(ex)})
+            m = re.fullmatch(r"/plan/([0-9a-f]{32})/talk(/undo)?", self.path)
+            if m:
+                body = self._json()
+                if body is None:
+                    return
+                try:
+                    if m.group(2):
+                        return self._send(200, sync.write(_planner.refine_undo, m.group(1)))
+                    return self._send(200, sync.plan_talk(m.group(1), body))
+                except (SyncError, ValueError) as ex:
                     return self._send(400, {"error": str(ex)})
             m = re.fullmatch(r"/plan/([0-9a-f]{32})/(copy|planner)", self.path)
             if m:

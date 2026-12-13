@@ -404,7 +404,8 @@ def plans(con: sqlite3.Connection, only: Optional[str] = None) -> Dict[str, Any]
         h = json.loads(v)
         if h.get("deleted_at"):
             continue
-        heads[k[5:]] = dict(h, uid=k[5:], items=[], name=h.get("name") or _default_name(h.get("goals") or []))
+        heads[k[5:]] = dict({k2: v2 for k2, v2 in h.items() if k2 != "before"}, uid=k[5:], items=[],
+                            name=h.get("name") or _default_name(h.get("goals") or []), can_undo=bool(h.get("before")))
     tasks = {r[0]: {"uid": r[0], "due": r[1], "status": r[2]} for r in con.execute(
         "SELECT uid, due, status FROM tasks WHERE deleted_at IS NULL AND attrs LIKE '%\"plan_item\"%'")}
     for row in con.execute(
@@ -506,7 +507,7 @@ def copy(con: sqlite3.Connection, plan_uid: str, name: str = "") -> Dict[str, An
                     (_ids.uuid4().hex, new, "declined" if r[0] == "declined" else "draft", r[1], r[2], r[3], r[4],
                      r[5], r[6], json.dumps(a), now, now, "desktop"))
     base = h.get("name") or _default_name(h.get("goals") or [])
-    h2 = dict(h, at=now, name=(str(name or "").strip()[:80] or "%s (copy)" % base)[:80], copied_from=plan_uid)
+    h2 = dict({k: v for k, v in h.items() if k not in ("chat", "before")}, at=now, name=(str(name or "").strip()[:80] or "%s (copy)" % base)[:80], copied_from=plan_uid)
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", ("plan:" + new, json.dumps(h2)))
     con.commit()
     return dict(plans(con), made=new)
@@ -522,6 +523,153 @@ def remove(con: sqlite3.Connection, plan_uid: str) -> Dict[str, Any]:
     con.execute("UPDATE plan_items SET deleted_at=?, updated_at=? WHERE plan_uid=? AND deleted_at IS NULL", (now, now, plan_uid))
     con.commit()
     return plans(con)
+
+
+# ------------------------------------------------------------------ talking the plan over
+# The farmer talks a plan over with the planner: "move the jackfruit to the east edge", "fewer coffee shade trees",
+# "why vetiver?". The planner answers, and when asked to change something it returns the plan's open lines and its
+# readable parts again. Lines already added (planned plants on the farm) stay as they are; lines left out stay out.
+# One step back: the lines and parts before the last change are kept, and "Undo that change" brings them back.
+CHAT_KEEP = 40
+REFINE_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["reply", "changed"] + SCHEMA["required"],
+    "properties": {"reply": {"type": "string"}, "changed": {"type": "boolean"}, **SCHEMA["properties"]},
+}
+REFINE = """
+Now the farmer is talking this plan over with you. You get the plan as it stands and what has been said so far.
+- If they ask a question, answer it in "reply" (short, plain) and set "changed" to false; the other fields may then
+  repeat the plan as it is.
+- If they ask for a change, make it, say in "reply" what you changed in one to three sentences, set "changed" to true,
+  and return the whole plan again: overview, notes, years, months, avoid, and "items" = every line still to decide,
+  changed or not, plus any new ones. Never return the lines already added: they are on the farm. Don't bring back a
+  line that was left out unless the farmer asks.
+- Keep what the farmer didn't ask to change as it is, the points too.
+"""
+
+
+def _choose(con: sqlite3.Connection, use: str):
+    """The model to ask, as draft() chooses it: returns ask(system, user, schema) -> (answer, by)."""
+    from . import ai as _ai
+    _ai.require(con)
+    model, local = _journal.claude_model(con), _journal.get_local_model(con)
+
+    def ask(system: str, user: str, schema: Dict[str, Any]):
+        if use == "local" or (use == "auto" and _journal.get_model(con) == "local"):
+            if not local:
+                raise _journal.ReaderUnavailable("no computer model chosen in Settings")
+            return _local(local, schema)(system, user), "local:" + local
+        try:
+            return _claude(model, schema)(system, user), model
+        except _journal.ReaderUnavailable as first:
+            if use == "claude" or not local:
+                raise
+            try:
+                return _local(local, schema)(system, user), "local:" + local
+            except _journal.ReaderUnavailable as second:
+                raise _journal.ReaderUnavailable("%s; and %s" % (first, second)) from second
+    return ask
+
+
+def _line(row) -> Dict[str, Any]:
+    w, a = json.loads(row[3] or "{}"), json.loads(row[7] or "{}")
+    return {"what": row[1], "count": row[2], "layer": a.get("layer"), "area": w.get("area"),
+            "points": [{"x": round(p["x"], 1), "y": round(p["y"], 1)} for p in w.get("points") or []],
+            "spacing_m": w.get("spacing_m"), "season": row[4], "why": row[5], "goal": row[6], "guild": a.get("guild")}
+
+
+def refine_question(con: sqlite3.Connection, plan_uid: str, text: str) -> Tuple[str, str, Dict[str, Any]]:
+    """What the planner is told for one turn of the talk: (system, user, grid-and-head). Read only."""
+    text = str(text or "").strip()[:2000]
+    if not text:
+        raise ValueError("say what to change or ask")
+    h = _head(con, plan_uid)
+    grid, ctx = context(con)
+    rows = con.execute("SELECT status, what, count, where_json, season, why, goal, attrs FROM plan_items "
+                       "WHERE plan_uid=? AND deleted_at IS NULL ORDER BY fid", (plan_uid,)).fetchall()
+    now = {"overview": h.get("summary") or "", **{k: h.get(k) or [] for k in ("notes", "years", "months", "avoid")},
+           "lines_to_decide": [_line(r) for r in rows if r[0] == "draft"],
+           "lines_added_already": [_line(r) for r in rows if r[0] == "accepted"],
+           "lines_left_out": [{"what": r[1], "area": json.loads(r[3] or "{}").get("area")} for r in rows if r[0] == "declined"]}
+    talk = [{"who": m.get("role"), "said": m.get("text")} for m in (h.get("chat") or [])[-12:]]
+    user = ("The farm (metres from one corner):\n%s\n\nGoals:\n%s\n\nThe farmer's first note:\n<note>\n%s\n</note>\n\n"
+            "The plan as it stands:\n%s\n\nSaid so far:\n%s\n\nThe farmer now says:\n<said>\n%s\n</said>"
+            % (json.dumps(ctx, ensure_ascii=False), "\n".join("- " + GOALS.get(g, g) for g in h.get("goals") or []),
+               (h.get("note") or "")[:2000], json.dumps(now, ensure_ascii=False),
+               json.dumps(talk, ensure_ascii=False), text))
+    system = SYSTEM + ("\n" + PDC if designer(con).get("pdc") else "") + REFINE
+    return system, user, {"size": ctx["layout"]["size_m"], "areas": ctx["layout"]["areas"], "origin": [grid.lon0, grid.lat0]}
+
+
+def refine_store(con: sqlite3.Connection, plan_uid: str, text: str, out: Dict[str, Any], by: str,
+                 where: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep one turn: what was said, the answer, and (when changed) the new open lines and parts."""
+    h = _head(con, plan_uid)
+    now = _now()
+    reply = str(out.get("reply") or "").strip()[:3000] or ("Done." if out.get("changed") else "…")
+    changed = bool(out.get("changed")) and isinstance(out.get("items"), list)
+    chat = (h.get("chat") or []) + [{"role": "person", "text": str(text).strip()[:2000], "at": now}]
+    if changed:
+        grid = Grid(*where["origin"])
+        olds = [r[0] for r in con.execute("SELECT uid FROM plan_items WHERE plan_uid=? AND status='draft' AND deleted_at IS NULL",
+                                          (plan_uid,))]
+        h["before"] = {"items": olds, "summary": h.get("summary"),
+                       **{k: h.get(k) or [] for k in ("notes", "years", "months", "avoid")}}
+        if olds:
+            con.execute("UPDATE plan_items SET deleted_at=?, updated_at=? WHERE uid IN (%s)" % ",".join("?" * len(olds)),
+                        [now, now] + olds)
+        start = con.execute("SELECT COUNT(*) FROM plan_items WHERE plan_uid=? AND deleted_at IS NULL", (plan_uid,)).fetchone()[0]
+        names = {a["name"].lower(): a for a in where["areas"]}
+        # Small models send back lines already added or left out: those stay as they are, unless asked for by name.
+        key = lambda w: re.sub(r"\s*\(.*?\)", "", str(w or "")).strip().lower()
+        kept = {key(r[0]): r[1] for r in con.execute(
+            "SELECT what, status FROM plan_items WHERE plan_uid=? AND status IN ('accepted','declined') AND deleted_at IS NULL",
+            (plan_uid,))}
+        said = str(text).lower()
+        for i, it in enumerate(out.get("items") or []):
+            if not isinstance(it, dict) or not it.get("what"):
+                continue
+            k = key(it["what"])
+            if kept.get(k) == "accepted" or (kept.get(k) == "declined" and k not in said):
+                continue
+            pts = [p for p in (it.get("points") or []) if isinstance(p, dict) and _inside(where["size"], p)][:200]
+            a = names.get(str(it.get("area") or "").lower())
+            if not pts and a:
+                pts = [{"x": a["middle"][0], "y": a["middle"][1]}]
+            w = {"area": it.get("area"), "points": pts, "spacing_m": it.get("spacing_m"),
+                 "map": [list(grid.ll(p["x"], p["y"])) for p in pts]}
+            con.execute(
+                "INSERT INTO plan_items (uid, plan_uid, status, what, count, where_json, season, why, goal, attrs, "
+                "created_at, updated_at, device_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (_ids.uuid4().hex, plan_uid, "draft", str(it["what"])[:200], int(it.get("count") or len(pts) or 1),
+                 json.dumps(w), it.get("season"), it.get("why"), it.get("goal"),
+                 json.dumps({"layer": it.get("layer"), "guild": it.get("guild"), "order": start + i}), now, now, "planner"))
+        parts = _parts(out)
+        h.update(parts, summary=out.get("overview") or h.get("summary"))
+    chat.append({"role": "planner", "text": reply, "at": now, "by": by, "changed": changed})
+    h["chat"] = chat[-CHAT_KEEP:]
+    con.execute("UPDATE farm_meta SET value=? WHERE key=?", (json.dumps(h), "plan:" + plan_uid))
+    con.commit()
+    return plans(con, plan_uid)
+
+
+def refine_undo(con: sqlite3.Connection, plan_uid: str) -> Dict[str, Any]:
+    """Back to the lines and parts before the last change (one step)."""
+    h = _head(con, plan_uid)
+    b = h.pop("before", None)
+    if not b:
+        raise ValueError("nothing to undo")
+    now = _now()
+    con.execute("UPDATE plan_items SET deleted_at=?, updated_at=? WHERE plan_uid=? AND status='draft' AND deleted_at IS NULL",
+                (now, now, plan_uid))
+    for u in b.get("items") or []:
+        con.execute("UPDATE plan_items SET deleted_at=NULL, updated_at=? WHERE uid=? AND plan_uid=?", (now, u, plan_uid))
+    h.update({k: b.get(k) or [] for k in ("notes", "years", "months", "avoid")}, summary=b.get("summary"))
+    h["chat"] = (h.get("chat") or []) + [{"role": "planner", "text": "Undone: the plan is back as it was before that change.",
+                                          "at": now, "by": "undo", "changed": True}]
+    con.execute("UPDATE farm_meta SET value=? WHERE key=?", (json.dumps(h), "plan:" + plan_uid))
+    con.commit()
+    return plans(con, plan_uid)
 
 
 # ------------------------------------------------------------------ into the Planner

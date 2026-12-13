@@ -2,6 +2,15 @@
 
 ## Next
 
+**Talk a plan over with the planner (new).** A plan has a **💬 Talk it over** tab: ask why ("why these trees?") or
+ask for a change ("move the fruit trees closer to the house", "fewer plants that need watering"). The planner that
+drafted it answers; a change redraws the lines still to decide and the plan's overview, years and months, while lines
+already added stay on the farm. **Undo that change** goes one step back. The talk is kept with the plan.
+
+**Plan prints with close-ups (new).** Printing a plan now pictures the map sharp and page-shaped: the whole plan with
+numbered boxes, then a full page for each box, close up (about 140 m across), with the lines that have spots in it.
+Every number can be read in the field.
+
 **Farm assistant (new).** Say or type what happened ("paid Ravi and Selvi 600 each for weeding today, bought neem cake
 for 900") or ask ("how much did we spend on labour this month?"). It answers from the farm's records and drafts the
 entries (work and wages, expenses and sales, harvests, notes, to-dos done, switches) to check and **Save**; nothing is

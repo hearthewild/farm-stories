@@ -125,7 +125,7 @@ html[data-os="windows"] .sb-drag { height: 12px; }
 .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 button.big { padding: 10px 20px; font-size: 1.0312rem; }
 .plan-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 1.15fr); gap: var(--gap); align-items: start; }
-@container (max-width: 1100px) { .plan-body { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 1100px) { .plan-body { grid-template-columns: minmax(0, 1fr); } .plan-map { position: static; } }
 .plan-map { position: sticky; top: 12px; padding: 14px; }
 .planmap { width: 100%; height: auto; max-height: 78vh; display: block; }
 .pm-area polygon { fill: light-dark(rgba(47,125,79,.06), rgba(181,223,106,.06)); stroke: light-dark(rgba(47,125,79,.35), rgba(181,223,106,.3)); }
@@ -245,6 +245,19 @@ button.big { padding: 10px 20px; font-size: 1.0312rem; }
 .plan-rename input { flex: 1; min-width: 0; font: 600 1.25rem var(--sans); padding: 6px 10px; border-radius: 10px; border: 1px solid var(--brand); background: var(--card); color: var(--ink); }
 .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .plan-actions .danger { color: var(--warn, #b5484a); }
+.pt-talk { display: grid; gap: 10px; }
+.pt-log { display: flex; flex-direction: column; gap: 10px; max-height: 56vh; overflow: auto; padding: 4px 2px; }
+.pt-try { display: flex; flex-wrap: wrap; gap: 8px; }
+.pt-try .chip { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 7px 12px; font-size: .9062rem; text-align: left; }
+.pt-msg { max-width: 86%; padding: 10px 14px; border-radius: 16px; font: .9688rem/1.5 var(--sans); white-space: pre-wrap; }
+.pt-msg p { margin: 0; }
+.pt-msg small { display: block; margin-top: 4px; color: var(--muted); font: .7812rem var(--ui); }
+.pt-msg.pt-me { align-self: flex-end; background: var(--brand); color: var(--on-brand); border-bottom-right-radius: 4px; }
+.pt-msg.pt-ai { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.pt-msg.thinking { color: var(--muted); font-style: italic; }
+.pt-say { display: grid; gap: 8px; }
+.pt-say textarea { width: 100%; font: 1rem/1.45 var(--sans); padding: 10px 12px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--card); color: var(--ink); resize: vertical; }
+.pt-go { display: flex; justify-content: flex-end; gap: 8px; }
 .plan-said { margin: 6px 0 0; font: .9375rem/1.45 var(--ui); color: var(--brand); }
 .pl-task { font: .8438rem var(--ui); color: var(--muted); margin-left: auto; padding: 3px 10px; border-radius: 999px; background: light-dark(rgba(31,111,74,.08), rgba(181,223,106,.1)); }
 .pl-task.done { color: var(--brand); }
@@ -271,6 +284,10 @@ button.big { padding: 10px 20px; font-size: 1.0312rem; }
   .ps-notesgrid > div { break-inside: avoid; margin: 0 0 2mm; }
   .ps-months td, .ps-tasks td { font-size: 9pt; }
   .ps-avoid { margin: 4mm 0 0; font-size: 9pt; }
+  .ps-detail { break-before: page; display: flex; flex-direction: column; height: 248mm; }
+  .ps-detail img { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; border: .5pt solid #999; border-radius: 4px; }
+  .ps-dlines { display: flex; flex-wrap: wrap; gap: 2mm 5mm; margin: 2mm 0 0; font-size: 9pt; }
+  .ps-dlines span { white-space: nowrap; }
   .ps-notes { margin-top: 10mm; min-height: 30mm; border-top: .5pt solid #999; padding-top: 3mm; background: repeating-linear-gradient(transparent 0 7.5mm, #ccc 7.5mm 7.8mm); }
 }
 

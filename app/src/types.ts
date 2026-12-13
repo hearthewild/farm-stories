@@ -282,6 +282,8 @@ export type Plan = {
   // the readable parts (plans drafted from 12 Dec 2026; older ones have only the summary)
   notes?: { title: string; text: string }[]; years?: { when: string; steps: string[] }[]
   months?: { month: number; steps: string[] }[]; avoid?: { plant: string; why: string }[]
+  // talking the plan over with the planner (13 Dec 2026)
+  chat?: { role: 'person' | 'planner'; text: string; at: string; by?: string; changed?: boolean }[]; can_undo?: boolean
 }
 export type PlanLayout = {
   size_m: [number, number]

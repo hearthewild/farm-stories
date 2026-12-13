@@ -297,6 +297,9 @@ export const decidePlan = (s: Settings, uid: string, status: 'accepted' | 'decli
   call<Plans>(s, `/plan/item/${uid}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
 export const renamePlan = (s: Settings, uid: string, name: string) => call<Plans>(s, `/plan/${uid}`, { ...json({ name }), method: 'PUT' })
 export const copyPlan = (s: Settings, uid: string, name = '') => call<Plans & { made: string }>(s, `/plan/${uid}/copy`, json({ name }))
+/** Talk a plan over: the planner answers, or changes the plan's open lines (one step back with undoPlanTalk). */
+export const talkPlan = (s: Settings, uid: string, text: string, use: 'auto' | 'claude' | 'local') => call<Plans>(s, `/plan/${uid}/talk`, json({ text, use }))
+export const undoPlanTalk = (s: Settings, uid: string) => call<Plans>(s, `/plan/${uid}/talk/undo`, json({}))
 export const dropPlan = (s: Settings, uid: string) => call<Plans>(s, `/plan/${uid}`, { method: 'DELETE' })
 /** The plan's lines (all not left out, or the ones named) become Planner tasks, due when their season starts. */
 export const planToPlanner = (s: Settings, uid: string, items?: string[]) =>
