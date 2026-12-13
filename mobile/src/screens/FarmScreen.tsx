@@ -18,6 +18,14 @@ import { TalkCard } from './TalkCard'
 
 // today's order: engine/farmstories/boards.py PHONE
 const DEFAULT = ['score', 'about', 'talk', 'switches', 'score_parts', 'weather', 'tasks', 'harvests', 'work', 'money', 'water']
+// what each built-in card is called while arranging
+const NAMES: Record<string, string> = {
+  score: 'Nature score', about: 'About this farm', talk: 'Tell the farm', switches: 'Switches', score_parts: 'The score’s parts',
+  weather: 'Weather', tasks: 'What is due', harvests: 'Harvests', work: 'Work this month', money: 'Money', water: 'Water',
+}
+const cardName = (c: PhoneCard, g: Glance) => c.kind === 'builtin' ? NAMES[c.name ?? ''] ?? c.name ?? 'A card'
+  : c.title || (c.kind === 'note' ? 'A note' : (g.series?.[c.uid]?.series ?? []).map((x) => x.label).join(', ') || 'A chart or number')
+const builtin = (name: string): PhoneCard => ({ uid: 'builtin-' + name, kind: 'builtin', name })
 const BAND: Record<string, string> = { good: '#2d6a4f', fair: '#b08a1e', weak: '#c0622b', poor: '#9a3e1b' }
 const band = (b: string | undefined, c: Palette) => BAND[(b ?? '').toLowerCase()] ?? c.brand
 const n = (x: number | null | undefined, d = 0) => (x == null ? '—' : x.toLocaleString(undefined, { maximumFractionDigits: d }))
@@ -40,6 +48,10 @@ export function FarmScreen() {
   const [g, setG] = useState<Glance | null>(keptGlance())
   const [fresh, setFresh] = useState(false)
   const [ticked, setTicked] = useState<string[]>(tickedTasks())
+  // arranging this phone's Farm screen: the order being made, cards hidden while arranging, and the save in progress
+  const [arr, setArr] = useState<PhoneCard[] | null>(null)
+  const [hidden, setHidden] = useState<PhoneCard[]>([])
+  const [busy, setBusy] = useState('')
 
   useEffect(() => {           // at home: ask the computer now, and keep the answer for the field
     if (!live) return
@@ -210,14 +222,83 @@ export function FarmScreen() {
       )
     ),
   }
-  // the farm's order for this screen (arranged on the computer); today's order until it has been read
-  const order: PhoneCard[] = g.board ?? DEFAULT.map((name) => ({ uid: 'builtin-' + name, kind: 'builtin', name }))
+  // the farm's order for this screen (arranged on the computer), or this phone's own; today's order until it has been read
+  const order: PhoneCard[] = g.board ?? DEFAULT.map(builtin)
+
+  const startArrange = () => {
+    setArr(order)
+    setHidden(DEFAULT.filter((name) => !order.some((x) => x.kind === 'builtin' && x.name === name)).map(builtin))
+    setBusy('')
+  }
+  const move = (i: number, by: number) => setArr((a) => {
+    if (!a) return a
+    const j = i + by
+    if (j < 0 || j >= a.length) return a
+    const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b
+  })
+  const hide = (i: number) => { const x = arr![i]; setArr(arr!.filter((_, k) => k !== i)); setHidden((h) => [...h, x]) }
+  const show = (x: PhoneCard) => { setHidden((h) => h.filter((y) => y.uid !== x.uid)); setArr((a) => [...(a ?? []), x]) }
+  // saved as this phone's own order (the farm's layout and the other phones stay as they are); "farm" goes back to it
+  const save = async (back = false) => {
+    const p = pairing()
+    if (!p || !isLive()) { setBusy('Your computer needs to be in reach to save this. Try again at home.'); return }
+    setBusy('Saving…')
+    try {
+      await call(p.base, '/boards/layout', p.code, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ screen: 'phone', own: true, cards: back ? null : arr }) })
+      const x = await fetchGlance((path) => call(p.base, path, p.code))
+      keepGlance(x); setG(x); setFresh(true); setArr(null)
+    } catch (e) {
+      setBusy((e as Error).message)
+    }
+  }
+
+  if (arr) {
+    const btn = (label: string, onPress: () => void, off = false) => (
+      <Pressable key={label} disabled={off} onPress={onPress} hitSlop={6}
+        style={({ pressed }) => [{ minWidth: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: c.wash, paddingHorizontal: 10 }, (off || pressed) && { opacity: 0.35 }]}>
+        <Text style={{ color: c.brand, fontWeight: '700', fontSize: 16 }}>{label}</Text>
+      </Pressable>
+    )
+    return (
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 48 }}>
+        <Text style={s.cardTitle}>Arrange this phone’s Farm screen</Text>
+        <Text style={s.hint}>Move cards up or down, or hide them. This changes only this phone; the farm’s own layout is made on the computer.</Text>
+        {arr.map((x, i) => (
+          <View key={x.uid} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 }]}>
+            <Text style={[s.body, { flex: 1 }]} numberOfLines={2}>{cardName(x, g)}</Text>
+            {btn('↑', () => move(i, -1), i === 0)}
+            {btn('↓', () => move(i, 1), i === arr.length - 1)}
+            {btn('Hide', () => hide(i))}
+          </View>
+        ))}
+        {hidden.length > 0 && <Text style={[s.label, { marginTop: 8 }]}>Hidden</Text>}
+        {hidden.map((x) => (
+          <View key={x.uid} style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, opacity: 0.8 }]}>
+            <Text style={[s.body, { flex: 1 }]} numberOfLines={2}>{cardName(x, g)}</Text>
+            {btn('Show', () => show(x))}
+          </View>
+        ))}
+        {busy ? <Text style={s.hint}>{busy}</Text> : null}
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+          <View style={{ flex: 1 }}><HeroButton main label="Save" onPress={() => save()} /></View>
+          <Pressable onPress={() => setArr(null)} style={({ pressed }) => [{ flex: 1, borderRadius: 999, borderWidth: 1.5, borderColor: c.brand, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.6 }]}>
+            <Text style={{ color: c.brand, fontWeight: '700', fontSize: 16 }}>Cancel</Text>
+          </Pressable>
+        </View>
+        {g.boardOwn && <Pressable onPress={() => save(true)}><Text style={s.link}>Use the farm’s layout again ›</Text></Pressable>}
+      </ScrollView>
+    )
+  }
+
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
       {order.map((card, i) => card.kind === 'builtin'
         ? <Fragment key={card.uid}>{parts[card.name ?? ''] ?? null}</Fragment>
         : <BoardCard key={card.uid} card={card} data={g.series?.[card.uid]} i={i} currency={g.money?.currency} />)}
-
+      <Pressable onPress={startArrange} style={({ pressed }) => [{ alignSelf: 'center', paddingVertical: 10 }, pressed && { opacity: 0.6 }]}>
+        <Text style={s.link}>✏️ Arrange this screen{g.boardOwn ? ' (this phone’s own order)' : ''}</Text>
+      </Pressable>
     </ScrollView>
   )
 }

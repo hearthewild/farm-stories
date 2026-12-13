@@ -56,7 +56,7 @@ export function Chart({ data, kind = 'line', height = 170, compact = false }: {
           {many && data.series.map((s, i) => (
             <span key={i}><i className={`sw s${(i % SLOTS) + 1}`} aria-hidden />{seriesName(s)}</span>
           ))}
-          {!compact && <button className="link" onClick={() => setTable(!table)}>{table ? 'Hide the numbers' : 'Show the numbers'}</button>}
+          {!compact && <button className="link no-print" onClick={() => setTable(!table)}>{table ? 'Hide the numbers' : 'Show the numbers'}</button>}
         </div>
       )}
       {table && <NumbersTable data={data} />}

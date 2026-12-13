@@ -193,3 +193,14 @@ class RouteTest(Farm):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NasaUnknownTest(unittest.TestCase):
+    def test_no_nasa_record_is_not_a_nought(self):
+        import sqlite3 as _sq
+        from farmstories import series as S
+        con = _sq.connect(":memory:")
+        con.execute("CREATE TABLE farm_meta (key TEXT PRIMARY KEY, value TEXT)")
+        d = S.query(con, {"series": [{"key": "nasa.rain"}], "from": "2026-01-01", "to": "2026-03-31", "step": "month"})
+        self.assertEqual([p[1] for p in d["series"][0]["points"]], [None, None, None])
+        self.assertIsNone(d["series"][0]["total"])

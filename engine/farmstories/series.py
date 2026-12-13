@@ -134,8 +134,10 @@ class Series:
     def __init__(self, key: str, label: str, unit: str, group: str, how: str, *, money: bool = False,
                  hows: Iterable[str] = ("sum", "avg", "min", "max", "count", "last"), by: Iterable[str] = (),
                  read: Optional[Callable[..., Iterable[Point]]] = None, reading: Optional[Dict[str, Any]] = None,
-                 about: str = "") -> None:
+                 about: str = "", measured: bool = False) -> None:
         self.key, self.label, self.unit, self.group, self.how, self.money = key, label, unit, group, how, money
+        # measured: a reading of the world (as NASA's rain), where a step with nothing is "not known", never a nought
+        self.measured = measured or reading is not None
         self.hows, self.by, self._read, self.reading, self.about = tuple(hows), tuple(by), read, reading, about
 
     def info(self) -> Dict[str, Any]:
@@ -293,10 +295,10 @@ def catalog(con: sqlite3.Connection) -> List[Series]:
     names = _names(con)
     work_days = "coalesce(days, hours / 8.0)"
     out: List[Series] = _station_series() + [
-        Series("nasa.rain", "Rain (NASA, since 1981)", "mm", "Weather", "sum", read=_nasa(0),
+        Series("nasa.rain", "Rain (NASA, since 1981)", "mm", "Weather", "sum", read=_nasa(0), measured=True,
                about="NASA POWER's daily rain for the farm's place"),
-        Series("nasa.tmax", "Hottest of the day (NASA)", "°C", "Weather", "max", read=_nasa(1)),
-        Series("nasa.tmin", "Coolest of the day (NASA)", "°C", "Weather", "min", read=_nasa(2)),
+        Series("nasa.tmax", "Hottest of the day (NASA)", "°C", "Weather", "max", read=_nasa(1), measured=True),
+        Series("nasa.tmin", "Coolest of the day (NASA)", "°C", "Weather", "min", read=_nasa(2), measured=True),
         Series("money.spent", "Spent", "money", "Money", "sum", money=True,
                by=("category", "supplier", "crop", "area"),
                read=_records("expenses", "day", "amount", "kind='expense'",
@@ -618,7 +620,7 @@ def query(con: sqlite3.Connection, spec: Dict[str, Any], today: Optional[dt.date
                 vals.setdefault(b, []).append(v)
             points = [[_label(b, step), _rnd(_combine(how, vals.get(b, [])))] for b in buckets]
             total = _combine(how, [v for _, v in raw]) if raw else None
-        if how in ("sum", "count", "distinct") and s.reading is None:   # nothing recorded in a step is a nought
+        if how in ("sum", "count", "distinct") and not s.measured:   # nothing recorded in a step is a nought
             points = [[p[0], 0.0 if p[1] is None else p[1]] for p in points]
         if how == "count" and total is None:
             total = 0.0

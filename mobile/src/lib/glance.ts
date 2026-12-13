@@ -20,6 +20,7 @@ export type Glance = {
   about?: { title: string; text: string; show: boolean }
   // the farm's layout for the phones' Farm screen (arranged on the computer), and each data card's numbers
   board?: PhoneCard[]
+  boardOwn?: boolean        // this phone keeps its own order (arranged on the phone)
   series?: Record<string, CardData>
 }
 
@@ -99,6 +100,7 @@ export async function fetchGlance(get: Get): Promise<Glance> {
   if (water?.land) g.water = { kept_pct: water.land.kept_pct, rain_mm: water.land.rain_mm, normal_mm: water.land.normal_mm, stored_l: water.storage?.built_l }
   if (Array.isArray(boards?.phone?.cards)) {
     g.board = boards.phone.cards
+    g.boardOwn = !!boards.phone.own
     const data = g.board!.filter((c) => ['number', 'chart', 'table', 'gauge'].includes(c.kind) && c.series?.length)
     const got = await Promise.all(data.map((c) => safe(cardData(get, c))))
     g.series = Object.fromEntries(data.map((c, i) => [c.uid, got[i]]).filter(([, v]) => v)) as Record<string, CardData>

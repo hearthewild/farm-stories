@@ -46,7 +46,7 @@ FILE_NAME = "Sunbird Hollow (demo).gpkg"
 DEVICE = "demo"
 # Raise when the demo gains something people should see at once (pictures, the write-up): the app makes a demo farm made
 # by an older version again, without waiting for --refresh's days.
-VERSION = 3
+VERSION = 4
 OWNER = "Asha"
 # Made up for the demo: a hillside in the coffee country of the Western Ghats, about 940 m up. Not anyone's farm.
 LAT0, LON0, ALT_M = 12.9137, 75.8264, 940
@@ -679,8 +679,8 @@ class _Farm:
         _boards.save_layout(con, {"screen": "phone", "cards": phone})
         _boards.save_report(con, {"uid": "demo-monsoon", "title": "Rain and harvests", "period": "this_year", "blocks": [
             {"kind": "heading", "text": "The rain"},
-            {"kind": "note", "text": "The farm's own rain gauge beside NASA's record for this spot since 1981, month by month."},
-            {"kind": "chart", "size": 3, "series": [{"key": "station.rain"}, {"key": "nasa.rain"}], "step": "month", "chart": "bar"},
+            {"kind": "note", "text": "The farm's own rain gauge, month by month. (On a real farm, NASA's record for its place since 1981 can go beside it: the demo stays offline.)"},
+            {"kind": "chart", "size": 3, "series": [{"key": "station.rain"}], "step": "month", "chart": "bar"},
             {"kind": "heading", "text": "What came in"},
             {"kind": "chart", "size": 2, "title": "Harvest by month", "series": [{"key": "harvest.kg"}], "step": "month", "chart": "bar"},
             {"kind": "number", "size": 1, "title": "Days of work", "series": [{"key": "work.days"}]},

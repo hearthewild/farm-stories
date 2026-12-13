@@ -35,6 +35,11 @@ work, money, water) are drawn on the computer as their names; move them, hide th
 table, gauge or note. The phone shows them in that order, one under another. Each card's numbers are read with the rest
 of the farm at every sync, so they show in the field too, with "as of your last sync".
 
+A phone can also keep **its own order**: at the bottom of its Farm screen, **✏️ Arrange this screen** lists the cards
+with ↑ ↓ to move them and **Hide** to leave one out (hidden ones can be shown again). **Save** keeps that order for this
+phone only; the farm's layout and the other phones stay as they are. **Use the farm’s layout again** goes back. Saving
+needs the computer (or the farm's server) in reach; adding new charts stays on the computer.
+
 ## Reports you build
 
 On **Reports**, under **Your reports**:

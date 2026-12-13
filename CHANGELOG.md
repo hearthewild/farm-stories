@@ -5,7 +5,8 @@
 **A dashboard you arrange (new).** Home is now cards you can move, widen, hide and add to: a chart, a number, a
 table, a gauge or a note from any number the farm keeps (weather, rain, money by category, wages, harvests, water,
 tanks, soil, compost, birds, solar, any linked sensor), over any stretch of time. The farm's layout is shared by every
-device; a computer can keep its own. Every change can be undone. See docs/DASHBOARD.md.
+device; a computer can keep its own, and so can a phone (arranged on the phone: move cards up or down, hide them).
+Every change can be undone. See docs/DASHBOARD.md.
 
 **Reports you build (new).** On Reports, make your own from headings, your words, any chart, number or table, and
 whole built-in reports, over any stretch of time, or start from a built-in one with "Copy and change". Printed like the
