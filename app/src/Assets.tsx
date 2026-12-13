@@ -3,7 +3,7 @@
 // itself; what it is worth now is worked out from its working life.
 import { useState } from 'react'
 import { addMoney, addReceipt, changeBook, type BookRow, type Settings } from './farm'
-import { inr } from './lib/money'
+import { inr, useMoney } from './lib/money'
 import { cap, DocChips, niceDay, num, RecordForm, removeRecord, Tile, usePlaces, useWork, type Field } from './Register'
 import { localDay } from './lib/day'
 import { ask } from './lib/ask'
@@ -42,6 +42,8 @@ function LandRates({ settings, x, onChange }: { settings: Settings; x: Asset; on
   const [rate, setRate] = useState('')
   const [err, setErr] = useState('')
   const pts = x.rates?.points ?? []
+  // The farm's own currency (Settings › Money), not always rupees; rates are still kept a square foot.
+  const sym = useMoney(settings).sym
   if (x.kind !== 'land') return null
   const typed = ((x.attrs as { rates?: { day: string; rate: number }[] } | undefined)?.rates) ?? []
   const save = (body: Record<string, unknown>) => changeBook(settings, 'assets', x.uid, { attrs: body }).then(() => { setRate(''); setErr(''); onChange() }).catch((e: Error) => setErr(e.message))
@@ -58,20 +60,20 @@ function LandRates({ settings, x, onChange }: { settings: Settings; x: Asset; on
       <div className="lr-head"><b>Land rate over time</b>{x.rates?.overall_yearly_pct != null && <span className="tag">{pct(x.rates.overall_yearly_pct)} a year since {niceDay(pts[0].day)}</span>}</div>
       {pts.length > 1 && (
         <svg viewBox={`0 0 ${W} ${H}`} className="lr-chart" role="img" aria-label="Rate per square foot over time">
-          {[0, 0.5, 1].map((f) => <g key={f}><line x1={P} x2={W - P} y1={Y(max * f / 1.1)} y2={Y(max * f / 1.1)} className="grid" /><text x={P - 4} y={Y(max * f / 1.1) + 4} textAnchor="end">₹{Math.round(max * f / 1.1)}</text></g>)}
+          {[0, 0.5, 1].map((f) => <g key={f}><line x1={P} x2={W - P} y1={Y(max * f / 1.1)} y2={Y(max * f / 1.1)} className="grid" /><text x={P - 4} y={Y(max * f / 1.1) + 4} textAnchor="end">{sym}{Math.round(max * f / 1.1)}</text></g>)}
           <polyline points={pts.map((p) => `${X(p.day)},${Y(p.rate)}`).join(' ')} className="line" />
           {pts.map((p, i) => <g key={i}><circle cx={X(p.day)} cy={Y(p.rate)} r={4} className={p.bought ? 'bought' : 'dot'} />
             <text x={X(p.day)} y={H - 6} textAnchor={i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}>{tick(p.day)}</text>
             {i > 0 && p.yearly_pct != null && <text x={(X(p.day) + X(pts[i - 1].day)) / 2} y={(Y(p.rate) + Y(pts[i - 1].rate)) / 2 - 8} textAnchor="middle" className="g">{pct(p.yearly_pct)}/yr</text>}</g>)}
         </svg>
       )}
-      {pts.length > 0 && <table className="lr-table"><thead><tr><th>Date</th><th className="n">₹ a sq ft</th><th className="n">Change</th><th className="n">Per year</th><th /></tr></thead>
+      {pts.length > 0 && <table className="lr-table"><thead><tr><th>Date</th><th className="n">{sym} a sq ft</th><th className="n">Change</th><th className="n">Per year</th><th /></tr></thead>
         <tbody>{pts.map((p, i) => <tr key={i}><td>{niceDay(p.day)}{p.bought ? <span className="hint"> · bought (all paid ÷ area)</span> : ''}</td>
           <td className="n"><b>{p.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b></td><td className="n">{pct(p.change_pct)}</td><td className="n">{pct(p.yearly_pct)}</td>
           <td className="no-print">{!p.bought && <button className="ghost small" onClick={async () => { if (await ask(`Remove the rate of ${niceDay(p.day)}?`, 'Remove')) void save({ rates: typed.filter((r) => r.day !== p.day), rate_sqft: null, rate_on: null }) }}>Remove</button>}</td></tr>)}</tbody></table>}
       <div className="row lr-add no-print">
         <label>Rate on <input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
-        <label>₹ a sq ft <input type="number" step="any" min="0" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="220" /></label>
+        <label>{sym} a sq ft <input type="number" step="any" min="0" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="220" /></label>
         <button className="ghost small" disabled={!rate || !x.sqft} onClick={() => void save({ rate_sqft: Number(rate), rate_on: day })}>Add this rate</button>
         {!x.sqft && <span className="hint">Give the land's area first (Edit).</span>}
       </div>
@@ -133,6 +135,7 @@ export function AssetsPage({ settings, live }: { settings: Settings; live: boole
   const places = usePlaces(settings)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
   const [showRetired, setShowRetired] = useState(true)
+  const sym = useMoney(settings).sym
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to see its machines and buildings.</p></div>
   if (!a) return <div className="page"><p className="hint">{err || 'Loading…'}</p></div>
   const t = a.totals
@@ -148,7 +151,7 @@ export function AssetsPage({ settings, live }: { settings: Settings; live: boole
     { key: 'life_years', label: 'Working life (years)', type: 'number', hint: 'For what it is worth now and what it costs a year.' },
     { key: 'retired_on', label: 'Retired on', type: 'date' },
     { key: 'acres', label: 'Land: area (acres)', type: 'number', attr: true },
-    { key: 'rate_sqft', label: "Land: today's rate (₹ a sq ft)", type: 'number', attr: true, hint: 'What land here sells for now. Its worth = area × rate.' },
+    { key: 'rate_sqft', label: `Land: today's rate (${sym} a sq ft)`, type: 'number', attr: true, hint: 'What land here sells for now. Its worth = area × rate.' },
     { key: 'rate_on', label: 'Land: rate as of', type: 'date', attr: true, hint: 'A new date adds to the rate history; older rates are kept.' },
     { key: 'hp', label: 'Pump power (HP)', type: 'number', attr: true }, { key: 'kwp', label: 'Solar size (kWp, all panels)', type: 'number', attr: true },
     { key: 'kwh', label: 'Battery size (kWh each)', type: 'number', attr: true }, { key: 'units', label: 'How many', type: 'number', attr: true },

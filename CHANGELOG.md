@@ -1,6 +1,6 @@
 # What changed
 
-## Next
+## 0.9.6 (beta)
 
 **Switches without Home Assistant, and sensors that steer the watering (new).** The farm can talk straight to
 ESPHome and Tasmota relay and sensor boards through an MQTT broker; they show up by themselves. A wet soil probe in
@@ -17,6 +17,12 @@ and never hours late after a power cut.
 phone and watch the header tank and the soil moisture move, with the same safety rules and log as real switches, and
 nothing real switched. Also a solar inverter running the pump, organic (PGS-India) and Bird Friendly certification
 goals, map history, and satellite pictures of the land since 2016 that show without going online.
+
+**Land in acres, roods and perches (new).** Settings › Units › Land has "acres, roods and perches" (4 roods, 160
+perches to the acre), as in Sri Lanka and older records: "2 acres 1 rood 10 perches". (#3)
+
+**Fixed: land rates always said ₹.** The land rate, its chart and "Add this rate" now show the farm's own currency
+(Settings › Money). (#2)
 
 **Fixed: the Switches page was squeezed into a column one word wide.** Its page style shared a name with the map
 legend's colour swatches.

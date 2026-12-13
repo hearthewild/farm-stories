@@ -2,12 +2,13 @@
 // shown changes.
 import { useEffect, useState } from 'react'
 
-export type Land = 'acre_cent' | 'acre' | 'ha' | 'm2' | 'gunta' | 'sqft'
+export type Land = 'acre_cent' | 'acre' | 'ha' | 'm2' | 'gunta' | 'acre_rood' | 'sqft'
 export type Units = { rain: 'mm' | 'in'; temp: 'C' | 'F'; length: 'm' | 'ft'; area: Land; volume: 'L' | 'gal'; wind: 'kmh' | 'mph' | 'ms' }
 export const METRIC: Units = { rain: 'mm', temp: 'C', length: 'm', area: 'acre_cent', volume: 'L', wind: 'kmh' }
 export const IMPERIAL: Units = { rain: 'in', temp: 'F', length: 'ft', area: 'acre', volume: 'gal', wind: 'mph' }
 // Ways of saying how big a piece of land is. Acres and cents (100 cents to the acre) is how land is spoken of in much
-// of South India; guntas (40 to the acre) in Karnataka and Telangana records.
+// of South India; guntas (40 to the acre) in Karnataka and Telangana records; roods and perches (4 roods, 160 perches
+// to the acre) in Sri Lanka and older records elsewhere.
 export const ACRE_M2 = 4046.8564224
 export const LAND_UNITS: { key: Land; label: string; short: string }[] = [
   { key: 'acre_cent', label: 'acres and cents', short: 'acres + cents' },
@@ -15,6 +16,7 @@ export const LAND_UNITS: { key: Land; label: string; short: string }[] = [
   { key: 'ha', label: 'hectares (ha)', short: 'ha' },
   { key: 'm2', label: 'square metres (m²)', short: 'm²' },
   { key: 'gunta', label: 'acres and guntas', short: 'acres + guntas' },
+  { key: 'acre_rood', label: 'acres, roods and perches', short: 'acres + roods + perches' },
   { key: 'sqft', label: 'square feet', short: 'sq ft' },
 ]
 export const CHOICES: { key: keyof Units; label: string; opts: [string, string][] }[] = [
@@ -75,6 +77,15 @@ export function land(m2: number, unit: Land): string {
   if (unit === 'sqft') return `${n(m2 * 10.7639)} sq ft`
   if (unit === 'ha') return `${n(m2 / 10000, m2 < 10000 ? 3 : 2)} ha`
   const acres = m2 / ACRE_M2
+  if (unit === 'acre_rood') {
+    // 1 acre = 4 roods = 160 perches; perches to one decimal, carried up when they round to a whole rood or acre.
+    let tenths = Math.round(acres * 1600)
+    const whole = Math.floor(tenths / 1600); tenths -= whole * 1600
+    const roods = Math.floor(tenths / 400); const perches = (tenths - roods * 400) / 10
+    const say = (v: number, one: string, many: string) => `${n(v, 1)} ${v === 1 ? one : many}`
+    const parts = [whole ? say(whole, 'acre', 'acres') : '', roods ? say(roods, 'rood', 'roods') : '', perches ? say(perches, 'perch', 'perches') : '']
+    return parts.filter(Boolean).join(' ') || '0 perches'
+  }
   if (unit === 'acre') return `${n(acres, acres < 1 ? 3 : 2)} acres`
   const per = unit === 'gunta' ? 40 : 100
   const word = unit === 'gunta' ? ['gunta', 'guntas'] : ['cent', 'cents']
