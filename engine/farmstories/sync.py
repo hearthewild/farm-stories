@@ -3,6 +3,9 @@
 The computer runs `python -m farmstories serve FARM.gpkg`. It prints a pairing
 code. The phone sends that code with every request.
 
+Most routes live in modules of their own (ROUTES below; docs/DEVELOPING.md, "Routes"), each listing its paths; the
+list below is the engine's overview.
+
   GET  /sync/hello                 who is this (farm name); no code needed
   GET  /sync/plants                living plants with labels and positions, for
                                    the phone's offline plant picker (threatened
@@ -1673,7 +1676,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             if _talk.handle_post(sync, self, self.path, copy) or _whatsapp.handle_post(sync, self, self.path.split("?")[0], copy):
                 return
-            device = str(self.headers.get("X-Device", "desktop"))[:64]
             m = re.fullmatch(r"/sync/devices/([0-9A-Za-z_.:-]{4,64})/name", self.path)
             if m:  # the farmer names a phone ("Asha's phone")
                 body = self._json()

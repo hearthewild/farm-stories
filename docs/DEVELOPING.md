@@ -44,6 +44,53 @@ cd engine && .venv/bin/python -m unittest discover -s tests -t .
 
 Tests use made-up farms only. Never put a real farm's name, places, people or codes in a test or a commit.
 
+### Routes
+
+`engine/farmstories/sync.py` is the engine's web server: it checks every request (the pairing code in `_authed()`,
+the device's role in `_gate()`) and answers it with `_send()`. The routes themselves live in modules of their own,
+one per part of the farm. Each module's opening comment lists its paths.
+
+| Module | Routes |
+|---|---|
+| `taskroutes.py` | the Planner's tasks: `/tasks…` |
+| `journalroutes.py` | the journal: `/journal…` (not offline AI) |
+| `waterroutes.py` | water works, terrain, catchments, rain harvesting: `/water…` |
+| `moneyroutes.py` | bills and sales, currency, the farmer's numbers: `/expenses…`, `/money`, `/farm/numbers`, `/farm/costs` |
+| `certroutes.py` | certification and inspection: `/certs…`, `/inspection…` |
+| `maproutes.py` | the map's shapes, areas and fields, outlines from files, K-GIS, the farm's place, satellite pictures: `/map…`, `/sync/shapes`, `/farm/location`, `/places/search`, `/farm/satellite…` |
+| `landroutes.py` | drone maps, contours and elevation: `/map/drone…`, `/map/contours`, `/map/elevation…` |
+| `docroutes.py` | the farm's papers and the vault: `/docs…`, `/vault…`, `/land` |
+| `backuproutes.py` | backups and email alerts: `/backup…`, `/mail…` |
+| `airoutes.py` | AI settings, offline AI, the Claude Desktop connector, the farmOS import (the farm's computers only): `/ai…`, `/journal/offline-ai…`, `/claude/…`, `/import/farmos` |
+| `planroutes.py` | Plan my farm, the farm's story, the Planner chat: `/plan…`, `/designer`, `/story…`, `/assistant…` |
+| `bookroutes.py` | the working registers and their sums: `/book…`, `/work…` |
+| `plantroutes.py` | plants, nicknames, soil and harvests: `/plants…`, `/sync/names`, `/soil…`, `/harvest/insights` |
+| `natureroutes.py` | sightings, iNaturalist, Hear The Wild, the nature score: `/sources…`, `/farm/sightings`, `/farm/kind…`, `/farm/nature`, … |
+| `weatherroutes.py` | weather, the station's settings, bird sources, solar: `/farm/weather`, `/weather…`, `/station…`, `/birds`, `/forecast`, `/seasons`, `/solar…` |
+| `controls.py`, `approvals.py`, `series.py`, `boards.py`, `talk.py`, `whatsapp.py`, `homecopy.py` | switches, workers' entries waiting for the owner's OK, dashboards and reports, the farm assistant, WhatsApp, the farm's home and its copies (called by name in sync.py, before the others) |
+
+What stays in sync.py: the sync itself (`/sync/hello`, `/sync/plants`, `/sync/events`, `/sync/media/…`,
+`/sync/status`, devices and roles), Recent changes and undo (`/changes…`), `/farm/all.json`, `/farm/media/…`, and the
+weather station's uploader (`/station/upload…`, which has its own key instead of the pairing code).
+
+To add a group, make `engine/farmstories/<name>routes.py` with any of
+
+```python
+def handle_get(sync, h, url) -> bool:       # url = urlsplit(path): url.path, url.query
+def handle_post(sync, h, path) -> bool:     # path = the request's path with its query
+def handle_put(sync, h, path) -> bool:
+def handle_delete(sync, h, path) -> bool:
+```
+
+each answering its own paths with `h._send(status, body)` and returning True, and False for any other path. Then
+import it in sync.py and add it to `ROUTES`. `sync` is the `FarmSync` (`sync.read(fn, …)`, `sync.write(fn, …)`); `h`
+is the request: `h._json()` reads a JSON body (None when it has already answered 400), `h._body(limit)` a file,
+`h.headers`, `h._vault_dir()`, `h._here()` (this computer itself), `h.on_server` and `h.is_copy`. For something only
+the farm's computers may do (never a phone), start with `if not h._computers_only("…why…"): return True`: it answers
+403 for anyone else. Saving requests are recorded for undo, and a worker's phone is refused what its role may not see,
+before any module is asked; a new path a worker may use goes in `roles.py`. Two modules must not answer the same path:
+modules are asked in the order of `ROUTES`. Test new routes through the server, as `tests/test_sync.py` does.
+
 ## The desktop app
 
 ```bash

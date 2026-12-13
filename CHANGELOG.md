@@ -2,6 +2,12 @@
 
 ## Next
 
+**For developers: the engine's routes are in modules by part of the farm.** sync.py, the engine's web server, had
+grown past 2,600 lines with about 160 routes in it. Now it checks each request and hands it to one of fourteen route
+modules (tasks, journal, water, money, certification, map, papers, backups, AI, plans, registers, plants, nature,
+weather); nothing the apps see changes. docs/DEVELOPING.md, "Routes", says where each group lives and how to add one
+(#40).
+
 - **A user guide with a picture for every step:** <https://hearthewild.github.io/farm-stories/guide/>. Installing,
   a first look round, the phone, Home and your dashboard, the journal, the farm assistant, the planner, the map, water
   and weather, nature, harvests, work and wages, money, reports, who may see what, and approving workers' entries.
