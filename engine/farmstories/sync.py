@@ -201,7 +201,6 @@ from . import web as _web
 from . import plants as _plants
 from . import survival as _survival
 from . import plantdb as _plantdb
-from . import placesearch as _placesearch
 from . import changes as _changes
 from . import animals as _animals
 from . import soil as _soil
@@ -227,18 +226,13 @@ from . import assistant as _assistant
 from . import mail as _mail
 from . import guidelines as _guidelines
 from . import inspection as _inspection
-from . import location as _location
 from . import book as _book
 from . import farmwork as _fw
-from . import shapes as _shp
-from . import boundary as _boundary
-from . import kgis as _kgis
-from . import mapedit as _medit
-from . import groves as _groves
 from smtplib import SMTPException as smtplib_errors
 from . import terrain as _terrain
 from . import docread as _docread
 from . import taskroutes as _taskroutes
+from . import maproutes as _maproutes
 from . import certroutes as _certroutes
 from . import moneyroutes as _moneyroutes
 from . import waterroutes as _waterroutes
@@ -279,7 +273,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes)
+ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives
@@ -1684,14 +1678,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_solar.day, d))
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            if url.path == "/farm/satellite":
-                return self._send(200, sync.satellite())
-            m = re.fullmatch(r"/farm/satellite/img/((?:picture|greenness)-\d{4}-\d{2}-\d{2}\.png)", url.path)
-            if m:
-                f = os.path.join(sync._sat_dir(), m.group(1))
-                if not os.path.exists(f):
-                    return self._send(404, {"error": "no such picture"})
-                return self._send_file(f, "image/png")
             if url.path == "/docs/to-check":
                 return self._send(200, {"papers": sync.read(_docread.to_check, self._vault_dir())})
             if url.path == "/soil":
@@ -1758,28 +1744,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/plants/register":  # every plant, one row each, for the plants report
                 yr = (parse_qs(url.query).get("year") or [""])[0]
                 return self._send(200, sync.read(lambda c: _plants.register(c, int(yr) if yr.isdigit() else None)))
-            if url.path == "/map/kinds":
-                return self._send(200, _shp.kinds())
-            if url.path == "/map/groves":  # groves suggested from the plants or the lie of the land; nothing is saved
-                q = parse_qs(url.query)
-                by = "land" if (q.get("by") or [""])[0] == "land" else "plants"
-                rep = [u for u in (q.get("replace") or [""])[0].split(",") if re.fullmatch(r"[0-9a-zA-Z_-]{6,64}", u)]
-                return self._send(200, sync.read(lambda c: _groves.suggest(c, sync.media_dir, by, rep)))
-            if url.path == "/map/areas":
-                return self._send(200, sync.read(_medit.area_tree))
-            if url.path == "/map/timeline":
-                return self._send(200, sync.read(_medit.timeline))
-            m = re.fullmatch(r"/map/shape/(areas|spots|lines)/([0-9a-zA-Z_-]{6,64})", url.path)
-            if m:
-                try:
-                    return self._send(200, sync.read(_medit.shape_info, m.group(1), m.group(2)))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-            m = re.fullmatch(r"/map/fields/([0-9a-zA-Z_-]{1,40})", url.path)
-            if m:
-                return self._send(200, {"fields": sync.read(_medit.fields, m.group(1))})
-            if url.path == "/farm/location":
-                return self._send(200, sync.read(_location.get))
             m = re.match(r"^/(book|work)/([a-z_]+)$", url.path)
             if m:
                 q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -1843,11 +1807,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.read(lambda con: _connector.read(con, part, **kw)))
                 except _journal.ReaderUnavailable as ex:
                     return self._send(403, {"error": str(ex), "ai_off": True})
-            if url.path == "/places/search":  # find a village or town by name, for the map (sends only the words)
-                try:
-                    return self._send(200, {"places": _placesearch.search((parse_qs(url.query).get("q") or [""])[0])})
-                except _placesearch.PlaceSearchError as ex:
-                    return self._send(400, {"error": str(ex)})
             if url.path == "/soil/advice":  # what to grow, area by area, and where each number came from
                 if sync.read(lambda c: _cropfit.climate(c)["source"]) is None:
                     try:
@@ -2017,86 +1976,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     # decoding runs between short writes, so saves elsewhere don't wait for it
                     return self._send(200, _solar.run_import(sync.write, str(body.get("folder") or "")))
                 except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path == "/farm/satellite/update":
-                return self._send(202, sync.satellite_update())
-            if self.path == "/map/export":
-                # The map's table (CSV) or the shapes shown (GeoJSON), saved beside the farm file (<farm>.exports/).
-                body = self._json()
-                if body is None:
-                    return
-                ext = body.get("ext") if body.get("ext") in ("csv", "geojson") else None
-                name = re.sub(r"[^0-9A-Za-z_-]+", "-", str(body.get("name") or "farm-map")).strip("-")[:60] or "farm-map"
-                text = body.get("text")
-                if not ext or not isinstance(text, str) or len(text) > 20_000_000:
-                    return self._send(400, {"error": "nothing to save"})
-                folder = os.path.splitext(sync.farm_path)[0] + ".exports"
-                os.makedirs(folder, exist_ok=True)
-                path = os.path.join(folder, "%s.%s" % (name, ext))
-                with open(path, "w", encoding="utf-8-sig" if ext == "csv" else "utf-8", newline="") as f:
-                    f.write(text)
-                return self._send(200, {"saved": path})
-            if self.path == "/map/kgis":
-                # Karnataka only: a survey number's outline from K-GIS. Sends the farm's place (or the middle of the
-                # map, when given) and the survey number to K-GIS: the app asks only on a button that says so.
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if body.get("lat") is not None and body.get("lon") is not None:
-                        lat, lon = float(body["lat"]), float(body["lon"])
-                    else:
-                        here = sync.read(_location.get)
-                        if here.get("lat") is None:
-                            return self._send(400, {"error": "the farm's place isn't known yet: set it in Settings › "
-                                                             "Location, or move the map to the farm and use the middle of the map"})
-                        lat, lon = float(here["lat"]), float(here["lon"])
-                    return self._send(200, _kgis.find_parcel(lat, lon, str(body.get("survey") or "")))
-                except _kgis.KgisError as ex:
-                    return self._send(502 if ex.reach else 400, {"error": str(ex)})
-                except (TypeError, ValueError):
-                    return self._send(400, {"error": "that place isn't a latitude and longitude"})
-            m = re.fullmatch(r"/map/outlines\?name=([^&]{1,160})", self.path)
-            if m:
-                # the outlines in a KML, KMZ, GeoJSON or DXF file (the file is the body): only read, nothing is kept until
-                # the farmer saves one on the map (/map/shapes)
-                raw = self._body(_boundary.MAX_FILE)
-                if raw is None:
-                    return
-                try:
-                    near = None
-                    if unquote(m.group(1)).lower().endswith(".dxf"):     # a drawing in a map grid needs the farm's place
-                        here = sync.read(_location.get)
-                        if here.get("lat") is not None:
-                            near = (float(here["lat"]), float(here["lon"]))
-                    return self._send(200, _boundary.read_outlines(raw, unquote(m.group(1)), near))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/map/(split|merge)|/map/shapes/(areas|spots|lines)/([0-9a-zA-Z_-]{6,64})/revert", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if m.group(1) == "split":
-                        return self._send(200, sync.write(_medit.split_area, str(body.get("uid") or ""), body.get("line"), device))
-                    if m.group(1) == "merge":
-                        return self._send(200, sync.write(_medit.merge_areas, body.get("uids") or [], body.get("geometry"), device))
-                    return self._send(200, sync.write(_medit.revert, m.group(2), m.group(3), str(body.get("version") or ""), device))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
-                except (ValueError, TypeError) as ex:
-                    return self._send(400, {"error": str(ex)})
-            if self.path in ("/map/shapes", "/map/plant", "/sync/shapes"):
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    if self.path == "/sync/shapes":
-                        return self._send(200, sync.write(_shp.take_batch, body, str(body.get("device_uid") or device)[:64]))
-                    fn = _shp.save_shape if self.path == "/map/shapes" else _shp.plant_here
-                    return self._send(200, sync.write(fn, body, device))
-                except (ValueError, KeyError, TypeError) as ex:
                     return self._send(400, {"error": str(ex)})
             if self.path == "/work/pipes":         # a new pipeline, zone or valve, with a placeholder on the map to draw
                 body = self._json()
@@ -2368,16 +2247,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(404, {"error": "no such plant"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
-            m = re.fullmatch(r"/map/fields/([0-9a-zA-Z_-]{1,40})", self.path)
-            if m:
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, {"fields": sync.write(_medit.set_fields, m.group(1), body.get("fields") or [],
-                                                                 str(body.get("geometry") or "area"))})
-                except (ValueError, TypeError) as ex:
-                    return self._send(400, {"error": str(ex)})
             m = re.match(r"^/book/([a-z_]+)/([0-9a-zA-Z_-]{8,64})$|^/work/pipes/([0-9a-zA-Z_-]{8,64})$", self.path)
             if m:
                 body = self._json()
@@ -2471,14 +2340,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_mail.save_settings, body))
                 except (ValueError, TypeError) as ex:
                     return self._send(400, {"error": str(ex)})
-            if self.path == "/farm/location":
-                body = self._json()
-                if body is None:
-                    return
-                try:
-                    return self._send(200, sync.write(_location.save, body))
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
             if self.path == "/weather/online":
                 body = self._json()
                 if body is None:
@@ -2561,14 +2422,6 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     return self._send(200, sync.write(_plants.delete, m.group(1), self.headers.get("X-Device", "")[:64]))
                 except KeyError:
                     return self._send(404, {"error": "no such plant"})
-                except ValueError as ex:
-                    return self._send(400, {"error": str(ex)})
-            m = re.match(r"^/map/shapes/(areas|spots|lines)/([0-9a-zA-Z_-]{6,64})$", self.path)
-            if m:
-                try:
-                    return self._send(200, sync.write(_shp.remove_shape, m.group(1), m.group(2)))
-                except KeyError:
-                    return self._send(404, {"error": "not found"})
                 except ValueError as ex:
                     return self._send(400, {"error": str(ex)})
             m = re.match(r"^/book/media/([0-9a-zA-Z_-]{8,64})$", self.path)
