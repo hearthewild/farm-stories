@@ -3600,7 +3600,7 @@ p.where.away { cursor: default; }
 @container (max-width: 980px) { .bd-grid { grid-template-columns: minmax(0, 1fr); } .bd-cell, .bd-cell.s1, .bd-cell.s2 { grid-column: span 1; } }
 /* the built-in sections brought their own top margins from when they were stacked */
 .bd-cell > :is(section, div):first-child, .bd-cell > .bd-bar + :is(section, div) { margin-top: 0; }
-.board.arranging .bd-cell { outline: 1.5px dashed var(--rule); outline-offset: 4px; border-radius: var(--radius); cursor: grab; }
+.board.arranging .bd-cell { outline: 1.5px dashed var(--rule); outline-offset: 4px; border-radius: var(--radius); }
 .board.arranging .bd-cell.dragging { opacity: .4; }
 .bd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: .85rem; }
 .bd-bar .bd-name { font-weight: 600; margin-right: auto; }
@@ -3672,3 +3672,13 @@ select.small { font-size: .85rem; padding: 4px 6px; border-radius: 8px; border: 
 @media print { .mr-block, .mr-block .fcard { break-inside: avoid; } .mr-blocks { gap: 10px; } }
 .bd-phone-card { background: var(--brand-wash); }
 .bd-phone-card .eyebrow { margin: 0 0 2px; }
+
+/* moving cards: drag by the grip (Board.useGripDrag) */
+.bd-grip { cursor: grab; touch-action: none; user-select: none; font-size: 1.1rem; line-height: 1; padding: 4px 6px; border-radius: 6px; color: var(--muted); }
+.bd-grip:hover { background: var(--brand-wash); color: var(--brand); }
+body.bd-dragging, body.bd-dragging * { cursor: grabbing !important; user-select: none !important; }
+.bd-cell.dragging, .mr-block.dragging { opacity: .4; }
+.bd-cell.drop-before, .mr-block.drop-before { box-shadow: -6px 0 0 -2px var(--brand); }
+.bd-cell.drop-after, .mr-block.drop-after { box-shadow: 6px 0 0 -2px var(--brand); }
+.board.arranging .bd-cell.drop-before, .board.arranging .bd-cell.drop-after { outline-color: var(--brand); outline-style: solid; }
+.mr-block.drop-before, .mr-block.drop-after { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: var(--radius); }

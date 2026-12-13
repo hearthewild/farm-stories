@@ -14,6 +14,9 @@ others and kept in the farm for every computer.
 **The phones' Farm screen, arranged on the computer (new).** Choose its cards and their order in Arrange, including
 charts and numbers of your own; the phone reads them at each sync and shows them in the field.
 
+**Moving cards by dragging works in the desktop app.** Drag a card by its ⠿ grip; dragging tasks in the Planner and
+dropping photos into the Journal now reach the page in the desktop app too.
+
 **About this farm (new).** A short write-up at the top of the dashboard and on the phone's Farm screen, written on
 the card or in Settings › Your farm, shown or hidden as you like.
 

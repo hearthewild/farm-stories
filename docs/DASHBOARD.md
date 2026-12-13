@@ -7,8 +7,8 @@ card names a series, how to combine it and over what time.
 
 ## Using it
 
-- **✏️ Arrange** (top right of Home) turns on arranging. Each card gets a bar: ◀ ▶ to move it (or drag it), its
-  width (a third, two thirds, full), **Change** and **Remove** (built-in cards are **hidden**, and come back from
+- **✏️ Arrange** (top right of Home) turns on arranging. Each card gets a bar: ◀ ▶ to move it, its
+  width (a third, two thirds, full), **Change** and **Remove**; drag a card by its **⠿** to move it (built-in cards are **hidden**, and come back from
   "Put back a built-in card…").
 - **+ Add a card** opens the card editor:
   - the **kind**: Chart (line, bars or area), Number (with the change on the same stretch just before), Table,

@@ -3,7 +3,7 @@
 // boards (engine/farmstories/boards.py), so every computer sees the same reports. See docs/DASHBOARD.md.
 import { useState, type ReactNode } from 'react'
 import { saveReport, type Boards, type Card, type FarmReport, type Settings } from './farm'
-import { BUILTIN_LABEL, CardBody, CardEditor, PERIOD_LABEL, cardTitle, useSeriesList } from './Board'
+import { BUILTIN_LABEL, CardBody, CardEditor, PERIOD_LABEL, cardTitle, useGripDrag, useSeriesList } from './Board'
 import { ask } from './lib/ask'
 
 export const WHOLE_REPORTS = ['story', 'plants', 'survival', 'nature', 'harvest', 'invoice', 'wages', 'sustain', 'diary'] as const
@@ -54,6 +54,7 @@ export function MyReport({ settings, report, onSaved, onGone, whole, startEditin
     const b = [...r.blocks]; const [x] = b.splice(i, 1); b.splice(to, 0, x); set({ blocks: b })
   }
 
+  const { drag, grip } = useGripDrag((i, to) => move(i, to), '.mr-block')
   const block = (c: Card): ReactNode => {
     if (c.kind === 'heading') return <h2 className="serif mr-heading">{c.text}</h2>
     if (c.kind === 'builtin') return <div className="mr-whole">{whole(c.name ?? '', year)}</div>
@@ -104,9 +105,10 @@ export function MyReport({ settings, report, onSaved, onGone, whole, startEditin
         {r.blocks.length === 0 && <p className="hint no-print">Add blocks: a heading, your own words, any chart or number, or a whole built-in report.</p>}
         <div className="mr-blocks">
           {r.blocks.map((c, i) => (
-            <div key={c.uid || i} className={`mr-block s${c.kind === 'heading' || c.kind === 'builtin' ? 3 : c.size}`}>
+            <div key={c.uid || i} data-i={i} className={`mr-block s${c.kind === 'heading' || c.kind === 'builtin' ? 3 : c.size}${drag?.from === i ? ' dragging' : ''}${drag && drag.over === i && drag.from !== i ? (drag.from < i ? ' drop-after' : ' drop-before') : ''}`}>
               {edit && (
                 <div className="bd-bar no-print">
+                  <span className="bd-grip" {...grip(i)}>⠿</span>
                   <span className="bd-name">{c.kind === 'heading' ? 'Heading' : c.kind === 'builtin' ? BUILTIN_LABEL[c.name ?? ''] : c.kind === 'note' ? 'Your words' : cardTitle(c, list)}</span>
                   <button className="ghost small" aria-label="Move up" onClick={() => move(i, i - 1)} disabled={i === 0}>▲</button>
                   <button className="ghost small" aria-label="Move down" onClick={() => move(i, i + 1)} disabled={i === r.blocks.length - 1}>▼</button>

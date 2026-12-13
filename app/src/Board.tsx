@@ -1,7 +1,7 @@
 // A dashboard you arrange: cards in a three-column grid, each a chart, a number, a table, a gauge, a note, the farm's
 // write-up or one of the built-in sections. "Arrange" moves, sizes, hides and adds cards; the layout is the farm's
 // (every device) or this computer's own. Reports (Reports.tsx) use the same cards as blocks. See docs/DASHBOARD.md.
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import React, { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { saveAbout, seriesData, seriesList, type Card, type CardKind, type FarmAbout, type SeriesAsk, type SeriesData, type SeriesList, type Settings } from './farm'
 import { Chart, NumbersTable, seriesName, valueText } from './lib/Chart'
 import { ask } from './lib/ask'
@@ -143,6 +143,42 @@ function relabel(d: SeriesData, names: Record<string, string>): SeriesData {
   return { ...d, series: d.series.map((s) => ({ ...s, filters: Object.fromEntries(Object.entries(s.filters ?? {}).map(([k, v]) => [k, names[v] ?? v])) })) }
 }
 
+// ---------------------------------------------------------------- moving cards by dragging
+/** Drag by a grip with the pointer (mouse, pen or finger): the card under the pointer is where it goes. Pointer events
+ *  rather than HTML drag and drop, which the desktop app's web view and touch screens handle each their own way. */
+export function useGripDrag(move: (from: number, to: number) => void, cellSelector: string) {
+  const [drag, setDrag] = useState<{ from: number; over: number | null } | null>(null)
+  const grip = (i: number) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      let over: number | null = null
+      setDrag({ from: i, over: null })
+      document.body.classList.add('bd-dragging')
+      const at = (x: number, y: number) => {
+        const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>(cellSelector)
+        const n = el?.dataset.i != null ? Number(el.dataset.i) : null
+        if (n !== over) { over = n; setDrag({ from: i, over: n }) }
+      }
+      const onMove = (ev: PointerEvent) => at(ev.clientX, ev.clientY)
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onUp)
+        document.body.classList.remove('bd-dragging')
+        setDrag(null)
+        if (over != null && over !== i) move(i, over)
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onUp)
+    },
+    title: 'Drag to move',
+    'aria-hidden': true as const,
+  })
+  return { drag, grip }
+}
+
 // ---------------------------------------------------------------- the write-up
 export function AboutCard({ settings, about, onSaved, editable }: { settings: Settings; about: FarmAbout; onSaved: (a: FarmAbout) => void; editable: boolean }) {
   const [edit, setEdit] = useState(false)
@@ -189,7 +225,6 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
   const list = useSeriesList(settings, stamp)
   const [edit, setEdit] = useState(!!startEdit)
   const [editing, setEditing] = useState<{ card: Card; at: number | null } | null>(null)
-  const [drag, setDrag] = useState<number | null>(null)
   const [err, setErr] = useState('')
   const [mineNext, setMineNext] = useState(own)
   useEffect(() => setMineNext(own), [own])
@@ -198,6 +233,7 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
     if (to < 0 || to >= cards.length || to === i) return
     const next = [...cards]; const [c] = next.splice(i, 1); next.splice(to, 0, c); void save(next)
   }
+  const { drag, grip } = useGripDrag((i, to) => move(i, to), '.bd-cell')
   const hiddenBuiltins = useMemo(() => Object.keys(builtins).filter((n) => !cards.some((c) => c.kind === 'builtin' && c.name === n)), [builtins, cards])
 
   const body = (c: Card): ReactNode => {
@@ -236,18 +272,17 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
           <button className="ghost small" onClick={() => { setEdit(false); onDone?.() }}>Done</button>
         </>}
       </div>
-      {edit && <p className="hint no-print">Drag a card, or use its arrows, to move it. {note ?? (mineNext ? 'This arrangement is kept on this computer only.' : 'This arrangement is the farm’s: every computer sees it.')}</p>}
+      {edit && <p className="hint no-print">Drag a card by its ⠿, or use its arrows, to move it. {note ?? (mineNext ? 'This arrangement is kept on this computer only.' : 'This arrangement is the farm’s: every computer sees it.')}</p>}
       {err && <p className="err">{err}</p>}
       <div className="bd-grid">
         {cards.map((c, i) => {
           const b = body(c)
           if (!b && !edit) return null
           return (
-            <div key={c.uid} className={`bd-cell s${c.size}${drag === i ? ' dragging' : ''}`} draggable={edit}
-              onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={(e) => { if (edit) e.preventDefault() }}
-              onDrop={(e) => { e.preventDefault(); if (drag != null) move(drag, i); setDrag(null) }}>
+            <div key={c.uid} data-i={i} className={`bd-cell s${c.size}${drag?.from === i ? ' dragging' : ''}${drag && drag.over === i && drag.from !== i ? (drag.from < i ? ' drop-after' : ' drop-before') : ''}`}>
               {edit && (
                 <div className="bd-bar">
+                  <span className="bd-grip" {...grip(i)}>⠿</span>
                   <span className="bd-name">{cardTitle(c, list) || (c.kind === 'note' ? 'Note' : '')}</span>
                   <button className="ghost small" aria-label="Move earlier" onClick={() => move(i, i - 1)} disabled={i === 0}>◀</button>
                   <button className="ghost small" aria-label="Move later" onClick={() => move(i, i + 1)} disabled={i === cards.length - 1}>▶</button>

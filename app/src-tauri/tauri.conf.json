@@ -16,6 +16,7 @@
         "width": 1440,
         "height": 900,
         "resizable": true,
+        "dragDropEnabled": false,
         "fullscreen": false,
         "minWidth": 900,
         "minHeight": 600,
