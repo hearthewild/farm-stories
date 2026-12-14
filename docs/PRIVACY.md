@@ -25,6 +25,9 @@ money, photos or threatened species.
 | [iNaturalist](https://www.inaturalist.org/pages/privacy) | wildlife seen near the farm, only if you set it up on the Nature page | the farm's area and the iNaturalist user or project you name |
 | [Frankfurter](https://frankfurter.dev) | money in another currency | the currencies, nothing about the farm |
 | [Anthropic (Claude)](https://www.anthropic.com/legal/privacy) | only if you switch AI on **and** choose Claude | a journal entry's words and the names of your plants and places; never land records or threatened plants |
+| [Anthropic (Claude)](https://www.anthropic.com/legal/privacy), for the farm assistant | only if you turn the farm assistant on **and** choose Claude | what you say or type to it, with names and amounts, and a summary of the farm's records (people and wages, recent money and work, this year's harvests, open to-dos, switches); never the farm's name or place |
+| [Sarvam](https://www.sarvam.ai/privacy-policy) | only if you add a Sarvam key for voice notes | the voice note's sound |
+| [Meta (WhatsApp Business Platform)](https://www.whatsapp.com/legal/business-policy) | only if you connect your own Meta app to the farm assistant | the WhatsApp messages and voice notes between the farm's number and the people you added, and the assistant's answers |
 | A Hear The Wild share link | only if you add one | nothing: it reads the link's bird list |
 | [farmOS](https://farmos.org) | only when you bring your history in | the address, username and password you type, used once and not saved |
 
@@ -34,6 +37,8 @@ AI reading of the journal is **off** until you switch it on. Switched on, it use
 ## Your choices
 
 - **AI:** switch it on or off in the journal's settings.
+- **Farm assistant and WhatsApp:** both are off until you turn them on (Farm › Farm assistant). Only the WhatsApp
+  numbers you add get answers; anyone else is told the number isn't on a farm.
 - **Wildlife nearby:** set it up on the Nature page only if you want it.
 - **Satellite pictures, soil estimates and the farmOS import:** each starts only when you start it.
 - **Weather:** needs the farm's location. Without a location set, no weather service is asked.

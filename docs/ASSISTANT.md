@@ -40,18 +40,28 @@ whenever the phone can reach the farm.
 People message the farm's WhatsApp number (text or voice notes) and get answers there, with **Save** and **Don't
 save** buttons for drafts (or reply yes / no, also in Tamil and Kannada).
 
-You need, from Meta (developers.facebook.com, your own account):
-1. An app with the **WhatsApp** product, and a phone number for the farm (Meta's free test number works for trying
-   it, with a few phones you add in Meta's API Setup).
-2. From **API Setup**: the phone number id and an access token (a permanent one from a system user for real use).
-3. From **App settings › Basic**: the app secret.
-4. A **public HTTPS address** that reaches the farm's engine, for Meta to send messages to: for a farm on a server,
-   its address; for a farm on a computer, a tunnel (Tailscale Funnel or Cloudflare Tunnel) to the engine's port.
-   In Meta's **WhatsApp › Configuration**, set the callback URL to `https://<that address>/whatsapp/webhook`, the
-   verify token to the one you type in Farm Stories, and subscribe to **messages**.
+You need, from Meta (developers.facebook.com, your own account; checked 14 Dec 2026):
+1. **Register** as a Meta developer (Get Started: accept the terms, verify with a code, contact email).
+2. **Create an app** (My Apps › Create App): a name, the use case **Connect with customers through WhatsApp**, and a
+   **business portfolio** (make one for the farm; it can stay unverified while you try it). Then **Create app**.
+3. **Use cases › Connect on WhatsApp › Step 1. Try it out:** Continue (accepts WhatsApp's terms) gives a free test
+   number. Note its **Phone Number ID**, add your own phone under **Recipient** (WhatsApp sends a code), and press
+   **Generate token** (it lasts about a day; a permanent one comes from a system user for real use).
+4. **App settings › Basic:** the **app secret** (Show). Also put a **Privacy policy URL** there (Farm Stories'
+   own: https://github.com/hearthewild/farm-stories/blob/main/docs/PRIVACY.md) and Save.
+5. A **public HTTPS address** that reaches the farm's engine, for Meta to send messages to: for a farm on a server,
+   its address; for a farm on a computer, a tunnel to the engine's port. With Tailscale, open only this one path:
+   `tailscale funnel --bg --set-path /whatsapp/webhook http://127.0.0.1:8787/whatsapp/webhook`
+   (`tailscale funnel --https=443 off` closes it).
+6. Fill in Farm Stories (below) **first**, then in Meta: **Step 2. Production setup › Configure Webhooks**: Callback
+   URL `https://<that address>/whatsapp/webhook`, the verify token you chose, **Verify and save**. **messages** is
+   subscribed already.
+7. **Publish** the app (the Publish page). Until it is published, Meta delivers only the dashboard's test webhooks,
+   not real messages, not even yours. Publishing doesn't list the app anywhere; it lets messages through.
 
-In Farm Stories: Farm assistant › Settings › WhatsApp: paste the phone number id, token and app secret, choose a verify
-token, Save, then tick **Answer WhatsApp messages**. Add each person who may message the farm, with their number:
+In Farm Stories: **Farm › Farm assistant**, press **Turn on the farm assistant**, then the small **Settings** link
+under the message box. In its **WhatsApp** part paste the phone number id, token and app secret, choose a verify
+token (any phrase, no spaces), Save, then tick **Answer WhatsApp messages**. Add each person who may message the farm, with their number:
 - **Worker**: tells the farm what happened (work, bills, harvests); isn't told about the farm's money; can't switch.
   When the owner has turned on **Workers' entries wait for my OK** (docs/ROLES.md), a worker's **Save** sends the bill,
   work day or harvest to the owner instead, and WhatsApp answers "⏳ Sent to the owner for their OK". Tick **trusted**

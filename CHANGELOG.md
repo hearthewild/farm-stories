@@ -2,6 +2,9 @@
 
 ## Next
 
+- Privacy policy: lists the farm assistant's services (Claude, Sarvam, Meta for WhatsApp). WhatsApp setup steps rewritten
+  from a real run through Meta's current dashboard, including publishing the Meta app.
+
 **For developers: the engine's routes are in modules by part of the farm.** sync.py, the engine's web server, had
 grown past 2,600 lines with about 160 routes in it. Now it checks each request and hands it to one of fourteen route
 modules (tasks, journal, water, money, certification, map, papers, backups, AI, plans, registers, plants, nature,
