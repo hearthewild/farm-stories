@@ -2,7 +2,7 @@
 // records for a year — inputs bought and put on the land, the work done, harvests and sales — with room for the
 // local group's peer-review signatures. Shared through the phone's share sheet; nothing goes to us.
 import * as Print from 'expo-print'
-import * as Sharing from 'expo-sharing'
+import { shareFile } from './shareFile'
 import { File, Paths } from 'expo-file-system'
 import { farmDb } from '../farm/phone'
 import { meta } from '../farm/store.ts'
@@ -65,5 +65,5 @@ export async function sharePgs(year: string): Promise<void> {
   const named = new File(Paths.cache, `PGS-India-${year}.pdf`)
   if (named.exists) named.delete()
   new File(uri).move(named)
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(named.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: t('pgs_title') })
+  await shareFile(named.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', title: t('pgs_title') })
 }

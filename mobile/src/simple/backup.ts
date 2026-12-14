@@ -2,7 +2,7 @@
 // phone's own share sheet (Google Drive, WhatsApp to yourself, Files, iCloud Drive), and opened again on any phone
 // with the passphrase. The passphrase stays on this phone so later backups need no typing; it is shown once to write down.
 import * as Crypto from 'expo-crypto'
-import * as Sharing from 'expo-sharing'
+import { shareFile } from './shareFile'
 import * as DocumentPicker from 'expo-document-picker'
 import { File, Paths } from 'expo-file-system'
 import { diaryDump, getSetting, setSetting, takeDiary, type DiaryDump } from '../db'
@@ -49,7 +49,7 @@ export async function backupNow(onStep: (s: string) => void = () => {}): Promise
   if (out.exists) out.delete()
   out.write(sealed)
   onStep('share')
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(out.uri, { mimeType: 'application/octet-stream', dialogTitle: name, UTI: 'public.data' })
+  await shareFile(out.uri, { mimeType: 'application/octet-stream', UTI: 'public.data', title: name })
   setSetting('last_backup', new Date().toISOString())
   return sealed.length
 }
