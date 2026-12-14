@@ -324,11 +324,13 @@
   .langpick select option { color: #10241a; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .no-js .langpick { display: none; }
-  .en-only { text-align: center; margin: 14px auto 0; color: var(--ochre); font-size: .95rem; }
   .bar .brand, .bar nav a, .bar .btn, .views a { white-space: nowrap; }
   .bar nav { gap: 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .bar nav::-webkit-scrollbar { display: none; }
   html:not([lang="en"]) .shero h1 .hand { font-family: var(--serif); font-size: .7em; }
+  /* Kannada, Tamil and Hindi run wider than English: the Advanced headings come down a step */
+  html:not([lang="en"]) .hero h1 { font-size: clamp(2.1rem, 4.2vw, 3.3rem); line-height: 1.25; }
+  html:not([lang="en"]) .hero h1 .hand { font-family: var(--serif); font-size: .8em; }
   .views { display: inline-flex; padding: 4px; gap: 4px; border-radius: 999px; background: rgba(238,243,230,.06); border: 1px solid var(--rule); }
   .views a { text-decoration: none; color: var(--muted); font-weight: 600; font-size: .9rem; padding: 6px 14px; border-radius: 999px; line-height: 1.2; text-align: center; }
   .views a small { display: block; font-weight: 500; font-size: .7rem; opacity: .8; }
@@ -519,7 +521,6 @@
   </div>
 
   <div class="adv-only">
-  <p class="en-only" hidden></p>
   <div class="hero">
     <div class="wrap">
       <div class="reveal from-left">
@@ -862,25 +863,6 @@
       if (el) el.scrollIntoView(); else window.scrollTo(0, 0)
     })
   })();
-  // The language: English unless ?lang=kn, ta or hi (or the picker) says otherwise. Pieces of the Lite view and the
-  // top bar whose English matches lang.js are swapped; Advanced stays in English and says so. Nothing is stored.
-  (function () {
-    var L = window.FS_LANG, pick = document.querySelector('.langpick select'); if (!L || !pick) return
-    var sel = '.views a, nav.simple-only a, .bar .btn.simple-only, .simple-only .news, .simple-only .eyebrow, .simple-only h1, .simple-only h2, .simple-only h3, .simple-only p, .simple-only figcaption, .simple-only li, .simple-only .btn, .simple-only .tag'
-    var els = [].filter.call(document.querySelectorAll(sel), function (e) { var p = e.parentElement.closest('p,figcaption,li,h1,h2,h3'); return !(p && p.closest('.simple-only,.bar')) })
-    var en = els.map(function (e) { return e.innerHTML.replace(/\s+/g, ' ').trim() })
-    var set = function (lang, push) {
-      var t = lang !== 'en' && lang !== 'note' && L[lang], note = document.querySelector('.en-only')
-      els.forEach(function (e, i) { var k = L.en.indexOf(en[i]); e.innerHTML = t && k >= 0 ? t[k] : en[i]; e.classList.add('in') })
-      document.documentElement.lang = t ? lang : 'en'; pick.value = t ? lang : 'en'
-      document.querySelectorAll('.langs a').forEach(function (a) { a.classList.toggle('on', a.dataset.lang === pick.value) })
-      note.hidden = !t; note.textContent = (L.note || {})[lang] || ''
-      if (push) { var u = new URL(location.href); if (t) u.searchParams.set('lang', lang); else u.searchParams.delete('lang'); history.replaceState(null, '', u) }
-    }
-    set(new URLSearchParams(location.search).get('lang') || 'en')
-    pick.addEventListener('change', function () { set(pick.value, true) })
-    document.querySelectorAll('.langs a').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); set(a.dataset.lang, true) }) })
-  })();
   // Highlight the download for the visitor's own computer or phone. Nothing is stored or sent.
   (function () {
     var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
@@ -893,6 +875,39 @@
     if (top && hero) { hero.href = top.href; hero.textContent = top.textContent.replace('Download', 'Download free').replace('Get it from', 'Get it free from'); }
   })();
 
+  // The language: English unless ?lang=kn, ta or hi (or the picker) says otherwise. Each piece of text in both views
+  // and the top bar (lang.js; made by a script that takes the pieces from the page, see the RUNBOOK) whose English matches lang.js is swapped. A piece holding a counting number (.n) is split into its
+  // parts, so the count keeps running. Runs after the download highlight, which rewrites the hero button. Nothing is stored.
+  (function () {
+    var L = window.FS_LANG, pick = document.querySelector('.langpick select'); if (!L || !pick) return
+    var S = 'h1,h2,h3,h4,p,li,figcaption,.btn,.tag,.eyebrow,.news,td,th,dt,dd,summary,label,button,q,span,b,a,small,caption,em'
+    var els = []
+    var take = function (e) {
+      if (!/[A-Za-z]/.test(e.textContent)) return
+      if (e.querySelector('.n')) { [].forEach.call(e.children, function (c) { if (c.matches(S) && !c.matches('.n')) take(c) }); return }
+      els.push(e)
+    }
+    document.querySelectorAll('.views a, .bar .btn, .simple-only, .adv-only, footer .wrap > span').forEach(function (r) {
+      var c = r.matches(S) ? [r] : [].slice.call(r.querySelectorAll(S))
+      c.forEach(function (e) { var p = e.parentElement.closest(S); if (p && r.contains(p)) return; take(e) })
+    })
+    var en = els.map(function (e) { return e.innerHTML.replace(/\s+/g, ' ').trim() })
+    var set = function (lang, push) {
+      var t = lang !== 'en' && L[lang]
+      els.forEach(function (e, i) { var k = L.en.indexOf(en[i]); e.innerHTML = t && k >= 0 ? t[k] : en[i]; e.classList.add('in') })
+      // links into the guide open it in the same language (guide/kn/...)
+      document.querySelectorAll('a[href^="guide/"]').forEach(function (a) {
+        var h = a.getAttribute('href').replace(/^guide\/(kn|ta|hi)\//, 'guide/'); a.setAttribute('href', t ? h.replace(/^guide\//, 'guide/' + lang + '/') : h)
+      })
+      document.documentElement.lang = t ? lang : 'en'; pick.value = t ? lang : 'en'
+      document.querySelectorAll('.langs a').forEach(function (a) { a.classList.toggle('on', a.dataset.lang === pick.value) })
+      if (push) { var u = new URL(location.href); if (t) u.searchParams.set('lang', lang); else u.searchParams.delete('lang'); history.replaceState(null, '', u) }
+    }
+    window.FS_PIECES = function () { return en }
+    set(new URLSearchParams(location.search).get('lang') || 'en')
+    pick.addEventListener('change', function () { set(pick.value, true) })
+    document.querySelectorAll('.langs a').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); set(a.dataset.lang, true) }) })
+  })();
   // the demo video plays only while it is on screen
   const demo = document.querySelector('.demo-pic video')
   if (demo && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

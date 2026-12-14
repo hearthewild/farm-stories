@@ -1,5 +1,5 @@
 # The Farm Stories user guide: how to use each part of the app, step by step, with pictures from the demo farm.
-# Built into the website at /guide/ (.github/workflows/pages.yml). Write pages in docs/, take the pictures with
+# In English, Kannada, Tamil and Hindi (the i18n plugin below). Built into the website at /guide/ (.github/workflows/pages.yml). Write pages in docs/, take the pictures with
 # shots/ (guide/README.md).
 site_name: Farm Stories guide
 site_description: How to use Farm Stories, step by step
@@ -26,7 +26,7 @@ theme:
       accent: custom
       toggle: { icon: material/weather-sunny, name: Light }
   features:
-    - navigation.instant
+    # (no navigation.instant: the language switch keeps you on the same page only without it)
     - navigation.tracking
     - navigation.sections
     - navigation.top
@@ -39,8 +39,118 @@ theme:
 
 extra_css: [css/guide.css]
 
+hooks: [hooks/translations.py]   # a translated page whose English changed since says so (see that file)
+
 plugins:
   - search
+  # English, ಕನ್ನಡ, தமிழ் and हिन्दी: a page's translation sits beside it (start/simple.kn.md) and is served at /kn/...;
+  # a page with no translation shows in English. Translated menus are below; the words still want a native speaker.
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          default: true
+          name: English
+          build: true
+        - locale: kn
+          name: ಕನ್ನಡ
+          build: true
+          site_name: "Farm Stories ಮಾರ್ಗದರ್ಶಿ"
+          site_description: "Farm Stories ಬಳಸುವುದು ಹೇಗೆ, ಹಂತ ಹಂತವಾಗಿ"
+          nav_translations:
+            "Welcome": "ಸ್ವಾಗತ"
+            "Getting started": "ಶುರು ಮಾಡುವುದು"
+            "Install Farm Stories": "Farm Stories ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ"
+            "A first look round": "ಮೊದಲ ಸುತ್ತು"
+            "Your phone and your computer": "ನಿಮ್ಮ ಫೋನ್ ಮತ್ತು ನಿಮ್ಮ ಕಂಪ್ಯೂಟರ್"
+            "Lite mode, the farm on your phone": "ಲೈಟ್ ಮೋಡ್, ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿ ತೋಟ"
+            "Every day": "ಪ್ರತಿ ದಿನ"
+            "Home and your dashboard": "ಮುಖಪುಟ ಮತ್ತು ನಿಮ್ಮ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್"
+            "The journal": "ದಿನಚರಿ"
+            "The farm assistant": "ತೋಟದ ಸಹಾಯಕ"
+            "The planner": "ಕೆಲಸದ ಯೋಜನೆ"
+            "The land": "ಜಮೀನು"
+            "The farm map": "ತೋಟದ ನಕ್ಷೆ"
+            "Water and weather": "ನೀರು ಮತ್ತು ಹವಾಮಾನ"
+            "Nature": "ಪ್ರಕೃತಿ"
+            "Work and money": "ಕೆಲಸ ಮತ್ತು ಹಣ"
+            "Harvests": "ಕೊಯ್ಲು"
+            "Work and wages": "ಕೆಲಸ ಮತ್ತು ಕೂಲಿ"
+            "Money and bills": "ಹಣ ಮತ್ತು ಬಿಲ್‌ಗಳು"
+            "Reports": "ವರದಿಗಳು"
+            "People": "ಜನರು"
+            "Who may see what": "ಯಾರು ಏನು ನೋಡಬಹುದು"
+            "Approving workers' entries": "ಕೆಲಸಗಾರರ ನಮೂದುಗಳಿಗೆ ಒಪ್ಪಿಗೆ"
+            "Help": "ಸಹಾಯ"
+            "Questions and answers": "ಪ್ರಶ್ನೆಗಳು ಮತ್ತು ಉತ್ತರಗಳು"
+            "The Farm Stories website": "Farm Stories ವೆಬ್‌ಸೈಟ್"
+        - locale: ta
+          name: தமிழ்
+          build: true
+          site_name: "Farm Stories வழிகாட்டி"
+          site_description: "Farm Stories-ஐப் பயன்படுத்துவது எப்படி, படிப்படியாக"
+          nav_translations:
+            "Welcome": "வரவேற்கிறோம்"
+            "Getting started": "தொடங்குவது"
+            "Install Farm Stories": "Farm Stories-ஐ நிறுவுங்கள்"
+            "A first look round": "முதலில் ஒரு சுற்றுப் பார்வை"
+            "Your phone and your computer": "உங்கள் போனும் கணினியும்"
+            "Lite mode, the farm on your phone": "லைட் முறை, உங்கள் போனில் பண்ணை"
+            "Every day": "தினமும்"
+            "Home and your dashboard": "முகப்பும் உங்கள் டாஷ்போர்டும்"
+            "The journal": "நாட்குறிப்பு"
+            "The farm assistant": "பண்ணை உதவியாளர்"
+            "The planner": "திட்டமிடல்"
+            "The land": "நிலம்"
+            "The farm map": "பண்ணை வரைபடம்"
+            "Water and weather": "நீரும் வானிலையும்"
+            "Nature": "இயற்கை"
+            "Work and money": "வேலையும் பணமும்"
+            "Harvests": "அறுவடைகள்"
+            "Work and wages": "வேலையும் கூலியும்"
+            "Money and bills": "பணமும் பில்களும்"
+            "Reports": "அறிக்கைகள்"
+            "People": "ஆட்கள்"
+            "Who may see what": "யார் எதைப் பார்க்கலாம்"
+            "Approving workers' entries": "தொழிலாளர்களின் பதிவுகளை ஏற்பது"
+            "Help": "உதவி"
+            "Questions and answers": "கேள்விகளும் பதில்களும்"
+            "The Farm Stories website": "Farm Stories இணையதளம்"
+        - locale: hi
+          name: हिन्दी
+          build: true
+          site_name: "Farm Stories गाइड"
+          site_description: "Farm Stories इस्तेमाल कैसे करें, क़दम-दर-क़दम"
+          nav_translations:
+            "Welcome": "स्वागत है"
+            "Getting started": "शुरुआत"
+            "Install Farm Stories": "Farm Stories इंस्टॉल करें"
+            "A first look round": "पहली बार घूमकर देखें"
+            "Your phone and your computer": "आपका फ़ोन और आपका कंप्यूटर"
+            "Lite mode, the farm on your phone": "लाइट मोड, आपके फ़ोन पर खेत"
+            "Every day": "हर दिन"
+            "Home and your dashboard": "होम और आपका डैशबोर्ड"
+            "The journal": "डायरी"
+            "The farm assistant": "खेत का सहायक"
+            "The planner": "योजना"
+            "The land": "ज़मीन"
+            "The farm map": "खेत का नक्शा"
+            "Water and weather": "पानी और मौसम"
+            "Nature": "प्रकृति"
+            "Work and money": "काम और पैसा"
+            "Harvests": "फ़सल"
+            "Work and wages": "काम और मज़दूरी"
+            "Money and bills": "पैसा और बिल"
+            "Reports": "रिपोर्ट"
+            "People": "लोग"
+            "Who may see what": "कौन क्या देख सकता है"
+            "Approving workers' entries": "मज़दूरों की एंट्री मंज़ूर करना"
+            "Help": "मदद"
+            "Questions and answers": "सवाल और जवाब"
+            "The Farm Stories website": "Farm Stories की वेबसाइट"
   - glightbox:
       touchNavigation: true
       zoomable: true

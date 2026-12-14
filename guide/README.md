@@ -10,6 +10,23 @@ with the website at <https://hearthewild.github.io/farm-stories/guide/> (`.githu
 - `docs/img/`: the pictures, made by `shots/`. Never put in a picture of a real farm: only the demo farm, and only
   made-up names.
 
+## Languages
+
+The guide is in English, ಕನ್ನಡ, தமிழ் and हिन्दी ([mkdocs-static-i18n](https://ultrabug.github.io/mkdocs-static-i18n/)).
+A page's translations sit beside it: `start/simple.md`, `start/simple.kn.md`, `start/simple.ta.md`,
+`start/simple.hi.md`, served at `/guide/start/simple/`, `/guide/kn/start/simple/` and so on. A page with no
+translation is shown in English. The menu's words are under each language in `mkdocs.yml` (`nav_translations`).
+
+- **The phone's words:** a translated page about the phone uses exactly the app's word for each button
+  (`mobile/src/i18n/<lang>.ts`). The computer app is in English, so its buttons stay in English, in bold.
+- **When you change an English page,** change its three translations too if you can. Each translation ends with
+  `<!-- en: … -->`, a fingerprint of the English it came from; once it is up to date, stamp it:
+  `python3 guide/hooks/translations.py stamp kn start/simple.md`. Until then, the built page opens with a note, in
+  its own language, that the English has changed, with a link to it. `python3 guide/hooks/translations.py status`
+  lists every page and whether each translation is current.
+- The pictures are the same in every language (the computer app is English; the Lite pictures show English).
+- Kannada, Tamil and Hindi were first written by Claude and want a native speaker's check.
+
 ## See it as you write
 
 ```bash

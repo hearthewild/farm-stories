@@ -3,7 +3,10 @@
 ## Next
 
 - **Simple mode is now called Lite.** Same mode, a clearer name, in all four languages.
-- **The website in English, ಕನ್ನಡ, தமிழ் and हिन्दी**, with Lite shown first and free for every farmer.
+- **The website in English, ಕನ್ನಡ, தமிழ் and हिन्दी**, both Lite and Advanced, with Lite shown first and free for
+  every farmer.
+- **The guide in English, ಕನ್ನಡ, தமிழ் and हिन्दी**: every page, with a language switch. A page whose English
+  changes later says so until its translation catches up.
 
 ## 0.9.7 (beta)
 

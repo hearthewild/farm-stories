@@ -33,7 +33,8 @@
 | <img src="docs/images/simple-today.jpg" width="200" alt="Lite mode on a phone: this month's money, harvests, and who is still to be paid"> <img src="docs/images/simple-today-kn.jpg" width="200" alt="The same page in Kannada"> | <img src="docs/images/desktop-tour.gif" width="380" alt="Farm Stories on a computer"> |
 
 The phone app starts in Lite; **Settings › Lite or Advanced** switches. The website shows Lite first and
-Advanced in its own tab.
+Advanced in its own tab. The website and [the guide](https://hearthewild.github.io/farm-stories/guide/) are in English,
+ಕನ್ನಡ, தமிழ் and हिन्दी; the computer app and the other docs are in English.
 
 > **Public beta.** Farm Stories is in daily use on a real farm, but it is new. Back up your farm file, expect rough
 > edges, and please [tell us what you find](https://github.com/hearthewild/farm-stories/issues/new/choose).
