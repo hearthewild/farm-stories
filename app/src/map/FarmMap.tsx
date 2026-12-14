@@ -332,6 +332,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   useEffect(() => {
     if (!map || !filters.labelPlants) return
     const plants = built.visible.filter((x) => (x.properties as P).status !== 'gone' && x.geometry.type === 'Point')
+    const where = new Map(plants.map((x) => [String((x.properties as P).uid), (x.geometry as GeoJSON.Point).coordinates]))
     const marks = new Map<string, { m: maplibregl.Marker; div: HTMLElement; named: boolean }>()
     const textOf = (p: P) => {
       if (p.nickname) return String(p.nickname)
@@ -353,10 +354,28 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
             on.push({ uid: String((f.properties as P).uid), x: f.properties as P, at, s })
             if (on.length >= PLANT_LABELS_MAX) break
           }
+          // In 3D a label is drawn over everything, so a plant behind another tree would put its name on that tree:
+          // a plant gets one only when no other tree's crown stands between you and its foot (a climber's own
+          // support doesn't count). The map's query gives every crown over that point, near and far; on a tilted map
+          // the tree nearer you has its foot lower on the screen.
+          const tilted = map.getPitch() > 10 && !!map.getLayer('crowns-3d')
+          const seen = (o: { uid: string; x: P; at: [number, number]; s: { x: number; y: number } }) => {
+            if (!tilted) return true
+            for (const hit of map.queryRenderedFeatures([o.s.x, o.s.y - 2], { layers: ['crowns-3d'] })) {
+              const h = hit.properties as P
+              if (String(h.uid ?? '') === o.uid || (!!o.x.support_uid && String(h.planting_uid ?? '') === String(o.x.support_uid))) continue
+              const at = where.get(String(h.uid ?? ''))
+              // a tree at or behind the camera is reported as covering everything (the query's limit): left out
+              const y = at ? map.project(at as [number, number]).y : -1
+              if (y > o.s.y + 2 && y < map.getContainer().clientHeight * 1.8) return false
+            }
+            return true
+          }
           // named plants' labels win a clash, then the ones nearer the bottom (nearer you in 3D)
           on.sort((a, b) => Number(!!b.x.nickname) - Number(!!a.x.nickname) || b.s.y - a.s.y)
           const kept: { x0: number; y0: number; x1: number; y1: number }[] = []
           for (const o of on) {
+            if (!seen(o)) continue
             let k = marks.get(o.uid)
             if (!k) {
               const div = document.createElement('div')
