@@ -38,10 +38,10 @@ what is planted, and a diary. In **English, ಕನ್ನಡ, தமிழ் or 
   its map. Tap **Map** to see the plants on the farm's map, each with its name, with the plots, pipes, tanks and
   valves drawn on the computer; **☰** chooses what shows, and tapping a plant opens it. The map draws too, as
   Advanced's does: **🚶 Walk** round the farm's edge, or **👆 Tap points**, to draw its boundary, a plot, a fence or
-  a pipe; **📍 Point** saves a tank, borewell or gate where you stand. Tap a kind in the key (Trees, Climbers…) to see
-  only those; tap it again for all.
-- **Month, Year, All time**: Money, Work and Harvest show a month, a whole year (tap the year to pick any year;
-  a year also lists each month) or everything.
+  a pipe; **📍 Point** saves a tank, borewell or gate where you stand. Tap kinds in the key (Trees, Climbers…) to see
+  only those, one or several; tap one again to take it off.
+- **Month, Year, Dates, All time**: Money, Work and Harvest show a month, a whole year (tap the year to pick any
+  year; a year also lists each month), any two dates (**Dates**, then tap From and To) or everything.
 - **📊 Excel**: on Money, Work, Harvest and Plants, shares the time shown as one Excel file (a sheet each for money,
   work, harvests and plants) to WhatsApp, email or Drive. It opens in Excel and Google Sheets.
 - **Diary**: write the day, with photos.

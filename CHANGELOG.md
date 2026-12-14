@@ -1,8 +1,9 @@
 # What changed
 
 ## Next
+- Lite: Money, Work and Harvest can show any two dates (Dates › From, To), and 📊 Excel shares just those days.
 - Lite gets the full phone map: walk or tap your farm's boundary, plots, fences and pipes, save tanks and gates where you stand, search, and choose what shows. Lite and Advanced now share one map.
-- Map: tap a kind in the key (Trees, Climbers…) to see only those; Done sits at the top of “Show on the map”.
+- Map: tap kinds in the key (Trees, Climbers…) to see only those, one or several; Done sits at the top of “Show on the map”.
 - Lite: a phone paired with a computer takes the farm's place from it, so Today no longer asks "Where is your farm?" when the computer already knows.
 
 - **Lite: a map of the plants.** On **Plants**, tap **Map**: each plant on the farm's map with its name (and how

@@ -139,8 +139,10 @@ export function Line({ c, title, sub, right, rightTone, onPress }: { c: Palette;
 export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (m: string) => void }) {
   const t = useT()
   const [years, setYears] = useState(false)
+  const [cal, setCal] = useState<null | 'from' | 'to'>(null)
   const now = today().slice(0, 7), thisYear = now.slice(0, 4)
-  const kind: 'month' | 'year' | 'all' = month === 'all' ? 'all' : month.length === 4 ? 'year' : 'month'
+  // "from~to": any two days (beta feedback: pick the dates you want, and share just those as Excel)
+  const kind: 'month' | 'year' | 'all' | 'dates' = month === 'all' ? 'all' : month.includes('~') ? 'dates' : month.length === 4 ? 'year' : 'month'
   const shift = (n: number) => {
     if (kind === 'year') return String(Number(month) + n)
     const d = new Date(`${month}-15T12:00:00`); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7)
@@ -148,11 +150,25 @@ export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (
   const label = kind === 'all' ? t('all_time') : kind === 'year' ? month
     : new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   const latest = kind === 'all' || (kind === 'year' ? month >= thisYear : month >= now)
-  const choose = (k: string) => set(k === 'all' ? 'all' : k === 'year' ? (kind === 'month' ? month.slice(0, 4) : thisYear) : (kind === 'year' && month !== thisYear ? `${month}-12` : now))
+  const [from, to] = kind === 'dates' ? month.split('~') : monthSpan(month)
+  const setDay = (which: 'from' | 'to', d: string) => { const a = which === 'from' ? d : from, b = which === 'to' ? d : to; set(a <= b ? `${a}~${b}` : `${b}~${a}`) }
+  const choose = (k: string) => k === 'dates' ? set(`${kind === 'all' ? `${now}-01` : from}~${kind === 'all' || to > today() ? today() : to}`) : set(k === 'all' ? 'all' : k === 'year' ? (kind === 'month' ? month.slice(0, 4) : thisYear) : (kind === 'year' && month !== thisYear ? `${month}-12` : now))
   return (
     <View style={{ gap: 8 }}>
-      <Chips c={c} items={[['month', t('by_month')], ['year', t('by_year')], ['all', t('all_time')]]} on={kind} set={choose} />
-      {kind !== 'all' && (
+      <Chips c={c} items={[['month', t('by_month')], ['year', t('by_year')], ['dates', t('by_dates')], ['all', t('all_time')]]} on={kind} set={choose} wrap />
+      {kind === 'dates' && (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['from', 'to'] as const).map((w) => (
+            <Pressable key={w} onPress={() => setCal(w)} accessibilityRole="button"
+              style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: c.brand }}>
+              <Text style={{ color: c.muted, fontSize: 13 }}>{t(w === 'from' ? 'date_from' : 'date_to')}</Text>
+              <Text style={{ color: c.ink, fontSize: 16, fontWeight: '700' }}>📅 {dayName(w === 'from' ? from : to)}</Text>
+            </Pressable>))}
+        </View>
+      )}
+      {/* only with two days to show: "All time" has none, and the calendar can't draw an empty day */}
+      {kind === 'dates' && <DayCalendar c={c} open={cal !== null} day={cal === 'to' ? to : from} max={today()} onPick={(d) => cal && setDay(cal, d)} onClose={() => setCal(null)} />}
+      {kind !== 'all' && kind !== 'dates' && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <Pressable onPress={() => set(shift(-1))} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('earlier')}>
             <Text style={{ fontSize: 26, color: c.brand, paddingHorizontal: 8 }}>‹</Text>
@@ -185,7 +201,7 @@ export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (
     </View>
   )
 }
-export const monthSpan = (m: string): [string, string] => (m === 'all' ? ['', '9999'] : m.length === 4 ? [`${m}-01-01`, `${m}-12-31`] : [`${m}-01`, `${m}-31`])
+export const monthSpan = (m: string): [string, string] => (m === 'all' ? ['', '9999'] : m.includes('~') ? m.split('~') as [string, string] : m.length === 4 ? [`${m}-01-01`, `${m}-12-31`] : [`${m}-01`, `${m}-31`])
 
 /** In a year's view: the year month by month, one line each (what `say` gives for that month's span), newest first;
  *  tapping a month shows it. Months with nothing in them are left out. */

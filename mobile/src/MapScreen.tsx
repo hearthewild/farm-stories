@@ -217,10 +217,12 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     const keep = (fc: FC, tbl: string): FC => ({ ...fc, features: fc.features.filter((f) => !hide.has(kindKey(tbl, String(f.properties?.layer ?? '')))) })
     return { areas: keep(data.areas, 'areas'), lines: keep(data.lines, 'lines'), spots: keep(data.spots, 'spots') }
   }, [data, hide])
-  // Tapping a kind in the key shows only that kind of dot (all the trees, say); tapping it again shows them all again
-  const [only, setOnly] = useState<string | null>(null)
+  // Tapping kinds in the key shows only those kinds of dot (the trees and the climbers, say); tapping one again takes
+  // it off; none picked shows them all (beta feedback: one at a time was too few)
+  const [only, setOnlyRaw] = useState<Set<string>>(() => new Set())
+  const pickKind = (k: string) => setOnlyRaw((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const dotKey = (pr: Record<string, unknown>) => (pr.form ? `f:${pr.form}` : `p:${pr.layer}`)
-  const spotsShown: FC = useMemo(() => (only ? { ...shownData.spots, features: shownData.spots.features.filter((f) => dotKey(f.properties ?? {}) === only) } : shownData.spots), [shownData, only])
+  const spotsShown: FC = useMemo(() => (only.size ? { ...shownData.spots, features: shownData.spots.features.filter((f) => only.has(dotKey(f.properties ?? {}))) } : shownData.spots), [shownData, only])
 
   // the key at the foot of the map: only the kinds of dot this farm has, as they are shown now
   const key = useMemo(() => {
@@ -493,13 +495,17 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           style={{ position: 'absolute', left: 48, right: 72, bottom: panelH + 18, maxHeight: 34 }}
           contentContainerStyle={{ gap: 6, paddingRight: 6, alignItems: 'center' }}>
           {key.map(([k, label, col]) => (
-            <Pressable key={k} onPress={() => setOnly(only === k ? null : k)} accessibilityRole="button" accessibilityState={{ selected: only === k }}
-              accessibilityLabel={only === k ? `${label}: ${t('map_show_all')}` : label}
-              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: only === k ? c.brand : c.card, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7,
-                elevation: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, opacity: pressed ? 0.7 : only && only !== k ? 0.55 : 1 }]}>
+            <Pressable key={k} onPress={() => pickKind(k)} accessibilityRole="checkbox" accessibilityState={{ checked: only.has(k) }} accessibilityLabel={label}
+              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: only.has(k) ? c.brand : c.card, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7,
+                elevation: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, opacity: pressed ? 0.7 : only.size && !only.has(k) ? 0.55 : 1 }]}>
               <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: col, borderWidth: 1, borderColor: '#ffffff' }} />
-              <Text style={{ color: only === k ? c.onBrand : c.ink, fontSize: 12, fontWeight: only === k ? '700' : '400' }}>{label}{only === k ? '  ✕' : ''}</Text>
+              <Text style={{ color: only.has(k) ? c.onBrand : c.ink, fontSize: 12, fontWeight: only.has(k) ? '700' : '400' }}>{only.has(k) ? '✓ ' : ''}{label}</Text>
             </Pressable>))}
+          {only.size > 0 && (
+            <Pressable onPress={() => setOnlyRaw(new Set())} accessibilityRole="button"
+              style={({ pressed }) => ({ backgroundColor: c.card, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7, elevation: 2, opacity: pressed ? 0.7 : 1 })}>
+              <Text style={{ color: c.brand, fontSize: 12, fontWeight: '700' }}>✕ {t('map_show_all')}</Text>
+            </Pressable>)}
         </ScrollView>
       )}
       <Pressable onPress={showMe} disabled={finding} accessibilityRole="button" accessibilityLabel={t('map_me')}

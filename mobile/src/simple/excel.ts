@@ -9,7 +9,7 @@ import { monthSpan } from './bits'
 import { lots, moneyLines, plantsOf, workDays } from './data'
 import { shareFile } from './shareFile'
 
-/** The workbook for a period: "2026-12", "2026" or "all". */
+/** The workbook for a period: "2026-12", "2026", two days "2026-11-05~2026-12-14", or "all". */
 export function farmSheets(period: string): Sheet[] {
   const [first, last] = monthSpan(period)
   const yes = t('yes'), no = t('no')
@@ -41,7 +41,7 @@ export function farmSheets(period: string): Sheet[] {
 
 /** Make the file and open the share menu. */
 export async function shareExcel(period: string): Promise<void> {
-  const name = `Farm-${period === 'all' ? t('all_time').replace(/\s+/g, '-') : period}.xlsx`
+  const name = `Farm-${period === 'all' ? t('all_time').replace(/\s+/g, '-') : period.replace('~', '_to_')}.xlsx`
   const f = new File(Paths.cache, name)
   if (f.exists) f.delete()
   f.create()
