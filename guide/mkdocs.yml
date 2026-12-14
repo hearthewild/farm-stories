@@ -28,6 +28,7 @@ theme:
   features:
     # (no navigation.instant: the language switch keeps you on the same page only without it)
     - navigation.tracking
+    - navigation.tabs           # Lite (phone) and Advanced (computer) each keep their own menu
     - navigation.sections
     - navigation.top
     - navigation.footer
@@ -61,6 +62,12 @@ plugins:
           site_name: "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ಮಾರ್ಗದರ್ಶಿ"
           site_description: "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ಬಳಸುವುದು ಹೇಗೆ, ಹಂತ ಹಂತವಾಗಿ"
           nav_translations:
+            "Lite, on your phone": "ಲೈಟ್, ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿ"
+            "Money, work and harvests": "ಹಣ, ಕೆಲಸ ಮತ್ತು ಕೊಯ್ಲು"
+            "Plants and the map": "ಗಿಡಗಳು ಮತ್ತು ನಕ್ಷೆ"
+            "Diary, backups and PGS-India": "ದಿನಚರಿ, ಬ್ಯಾಕಪ್ ಮತ್ತು PGS-India"
+            "With a computer": "ಕಂಪ್ಯೂಟರ್ ಜೊತೆ"
+            "Advanced, on a computer": "ವಿಸ್ತೃತ, ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ"
             "Welcome": "ಸ್ವಾಗತ"
             "Getting started": "ಶುರು ಮಾಡುವುದು"
             "Install Farm Stories": "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ"
@@ -93,6 +100,12 @@ plugins:
           site_name: "ஃபார்ம் ஸ்டோரீஸ் வழிகாட்டி"
           site_description: "ஃபார்ம் ஸ்டோரீஸைப் பயன்படுத்துவது எப்படி, படிப்படியாக"
           nav_translations:
+            "Lite, on your phone": "லைட், உங்கள் போனில்"
+            "Money, work and harvests": "பணம், வேலை, அறுவடை"
+            "Plants and the map": "செடிகளும் வரைபடமும்"
+            "Diary, backups and PGS-India": "நாட்குறிப்பு, காப்பு, PGS-India"
+            "With a computer": "கணினியுடன்"
+            "Advanced, on a computer": "விரிவான, கணினியில்"
             "Welcome": "வரவேற்கிறோம்"
             "Getting started": "தொடங்குவது"
             "Install Farm Stories": "ஃபார்ம் ஸ்டோரீஸை நிறுவுங்கள்"
@@ -125,6 +138,12 @@ plugins:
           site_name: "फ़ार्म स्टोरीज़ गाइड"
           site_description: "फ़ार्म स्टोरीज़ इस्तेमाल कैसे करें, क़दम-दर-क़दम"
           nav_translations:
+            "Lite, on your phone": "लाइट, आपके फ़ोन पर"
+            "Money, work and harvests": "पैसा, काम और फ़सल"
+            "Plants and the map": "पौधे और नक्शा"
+            "Diary, backups and PGS-India": "डायरी, बैकअप और PGS-India"
+            "With a computer": "कंप्यूटर के साथ"
+            "Advanced, on a computer": "विस्तृत, कंप्यूटर पर"
             "Welcome": "स्वागत है"
             "Getting started": "शुरुआत"
             "Install Farm Stories": "फ़ार्म स्टोरीज़ इंस्टॉल करें"
@@ -173,28 +192,34 @@ markdown_extensions:
 
 nav:
   - Welcome: index.md
-  - Getting started:
-      - Install Farm Stories: start/install.md
-      - A first look round: start/first-look.md
-      - Your phone and your computer: start/phone.md
+  - Lite, on your phone:
       - Lite mode, the farm on your phone: start/simple.md
-  - Every day:
-      - Home and your dashboard: daily/home.md
-      - The journal: daily/journal.md
-      - The farm assistant: daily/assistant.md
-      - The planner: daily/planner.md
-  - The land:
-      - The farm map: land/map.md
-      - Water and weather: land/water-weather.md
-      - Nature: land/nature.md
-  - Work and money:
-      - Harvests: work/harvests.md
-      - Work and wages: work/work.md
-      - Money and bills: work/money.md
-      - Reports: work/reports.md
-  - People:
-      - Who may see what: people/roles.md
-      - Approving workers' entries: people/approvals.md
+      - Money, work and harvests: lite/money.md
+      - Plants and the map: lite/plants-map.md
+      - Diary, backups and PGS-India: lite/backups.md
+      - With a computer: lite/computer.md
+  - Advanced, on a computer:
+      - Getting started:
+          - Install Farm Stories: start/install.md
+          - A first look round: start/first-look.md
+          - Your phone and your computer: start/phone.md
+      - Every day:
+          - Home and your dashboard: daily/home.md
+          - The journal: daily/journal.md
+          - The farm assistant: daily/assistant.md
+          - The planner: daily/planner.md
+      - The land:
+          - The farm map: land/map.md
+          - Water and weather: land/water-weather.md
+          - Nature: land/nature.md
+      - Work and money:
+          - Harvests: work/harvests.md
+          - Work and wages: work/work.md
+          - Money and bills: work/money.md
+          - Reports: work/reports.md
+      - People:
+          - Who may see what: people/roles.md
+          - Approving workers' entries: people/approvals.md
   - Help:
       - Questions and answers: help/faq.md
-  - The Farm Stories website: https://hearthewild.github.io/farm-stories/
+      - The Farm Stories website: https://hearthewild.github.io/farm-stories/

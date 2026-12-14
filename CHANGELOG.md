@@ -2,6 +2,8 @@
 
 ## Next
 
+- The guide: Lite has its own tab (Lite, on your phone) with five short pages — start here, money/work/harvests, plants and the map (with pictures), diary and backups, and with a computer — in all four languages. Advanced has its own tab, so a Lite reader's menu no longer leads into the computer's pages.
+
 - Lite in Kannada, Tamil and Hindi: Settings, the Diary (its calendar too) and the month names on Money and Work are now in the phone's language. Found while recording the promo video.
 
 ## 0.9.8 (beta)
