@@ -5,6 +5,8 @@
 //   Walk        - record a fence, path or an area's edge by walking it
 //   Tap points  - draw a line or an area by tapping the map
 // Everything is saved on the phone at once and goes to the computer with the next sync.
+// Lite uses this same map (prop `lite`): it reads and saves the phone's own farm file (simple/data.ts) instead of
+// Advanced's copy of the computer's map, and a plant opens in Lite's own sheet. One map for both (beta feedback).
 // Tap a plant to read its story; search finds one by name or number and shows it.
 import { DoneBar } from './ui/DoneBar'
 import { Btn, Chip, Field, metres, noFixWhy, quickFix, sayDay, steadyFix, waitingWords, type Fix } from './ui/formBits'
@@ -22,6 +24,9 @@ import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
 import { useRefresh } from './lib/live'
 import { recent, useFix } from './lib/fix'
 import { FORMS, OTHER_POINT, POINTS, formOf } from './ui/mapKinds'
+import { useT, type Key } from './i18n/index.ts'
+import { useFarmTick } from './simple/bits'
+import { addShape as liteShape, farmMapData, farmPlace } from './simple/data'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
@@ -52,7 +57,7 @@ const metresToPx = (m: number, lat: number) => {
   return ['interpolate', ['exponential', 2], ['zoom'], 0, at0, 24, at0 * 2 ** 24]
 }
 
-function sizeOf(pts: [number, number][], area: boolean): string {
+function sizeOf(pts: [number, number][], area: boolean, acres = 'acres'): string {
   if (pts.length < 2) return ''
   if (!area) {
     let m = 0
@@ -65,11 +70,16 @@ function sizeOf(pts: [number, number][], area: boolean): string {
   let a = 0
   pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; a += p[0] * kx * q[1] * ky - q[0] * kx * p[1] * ky })
   const m2 = Math.abs(a) / 2
-  return m2 > 4000 ? `${(m2 / 4046.86).toFixed(2)} acres (${Math.round(m2)} m²)` : `${Math.round(m2)} m²`
+  return m2 > 4000 ? `${(m2 / 4046.86).toFixed(2)} ${acres} (${Math.round(m2)} m²)` : `${Math.round(m2)} m²`
 }
 
-export function MapScreen({ onSaved }: { onSaved: () => void }) {
+export type LiteMap = { openPlant: (planting: string) => void; addPlant: () => void }
+export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteMap }) {
   const c = usePalette()
+  const t = useT()
+  const farmTick = useFarmTick()   // Lite: any save in its farm file
+  /** A kind's name in the farm's language ("Fences"), else the English one given. */
+  const kn = (layer: string, en: string) => { const k = `kind_${layer}`; const v = t(k as Key); return v === k ? en : v }
   const kbH = useKeyboardHeight()   // the sheet's form sits above the keyboard (see ui/keyboard.ts)
   const s = useMemo(() => styles(c), [c])
   const cam = useRef<CameraRef>(null)
@@ -82,7 +92,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       const m = me
       if (m && recent(m, 10000)) return cam.current?.flyTo({ center: [m.lon, m.lat], zoom: 19, duration: 900 })
       // a position from the last 5 minutes, else wait for the satellites (a phone without a SIM can take a minute or two)
-      const p = await quickFix(300, { onWait: (n) => setBusy(waitingWords(n)) })
+      const p = await quickFix(300, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
       setBusy('')
       setGpsOn((n) => n + 1)
       if (!p) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
@@ -91,7 +101,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   }
   // read the phone's farm map again on coming into view and after any sync (the quiet one at home too); saving bumps it
   const [saves, setTick] = useState(0)
-  const tick = useRefresh() + saves
+  const tick = useRefresh() + saves + farmTick
 
   // Where the phone is. On Android the map's own location engine updates slowly and jumps, so the dot is drawn here
   // from the phone's fused GPS, once a second while the map is open; iOS keeps the map's own dot, which is smooth.
@@ -116,7 +126,6 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const pausedRef = useRef(false)
   const [q, setQ] = useState('')
   const [found, setFound] = useState<string | null>(null)    // the plant shown by search or "On the map"
-  const hits = useMemo(() => (q.trim().length > 0 ? findPlants(q, 6) : []), [q])
   // places by name (OpenStreetMap), only when asked: the plant list above stays instant and offline
   const [places, setPlaces] = useState<Place[] | null>(null)
   const [placeBusy, setPlaceBusy] = useState(false)
@@ -147,6 +156,12 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
 
   // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet.
   const data = useMemo(() => {
+    if (lite) {   // Lite: the phone's own farm file is the whole map; a plant point carries its planting
+      const m = farmMapData()
+      const fc = (f: typeof m.areas): FC => ({ type: 'FeatureCollection', features: f.map((x) => ({ ...x, geometry: x.geometry as Geo,
+        properties: x.properties.planting ? { ...x.properties, planting_uid: x.properties.planting } : x.properties })) })
+      return { areas: fc(m.areas), lines: fc(m.lines), spots: fc(m.spots) }
+    }
     const local = localShapes()
     const plants = localPlants()
     const flat = (c: any): any => (typeof c[0] === 'number' ? [c[0], c[1]] : c.map(flat))  // drop heights: 2D is all the map needs
@@ -169,6 +184,15 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots }
   }, [tick])
 
+  // what the search box finds: Advanced searches the farm's plants; Lite the plants on its map, by name
+  const hits = useMemo((): { uid: string; name: string; meta: string }[] => {
+    if (!q.trim()) return []
+    if (!lite) return findPlants(q, 6).map(([u, p]) => ({ uid: u, name: plantName(p),
+      meta: [p.nickname ? p.common_name : null, p.area, p.status !== 'alive' ? p.status : null].filter(Boolean).join(' · ') }))
+    const w = q.trim().toLowerCase()
+    return data.spots.features.filter((f) => f.properties.planting_uid && String(f.properties.label ?? '').toLowerCase().includes(w)).slice(0, 6)
+      .map((f) => ({ uid: String(f.properties.planting_uid), name: String(f.properties.label), meta: '' }))
+  }, [q, data, lite])
   // What the map shows: some like only the plants, or only the pipes; kept on the phone
   const [hide, setHideRaw] = useState<Set<string>>(() => new Set((getSetting('map_hide_kinds') ?? '').split(',').filter(Boolean)))
   const [showPick, setShowPick] = useState(false)
@@ -193,16 +217,20 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     const keep = (fc: FC, tbl: string): FC => ({ ...fc, features: fc.features.filter((f) => !hide.has(kindKey(tbl, String(f.properties?.layer ?? '')))) })
     return { areas: keep(data.areas, 'areas'), lines: keep(data.lines, 'lines'), spots: keep(data.spots, 'spots') }
   }, [data, hide])
+  // Tapping a kind in the key shows only that kind of dot (all the trees, say); tapping it again shows them all again
+  const [only, setOnly] = useState<string | null>(null)
+  const dotKey = (pr: Record<string, unknown>) => (pr.form ? `f:${pr.form}` : `p:${pr.layer}`)
+  const spotsShown: FC = useMemo(() => (only ? { ...shownData.spots, features: shownData.spots.features.filter((f) => dotKey(f.properties ?? {}) === only) } : shownData.spots), [shownData, only])
 
   // the key at the foot of the map: only the kinds of dot this farm has, as they are shown now
   const key = useMemo(() => {
     const n: Record<string, number> = {}
     for (const f of shownData.spots.features) { const pr = f.properties ?? {}; const k = pr.form ? `f:${pr.form}` : `p:${pr.layer}`; n[k] = (n[k] ?? 0) + 1 }
     const known = new Set(POINTS.map(([k]) => `p:${k}`))
-    return [...FORMS.map(([k, l, col]) => [`f:${k}`, l, col]), ...POINTS.map(([k, l, col]) => [`p:${k}`, l, col]),
+    return [...FORMS.map(([k, l, col]) => [`f:${k}`, k === 'dead' ? t('map_gone') : k === 'plant' ? l : t(`form_${k}` as Key), col]), ...POINTS.map(([k, l, col]) => [`p:${k}`, kn(k, l), col]),
       ...Object.keys(n).filter((k) => k.startsWith('p:') && !known.has(k)).map((k) => [k, k.slice(2).replace(/_/g, ' '), OTHER_POINT])]
       .filter(([k]) => n[k]) as [string, string, string][]
-  }, [shownData])
+  }, [shownData, t])
 
   const bounds = useMemo(() => {
     const cs: number[][] = []
@@ -231,7 +259,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   const fly = (planting: string) => {
     const at = spotOf(planting)
     if (at) cam.current?.flyTo({ center: at, zoom: 19.5, duration: 900 })
-    else Alert.alert('This plant has no place on the map yet.')
+    else Alert.alert(t('map_no_spot'))
   }
   const goTo = (planting: string) => { Keyboard.dismiss(); setQ(''); setFound(planting); fly(planting) }   // the keyboard hid the map and the plant
   const [shown, setShown] = useState<string | undefined>()
@@ -239,12 +267,13 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
   useEffect(() => { if (show) { fly(show); router.setParams({ show: undefined }) } }, [show])   // eslint-disable-line react-hooks/exhaustive-deps
   const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
     if (tool) return
+    if (lite) { const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid); if (f) lite.openPlant(String(f.properties!.planting_uid)); return }
     // saved on this phone and not on the computer yet: no story to open, so say what it is
     const mine = e.nativeEvent.features.find((x) => x.properties?.mine)
     if (mine) {
       const pr = mine.properties ?? {}
-      return Alert.alert(pr.layer === 'plant_spot' ? String(pr.species ?? 'A plant') : String(pr.name || 'Saved on this phone'),
-        `${pr.planted_on ? `Planted ${sayDay(String(pr.planted_on))}. ` : ''}Saved on this phone. It goes to your computer at the next sync, and then its story opens here.`)
+      return Alert.alert(pr.layer === 'plant_spot' ? String(pr.species ?? t('map_a_plant')) : String(pr.name || t('map_it')),
+        `${pr.planted_on ? `${sayDay(String(pr.planted_on))}. ` : ''}${t('map_mine')}`)
     }
     const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid || x.properties?.last_planting_uid)
     const u = f?.properties?.planting_uid || f?.properties?.last_planting_uid
@@ -255,12 +284,13 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     return at ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: at } as Geo, properties: {} }] } : empty
   }, [found, data, justAt])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const place = useMemo(() => (lite ? farmPlace() : null), [lite, tick])   // Lite with nothing drawn yet: start at the farm's place
   const colour = (prop: string) => ['match', ['get', prop], ...Object.entries(LAYER_COLOURS).flat(), c.brand] as any
 
   // --- walking: a point every 2 m or more, when the GPS is good enough
   const startWalk = async () => {
     const perm = await Location.requestForegroundPermissionsAsync()
-    if (!perm.granted) return Alert.alert('Farm Stories needs your location to record what you walk.')
+    if (!perm.granted) return Alert.alert(t('map_walk_perm'))
     setPts([]); setWorst(0); setPaused(false); setTool('walk')
     walkSub.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 1000, distanceInterval: 2 }, (p) => {
       if (pausedRef.current) return
@@ -283,7 +313,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     return { type: 'FeatureCollection', features: f }
   }, [pts])
 
-  const plantHere = () => setForm({ kind: 'plant', draft: newDraft() })
+  const plantHere = () => (lite ? lite.addPlant() : setForm({ kind: 'plant', draft: newDraft() }))
   const pickSpot = (d: PlantDraft) => { setPickDraft(d); setPickAt(d.at ? [d.at.lon, d.at.lat] : null); setForm(null); setTool('pick') }
   const backToForm = (at: [number, number] | null) => {
     if (!pickDraft) return
@@ -297,8 +327,8 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     return w
   }, [data])
   const pointHere = async () => {
-    setBusy('Finding where you stand… keep still')
-    const f = await steadyFix(4, { onWait: (n) => setBusy(waitingWords(n)) })
+    setBusy(t('map_finding_you'))
+    const f = await steadyFix(4, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
     setBusy('')
     if (!f) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
     setForm({ kind: 'point', fix: f })
@@ -306,7 +336,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
 
   const saved = (what?: string, at?: [number, number]) => {
     setForm(null); setTool(null); setPts([]); stopWalk(); setTick((n) => n + 1); onSaved()
-    setNote(`✓ ${what ? `${what} saved` : 'Saved'} on this phone. It goes to your computer at the next sync.`)
+    setNote(t(lite ? 'map_saved' : 'map_saved_sync', { what: what || t('map_it') }))
     if (at) { setJustAt(at); cam.current?.flyTo({ center: at, duration: 700 }) }
   }
 
@@ -318,7 +348,7 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]])
           if (tool === 'pick') setPickAt(e.nativeEvent.lngLat as [number, number])
         }}>
-        <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : { center: [76.5, 12.5], zoom: 6 }}
+        <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : place ? { center: [place.lon, place.lat], zoom: 17 } : { center: [76.5, 12.5], zoom: 6 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
         <GeoJSONSource id="areas" data={shownData.areas as any}>
           <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['match', ['get', 'layer'], 'land', 0.08, 'irrigation_zone', 0.06, 0.28] }} />
@@ -330,12 +360,15 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         <GeoJSONSource id="lines" data={shownData.lines as any}>
           <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="spots" data={shownData.spots as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
+        <GeoJSONSource id="spots" data={spotsShown as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
           <Layer id="spots-dot" type="circle" paint={{
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 19, 7],
             'circle-color': ['case', ['has', 'form'], ['match', ['get', 'form'], ...FORMS.flatMap(([k, , col]) => [k, col]), '#52796f'],
               ['match', ['get', 'layer'], ...POINTS.flatMap(([k, , col]) => [k, col]), OTHER_POINT]] as any,
             'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#f4a261', '#ffffff'], 'circle-stroke-width': ['case', ['==', ['get', 'mine'], 1], 2.5, 1] }} />
+          {/* names close up: a plant "Teak #3", a point its own name (beta feedback) */}
+          <Layer id="spots-name" type="symbol" minzoom={17} layout={{ 'text-field': ['coalesce', ['get', 'label'], ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'],
+            'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
         </GeoJSONSource>
         <GeoJSONSource id="found" data={foundFC as any}>
           <Layer id="found-ring" type="circle" paint={{ 'circle-radius': 16, 'circle-color': 'rgba(244,162,97,0.18)', 'circle-stroke-color': '#f4a261', 'circle-stroke-width': 3 }} />
@@ -367,20 +400,20 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       <View style={s.top} pointerEvents="box-none">
       {!tool && (
         <View style={s.search}>
-          <TextInput value={q} onChangeText={typing} placeholder={bounds ? 'Find a plant or a place' : 'Find a village or town'} placeholderTextColor={c.faint}
-            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel="Find a plant or a place"
-            onSubmitEditing={() => (hits.length ? goTo(hits[0][0]) : findPlaces())} />
-          {hits.map(([u, p]) => (
-            <Pressable key={u} onPress={() => goTo(u)} style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
-              <Text style={s.hitName} numberOfLines={1}>{plantName(p)}</Text>
-              <Text style={s.hitMeta} numberOfLines={1}>{[p.nickname ? p.common_name : null, p.area, p.status !== 'alive' ? p.status : null].filter(Boolean).join(' · ')}</Text>
+          <TextInput value={q} onChangeText={typing} placeholder={t(bounds ? 'map_find' : 'map_find_town')} placeholderTextColor={c.faint}
+            style={s.searchInput} clearButtonMode="while-editing" returnKeyType="search" accessibilityLabel={t('map_find')}
+            onSubmitEditing={() => (hits.length ? goTo(hits[0].uid) : findPlaces())} />
+          {hits.map((h) => (
+            <Pressable key={h.uid} onPress={() => goTo(h.uid)} style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
+              <Text style={s.hitName} numberOfLines={1}>{h.name}</Text>
+              {h.meta !== '' && <Text style={s.hitMeta} numberOfLines={1}>{h.meta}</Text>}
             </Pressable>
           ))}
-          {bounds && q.trim() !== '' && hits.length === 0 && !places && <Text style={[s.hitMeta, { padding: 10 }]}>No plant by that name. Sync to bring the newest ones.</Text>}
+          {bounds && q.trim() !== '' && hits.length === 0 && !places && <Text style={[s.hitMeta, { padding: 10 }]}>{t('map_no_plant')}</Text>}
           {q.trim().length >= 2 && !places && (
             <Pressable onPress={findPlaces} disabled={placeBusy} accessibilityRole="button" style={({ pressed }) => [s.hit, pressed && { backgroundColor: c.wash }]}>
-              <Text style={[s.hitName, { color: c.brand }]} numberOfLines={1}>{placeBusy ? 'Finding places…' : `⌕ Search places for “${q.trim()}”`}</Text>
-              <Text style={s.hitMeta} numberOfLines={1}>Villages and towns on OpenStreetMap. Needs the internet.</Text>
+              <Text style={[s.hitName, { color: c.brand }]} numberOfLines={1}>{placeBusy ? t('map_finding') : t('map_search_places', { q: q.trim() })}</Text>
+              <Text style={s.hitMeta} numberOfLines={1}>{t('map_places_hint')}</Text>
             </Pressable>
           )}
           {places?.map((p, i) => (
@@ -389,9 +422,9 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
               <Text style={s.hitMeta} numberOfLines={1}>{p.name.split(',').slice(1).join(',').trim()}</Text>
             </Pressable>
           ))}
-          {places && !places.length && <Text style={[s.hitMeta, { padding: 10 }]}>No place by that name. Try the nearest town with its district.</Text>}
+          {places && !places.length && <Text style={[s.hitMeta, { padding: 10 }]}>{t('map_no_place')}</Text>}
           {placeErr !== '' && <Text style={[s.hitMeta, { padding: 10 }]}>{placeErr}</Text>}
-          {places && <Text style={[s.hitMeta, { paddingHorizontal: 10, paddingBottom: 6, fontSize: 11 }]}>Only the words you typed were sent. © OpenStreetMap contributors</Text>}
+          {places && <Text style={[s.hitMeta, { paddingHorizontal: 10, paddingBottom: 6, fontSize: 11 }]}>{t('map_places_sent')}</Text>}
         </View>
       )}
       {note !== '' && (
@@ -400,53 +433,58 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         </Pressable>
       )}
       {found && !tool && (
-        <Pressable style={s.foundBtn} onPress={() => router.push({ pathname: '/plant/[uid]', params: { uid: found } })} accessibilityRole="button">
-          <Text style={s.foundText}>Read its story ›</Text>
+        <Pressable style={s.foundBtn} onPress={() => (lite ? lite.openPlant(found) : router.push({ pathname: '/plant/[uid]', params: { uid: found } }))} accessibilityRole="button">
+          <Text style={s.foundText}>{t('map_read_story')}</Text>
         </Pressable>
       )}
-      {!bounds && !tool && !q && <View style={s.banner}><Text style={s.bannerText}>Sync once with the computer to see your farm here. You can already place plants and walk shapes.</Text></View>}
+      {!bounds && !tool && !q && <View style={s.banner}><Text style={s.bannerText}>{t(lite ? 'map_draw_first' : 'map_sync_first')}</Text></View>}
       </View>
 
       {bounds && (
         <Pressable onPress={() => cam.current?.fitBounds(bounds, { padding: { top: 90, bottom: panelH + 40, left: 30, right: 30 }, duration: 900 })}
-          accessibilityRole="button" accessibilityLabel="Show the whole farm"
+          accessibilityRole="button" accessibilityLabel={t('map_whole')}
           style={({ pressed }) => [s.meBtn, { bottom: panelH + 82, opacity: pressed ? 0.6 : 1 }]}>
           <Text style={s.farmIcon}>⌂</Text>
         </Pressable>
       )}
-      <Pressable onPress={() => setShowPick((v) => !v)} accessibilityRole="button" accessibilityLabel="Choose what the map shows"
+      <Pressable onPress={() => setShowPick((v) => !v)} accessibilityRole="button" accessibilityLabel={t('map_choose')}
         style={({ pressed }) => [s.meBtn, { bottom: panelH + (bounds ? 142 : 82), opacity: pressed ? 0.6 : 1 }, hide.size > 0 && { borderWidth: 2, borderColor: c.brand }]}>
         <Text style={s.farmIcon}>☰</Text>
       </Pressable>
       {showPick && (
         <View style={[s.search, { position: 'absolute', right: 70, bottom: panelH + 22, padding: 10, width: 250, maxHeight: 460 }]}>
-          <Text style={[s.hitName, { fontSize: 15, paddingBottom: 4 }]}>Show on the map</Text>
+          {/* Done at the top right, where it is seen (beta feedback: at the foot it was missed) */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4 }}>
+            <Text style={[s.hitName, { fontSize: 15 }]}>{t('map_show')}</Text>
+            <Pressable onPress={() => setShowPick(false)} hitSlop={10} accessibilityRole="button"
+              style={({ pressed }) => ({ backgroundColor: c.brand, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}>
+              <Text style={{ color: c.onBrand, fontSize: 14, fontWeight: '700' }}>{t('map_done')}</Text></Pressable>
+          </View>
           <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
-            <ShowTick c={c} on={!hide.has(PLANTS)} label="Plants" n={counts[PLANTS] ?? 0} onPress={() => toggle(PLANTS)} />
+            <ShowTick c={c} on={!hide.has(PLANTS)} label={t('map_plants')} n={counts[PLANTS] ?? 0} onPress={() => toggle(PLANTS)} />
             {groups.map((g) => {
               const keys = g.kinds.map(([k]) => `${g.tbl}:${k}`)
               return (
                 <View key={g.tbl} style={{ paddingTop: 6 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ color: c.muted, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
+                    <Text style={{ color: c.muted, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>{t(`map_${g.tbl === 'spots' ? 'points' : g.tbl}` as Key)}</Text>
                     <View style={{ flexDirection: 'row', gap: 12 }}>
-                      <Pressable hitSlop={6} onPress={() => { const n = new Set(hide); keys.forEach((k) => n.delete(k)); setHide(n) }}><Text style={{ color: c.brand, fontSize: 13 }}>all</Text></Pressable>
-                      <Pressable hitSlop={6} onPress={() => { const n = new Set(hide); keys.forEach((k) => n.add(k)); setHide(n) }}><Text style={{ color: c.brand, fontSize: 13 }}>none</Text></Pressable>
+                      <Pressable hitSlop={6} onPress={() => { const n = new Set(hide); keys.forEach((k) => n.delete(k)); setHide(n) }}><Text style={{ color: c.brand, fontSize: 13 }}>{t('map_all')}</Text></Pressable>
+                      <Pressable hitSlop={6} onPress={() => { const n = new Set(hide); keys.forEach((k) => n.add(k)); setHide(n) }}><Text style={{ color: c.brand, fontSize: 13 }}>{t('map_none')}</Text></Pressable>
                     </View>
                   </View>
                   {g.kinds.map(([k, label]) => {
                     const key = `${g.tbl}:${k}`
-                    return <ShowTick key={key} c={c} on={!hide.has(key)} label={label} n={counts[key] ?? 0} onPress={() => toggle(key)} />
+                    return <ShowTick key={key} c={c} on={!hide.has(key)} label={kn(k, label)} n={counts[key] ?? 0} onPress={() => toggle(key)} />
                   })}
                 </View>)
             })}
           </ScrollView>
           <View style={{ flexDirection: 'row', gap: 14, paddingTop: 8 }}>
             <Pressable onPress={() => setHide(new Set(allKeys.filter((k) => k !== PLANTS)))} accessibilityRole="button">
-              <Text style={{ color: c.brand, fontSize: 14 }}>Only plants</Text></Pressable>
+              <Text style={{ color: c.brand, fontSize: 14 }}>{t('map_only_plants')}</Text></Pressable>
             <Pressable onPress={() => setHide(new Set())} accessibilityRole="button">
-              <Text style={{ color: c.brand, fontSize: 14 }}>Show all</Text></Pressable>
-            <Pressable onPress={() => setShowPick(false)} accessibilityRole="button"><Text style={{ color: c.muted, fontSize: 14 }}>Done</Text></Pressable>
+              <Text style={{ color: c.brand, fontSize: 14 }}>{t('map_show_all')}</Text></Pressable>
           </View>
         </View>
       )}
@@ -455,13 +493,16 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           style={{ position: 'absolute', left: 48, right: 72, bottom: panelH + 18, maxHeight: 34 }}
           contentContainerStyle={{ gap: 6, paddingRight: 6, alignItems: 'center' }}>
           {key.map(([k, label, col]) => (
-            <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.card, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, elevation: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4 }}>
+            <Pressable key={k} onPress={() => setOnly(only === k ? null : k)} accessibilityRole="button" accessibilityState={{ selected: only === k }}
+              accessibilityLabel={only === k ? `${label}: ${t('map_show_all')}` : label}
+              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: only === k ? c.brand : c.card, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7,
+                elevation: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, opacity: pressed ? 0.7 : only && only !== k ? 0.55 : 1 }]}>
               <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: col, borderWidth: 1, borderColor: '#ffffff' }} />
-              <Text style={{ color: c.ink, fontSize: 12 }}>{label}</Text>
-            </View>))}
+              <Text style={{ color: only === k ? c.onBrand : c.ink, fontSize: 12, fontWeight: only === k ? '700' : '400' }}>{label}{only === k ? '  ✕' : ''}</Text>
+            </Pressable>))}
         </ScrollView>
       )}
-      <Pressable onPress={showMe} disabled={finding} accessibilityRole="button" accessibilityLabel="Show where I am"
+      <Pressable onPress={showMe} disabled={finding} accessibilityRole="button" accessibilityLabel={t('map_me')}
         style={({ pressed }) => [s.meBtn, { bottom: panelH + 22, opacity: pressed || finding ? 0.6 : 1 }]}>
         <Text style={s.meIcon}>{finding ? '…' : '◎'}</Text>
       </Pressable>
@@ -469,30 +510,30 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       <View style={s.panel} onLayout={(e) => setPanelH(Math.round(e.nativeEvent.layout.height))}>
         {busy ? <Text style={s.busy}>{busy}</Text> : tool === 'pick' ? (
           <>
-            <Text style={s.panelTitle}>Tap where the plant goes</Text>
-            <Text style={s.panelSub}>{pickAt ? 'Tap again to move it. Zoom in to place it closely.' : 'Zoom in for a close spot. The GPS is not used.'}</Text>
+            <Text style={s.panelTitle}>{t('map_pick_title')}</Text>
+            <Text style={s.panelSub}>{t(pickAt ? 'map_pick_again' : 'map_pick_hint')}</Text>
             <View style={s.row}>
-              <Btn c={c} ghost label="Back" onPress={() => backToForm(null)} />
-              <Btn c={c} label="Use this spot" disabled={!pickAt} onPress={() => backToForm(pickAt)} />
+              <Btn c={c} ghost label={t('map_back')} onPress={() => backToForm(null)} />
+              <Btn c={c} label={t('map_use_spot')} disabled={!pickAt} onPress={() => backToForm(pickAt)} />
             </View>
           </>
         ) : tool ? (
           <>
-            <Text style={s.panelTitle}>{tool === 'walk' ? (paused ? 'Paused' : 'Walking: recording your path') : 'Tap the map to add points'}</Text>
-            <Text style={s.panelSub}>{pts.length} points{pts.length > 1 ? ` · ${sizeOf(pts, false)} long` : ''}{pts.length > 2 ? ` · as an area ${sizeOf(pts, true)}` : ''}{tool === 'walk' && worst ? ` · GPS ±${worst} m` : ''}</Text>
+            <Text style={s.panelTitle}>{tool === 'walk' ? t(paused ? 'map_paused' : 'map_walking') : t('map_tapping')}</Text>
+            <Text style={s.panelSub}>{t('map_n_points', { n: pts.length })}{pts.length > 1 ? t('map_long', { len: sizeOf(pts, false) }) : ''}{pts.length > 2 ? t('map_as_area', { a: sizeOf(pts, true, t('map_acres')) }) : ''}{tool === 'walk' && worst ? ` · GPS ±${worst} m` : ''}</Text>
             <View style={s.row}>
-              {tool === 'walk' && <Btn c={c} ghost label={paused ? 'Go on' : 'Pause'} onPress={() => setPaused(!paused)} />}
-              <Btn c={c} ghost label="Undo" disabled={!pts.length} onPress={() => setPts((x) => x.slice(0, -1))} />
-              <Btn c={c} ghost label="Cancel" onPress={cancel} />
-              <Btn c={c} label="Finish" disabled={pts.length < 2} onPress={() => { stopWalk(); setForm({ kind: 'finish' }) }} />
+              {tool === 'walk' && <Btn c={c} ghost label={t(paused ? 'map_go_on' : 'map_pause')} onPress={() => setPaused(!paused)} />}
+              <Btn c={c} ghost label={t('map_undo')} disabled={!pts.length} onPress={() => setPts((x) => x.slice(0, -1))} />
+              <Btn c={c} ghost label={t('cancel')} onPress={cancel} />
+              <Btn c={c} label={t('map_finish')} disabled={pts.length < 2} onPress={() => { stopWalk(); setForm({ kind: 'finish' }) }} />
             </View>
           </>
         ) : (
           <View style={s.grid}>
-            <Action c={c} main icon="🌱" label="Plant here" onPress={plantHere} />
-            <Action c={c} icon="📍" label="Point" onPress={pointHere} />
-            <Action c={c} icon="🚶" label="Walk" onPress={startWalk} />
-            <Action c={c} icon="👆" label="Tap points" onPress={() => { setPts([]); setTool('tap') }} />
+            <Action c={c} main icon="🌱" label={t('map_plant_here')} onPress={plantHere} />
+            <Action c={c} icon="📍" label={t('map_point')} onPress={pointHere} />
+            <Action c={c} icon="🚶" label={t('map_walk')} onPress={startWalk} />
+            <Action c={c} icon="👆" label={t('map_tap')} onPress={() => { setPts([]); setTool('tap') }} />
           </View>
         )}
       </View>
@@ -502,8 +543,8 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
           <View style={s.sheet}>
             <DoneBar />
             {form?.kind === 'plant' && form.draft && <PlantForm c={c} draft={form.draft} where={where} onCancel={() => setForm(null)} onSave={saved} onPick={pickSpot} />}
-            {form?.kind === 'point' && form.fix && <ShapeForm c={c} tbl="spots" geometry={{ type: 'Point', coordinates: [form.fix.lon, form.fix.lat] }} acc={form.fix.acc} how="gps" onCancel={() => setForm(null)} onSave={saved} />}
-            {form?.kind === 'finish' && <ShapeForm c={c} tbl={pts.length > 2 ? 'areas' : 'lines'} canSwitch={pts.length > 2} pts={pts} acc={worst || null} how={tool === 'walk' ? 'walked' : 'tapped'} onCancel={() => setForm(null)} onSave={saved} />}
+            {form?.kind === 'point' && form.fix && <ShapeForm c={c} lite={!!lite} tbl="spots" geometry={{ type: 'Point', coordinates: [form.fix.lon, form.fix.lat] }} acc={form.fix.acc} how="gps" onCancel={() => setForm(null)} onSave={saved} />}
+            {form?.kind === 'finish' && <ShapeForm c={c} lite={!!lite} tbl={pts.length > 2 ? 'areas' : 'lines'} canSwitch={pts.length > 2} pts={pts} acc={worst || null} how={tool === 'walk' ? 'walked' : 'tapped'} onCancel={() => setForm(null)} onSave={saved} />}
           </View>
         </View>
       </Modal>
@@ -522,34 +563,39 @@ function Action({ c, icon, label, onPress, main }: { c: Palette; icon: string; l
   )
 }
 
-function ShapeForm({ c, tbl: start, canSwitch, pts, geometry, acc, how, onSave, onCancel }: {
-  c: Palette; tbl: 'areas' | 'lines' | 'spots'; canSwitch?: boolean; pts?: [number, number][]; geometry?: Geo; acc: number | null; how: string; onSave: (what: string, at?: [number, number]) => void; onCancel: () => void
+function ShapeForm({ c, lite, tbl: start, canSwitch, pts, geometry, acc, how, onSave, onCancel }: {
+  c: Palette; lite: boolean; tbl: 'areas' | 'lines' | 'spots'; canSwitch?: boolean; pts?: [number, number][]; geometry?: Geo; acc: number | null; how: string; onSave: (what: string, at?: [number, number]) => void; onCancel: () => void
 }) {
   const kb = useKeyboardScroll()
+  const t = useT()
+  const kn = (layer: string, en: string) => { const k = `kind_${layer}`; const v = t(k as Key); return v === k ? en : v }
   const [tbl, setTbl] = useState(start)
   const [layer, setLayer] = useState<string>(KINDS[start][0][0])
   const [name, setName] = useState('')
   const [notes, setNotes] = useState('')
   const save = () => {
     const g: Geo = geometry ?? (tbl === 'areas' ? { type: 'Polygon', coordinates: [[...pts!, pts![0]]] } : { type: 'LineString', coordinates: pts })
-    saveShape({ uid: uid(), tbl, layer, name: name.trim() || null, notes: notes.trim() || null, geometry: g, how, accuracy_m: acc })
-    const kind = (KINDS[tbl] as readonly (readonly [string, string])[]).find(([v]) => v === layer)?.[1] ?? 'It'
+    const x = { tbl, layer, name: name.trim() || null, notes: notes.trim() || null, geometry: g, how, accuracy_m: acc }
+    if (lite) liteShape(x)   // Lite: into the phone's own farm file, which a paired computer takes at sync
+    else saveShape({ uid: uid(), ...x })
+    const en = (KINDS[tbl] as readonly (readonly [string, string])[]).find(([v]) => v === layer)?.[1]
+    const kind = en ? kn(layer, en) : t('map_it')
     onSave(name.trim() || kind, g.type === 'Point' ? (g.coordinates as [number, number]) : undefined)
   }
   return (
     <ScrollView {...kb.scroll} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
-      <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>{tbl === 'spots' ? 'What is here?' : tbl === 'areas' ? 'Save the area' : 'Save the line'}</Text>
-      {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas')}{acc ? ` · GPS ±${acc} m` : ''}</Text>}
+      <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>{t(tbl === 'spots' ? 'map_what_here' : tbl === 'areas' ? 'map_save_area' : 'map_save_line')}</Text>
+      {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas', t('map_acres'))}{acc ? ` · GPS ±${acc} m` : ''}</Text>}
       {canSwitch && (
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          {(['areas', 'lines'] as const).map((t) => <Chip key={t} c={c} on={tbl === t} label={t === 'areas' ? 'An area (closed)' : 'A line (open)'} onPress={() => { setTbl(t); setLayer(KINDS[t][0][0]) }} />)}
+          {(['areas', 'lines'] as const).map((w) => <Chip key={w} c={c} on={tbl === w} label={t(w === 'areas' ? 'map_area_closed' : 'map_line_open')} onPress={() => { setTbl(w); setLayer(KINDS[w][0][0]) }} />)}
         </View>)}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {KINDS[tbl].map(([v, l]) => <Chip key={v} c={c} on={layer === v} label={l} onPress={() => setLayer(v)} />)}
+        {KINDS[tbl].map(([v, l]) => <Chip key={v} c={c} on={layer === v} label={kn(v, l)} onPress={() => setLayer(v)} />)}
       </View>
-      <Field c={c} label="Name (optional)" value={name} onChangeText={setName} placeholder={tbl === 'areas' ? 'Upper plot' : tbl === 'lines' ? 'North fence' : 'Sump'} onFocus={kb.focus} />
-      <Field c={c} label="Note" value={notes} onChangeText={setNotes} multiline onFocus={kb.focus} />
-      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label="Back" onPress={onCancel} /><Btn c={c} label="Save" onPress={save} /></View>
+      <Field c={c} label={t('map_name_opt')} value={name} onChangeText={setName} placeholder={t(tbl === 'areas' ? 'map_ph_area' : tbl === 'lines' ? 'map_ph_line' : 'map_ph_spot')} onFocus={kb.focus} />
+      <Field c={c} label={t('map_note')} value={notes} onChangeText={setNotes} multiline onFocus={kb.focus} />
+      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label={t('map_back')} onPress={onCancel} /><Btn c={c} label={t('save')} onPress={save} /></View>
     </ScrollView>
   )
 }

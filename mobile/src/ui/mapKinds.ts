@@ -1,4 +1,4 @@
-// The colours of the map's dots, shared by Advanced's map (MapScreen.tsx) and Lite's (simple/LiteMap.tsx).
+// The colours of the map's dots, used by the phone's map (MapScreen.tsx), which Lite and Advanced share.
 // The map's dots: a plant by its form (from its kind of plant), a dead one grey, every other point by what it is.
 // Beta feedback: the valves were the same blue as anything else, and looked like a kind of tree. A key shows each.
 export const FORMS: [string, string, string][] = [['tree', 'Trees', '#1b5e3a'], ['palm', 'Palms', '#d68c1e'], ['shrub', 'Shrubs', '#74c69d'],

@@ -112,8 +112,8 @@ SIMPLE_TABLES = ("workers", "work_days", "harvest_lots", "expenses")
 # a phone sends back only plant points and plant notes, and nothing else of those tables is taken from it.
 PLANT_TABLES = ("species", "areas", "spots", "plantings", "events", "lines")
 SEND_ONLY = {"events": "subject_type = 'planting'"}           # the weather's daily events stay the computer's
-TAKE = {"spots": lambda r: r.get("layer") == "plant_spot", "events": lambda r: r.get("subject_type") == "planting",
-        "lines": lambda r: False}
+# Lite's map draws areas, lines and points as Advanced's does, so they all come; of the events only plant notes
+TAKE = {"events": lambda r: r.get("subject_type") == "planting"}
 TABLES = SIMPLE_TABLES + PLANT_TABLES
 
 
@@ -152,7 +152,7 @@ def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
             if not isinstance(rec["uid"], str) or not _book.CLIENT_UID.match(rec["uid"]):
                 continue
             if t in TAKE and not TAKE[t](rec):
-                continue   # from a phone only plant points and plant notes come this way
+                continue   # from a phone, of the events only plant notes come this way
             if "geom" in rec:
                 try:
                     rec["geom"] = _gpkg.make_blob(_gpkg.geojson_to_wkb(rec["geom"])) if isinstance(rec["geom"], dict) else None

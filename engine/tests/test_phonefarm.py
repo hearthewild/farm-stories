@@ -118,7 +118,10 @@ class PhoneFarm(unittest.TestCase):
         self.assertIn("valve-1", json.dumps(back))           # sent for Lite's map, to look at
         self.assertNotIn("wx-2026-12-14", json.dumps(back))
         bad = {"tables": {"spots": {"cols": ["uid", "layer", "updated_at", "created_at"], "rows": [["v-2", "valve", t0, t0]]}}}
-        self.assertEqual(phonefarm.take(phone, bad)["added"], 0)   # a phone can't add a valve this way
+        self.assertEqual(phonefarm.take(phone, bad)["added"], 1)   # Lite's map draws points too: a valve comes
+        line = {"tables": {"lines": {"cols": ["uid", "layer", "attrs", "geom", "updated_at", "created_at"],
+                                     "rows": [["fence-1", "fence", "{}", {"type": "LineString", "coordinates": [[77.59, 12.97], [77.6, 12.97]]}, t0, t0]]}}}
+        self.assertEqual(phonefarm.take(pc, line)["added"], 1)     # and a fence walked on a Lite phone
 
 
 if __name__ == "__main__":

@@ -111,6 +111,19 @@ export function gone(db: FarmDb, plantUid: string, day: string, why: string, rem
 }
 
 // ---- Lite's map: what the farm file has with a place, as GeoJSON
+// ---- shapes drawn on the phone's map (walked or tapped): an area, a line or a point, as the engine keeps them
+export type NewShape = { tbl: 'areas' | 'lines' | 'spots'; layer: string; name?: string | null; notes?: string | null;
+  geometry: { type: string; coordinates: unknown }; how?: string | null; accuracy_m?: number | null }
+export function addShape(db: FarmDb, x: NewShape, device: string): string {
+  const want = ({ areas: 'Polygon', lines: 'LineString', spots: 'Point' } as const)[x.tbl]
+  if (!want || x.geometry.type !== want) throw new Error(`${x.tbl} needs a ${want}`)
+  const attrs: Record<string, unknown> = {}
+  if (x.how) attrs.how = x.how                                  // walked | tapped | gps, as engine shapes.py keeps it
+  if (x.accuracy_m != null) attrs.accuracy_m = x.accuracy_m
+  return insert(db, x.tbl, { ...stamp(device), layer: x.layer, name: x.name?.trim() || null, notes: x.notes?.trim() || null,
+    attrs: JSON.stringify(attrs) }, geoToHex(x.geometry))
+}
+
 export type MapFeature = { type: 'Feature'; geometry: { type: string; coordinates: unknown }; properties: Record<string, string | number | null> }
 export type FarmMapData = { areas: MapFeature[]; lines: MapFeature[]; spots: MapFeature[] }
 /** Areas, lines and points with a shape; a plant point carries its plant's name, form, count and planting. */

@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { steadyFix, today } from '../ui/formBits'
 import { dayName, useT, type Key } from '../i18n/index.ts'
 import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarmTick, useLook, SheetScroll } from './bits'
-import { LiteMap } from './LiteMap'
+import { MapScreen } from '../MapScreen'
 import { addPlant, addPlantNote, onePlant, plantGone, plantKinds, plantNotes, plantsOf, plotList, type PlantForm, type PlantKind } from './data'
 
 const FORMS: PlantForm[] = ['tree', 'shrub', 'palm', 'climber', 'herb', 'plant']
@@ -36,7 +36,8 @@ export function PlantsScreen() {
   if (view === 'map') return (
     <View style={{ flex: 1 }}>
       <View style={{ padding: 12, paddingBottom: 8, backgroundColor: c.paper }}>{top}</View>
-      <LiteMap openPlant={setOpen} />
+      {/* the same map as Advanced (walk or tap a boundary, plots, pipes, points), on this phone's own farm file */}
+      <MapScreen onSaved={() => {}} lite={{ openPlant: setOpen, addPlant: () => setForm(true) }} />
       {open && <PlantSheet uid={open} onClose={() => setOpen(null)} />}
       {form && <PlantFormSheet onClose={() => setForm(false)} />}
     </View>

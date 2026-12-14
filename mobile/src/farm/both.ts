@@ -7,7 +7,8 @@ export const SIMPLE_TABLES = ['workers', 'work_days', 'harvest_lots', 'expenses'
 // Lite's plants (docs/studies/LITE-PLANTS.md). The phone sends only plant points and plant notes of the shared tables;
 // it takes the computer's lines and other points too (valves, tanks), only to show on Lite's map.
 export const PLANT_TABLES = ['species', 'areas', 'spots', 'plantings', 'events', 'lines'] as const
-const ONLY: Record<string, string> = { spots: "layer = 'plant_spot'", events: "subject_type = 'planting'", lines: '0' }
+// Lite draws the farm's map too (walked or tapped areas, lines and points), so all of them go; of the events, plant notes
+const ONLY: Record<string, string> = { events: "subject_type = 'planting'" }
 const TABLES: readonly string[] = [...SIMPLE_TABLES, ...PLANT_TABLES]
 export type Batch = { since: string; stamp: string; tables: Record<string, { cols: string[]; rows: Val[][] }> }
 

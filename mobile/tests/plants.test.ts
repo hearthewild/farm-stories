@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createFarm } from '../src/farm/store.ts'
-import { addNote, addPlant, addPlot, gone, kindFor, kinds, mapData, notes, plant, plants, plots } from '../src/farm/plants.ts'
+import { addNote, addPlant, addPlot, addShape, gone, kindFor, kinds, mapData, notes, plant, plants, plots } from '../src/farm/plants.ts'
 import { changedSince, take } from '../src/farm/both.ts'
 import { geoToHex, hexToGeo } from '../src/farm/geom.ts'
 import { nodeDb } from './nodedb.ts'
@@ -61,7 +61,7 @@ test('Lite map: plant points with their names and form, a dead one grey, the com
   assert.equal(m.spots.find((f) => f.properties.label === 'Teak #1')!.properties.form, 'dead')
 })
 
-test('plants travel to a computer and back with their point; the computer\u2019s valves come for the map, never back', () => {
+test('plants travel to a computer and back with their point; Lite\u2019s drawn shapes go too', () => {
   const phone = farm(), pc = farm()
   const lower = addPlot(phone, 'Lower', 'phone-test')
   const t1 = addPlant(phone, { kind: kindFor(phone, 'Teak', 'tree', 'phone-test'), count: 1, day: '2026-12-14', plot: lower, at: [77.59, 12.97] }, 'phone-test')
@@ -75,11 +75,16 @@ test('plants travel to a computer and back with their point; the computer\u2019s
   // the computer's own valve and weather day are not for the phone
   pc.run("INSERT INTO spots (uid, layer, attrs, created_at, updated_at) VALUES ('valve-1', 'valve', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
   pc.run("INSERT INTO events (uid, at, kind, subject_type, attrs, created_at, updated_at) VALUES ('wx-2026-12-14', '2026-12-14', 'weather', 'farm', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
-  // a phone sends only its plants: a valve it was given for the map is not sent back, nor a weather day
-  phone.run("INSERT INTO spots (uid, layer, attrs, created_at, updated_at) VALUES ('valve-1', 'valve', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
-  phone.run("INSERT INTO lines (uid, layer, attrs, created_at, updated_at) VALUES ('pipe-1', 'irrigation_line', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
-  const back = JSON.stringify(changedSince(phone, ''))
-  assert.ok(!back.includes('valve-1')); assert.ok(!back.includes('pipe-1')); assert.ok(!back.includes('wx-2026-12-14'))
+  // Lite draws on its map too: a boundary it walked and a tank go to the computer with their shapes; a weather day never
+  const edge = addShape(phone, { tbl: 'areas', layer: 'land', name: 'Edge', geometry: { type: 'Polygon', coordinates: [[[77.59, 12.97], [77.6, 12.97], [77.6, 12.98], [77.59, 12.97]]] }, how: 'walked', accuracy_m: 4 }, 'phone-test')
+  addShape(phone, { tbl: 'spots', layer: 'tank', name: 'Sump', geometry: { type: 'Point', coordinates: [77.595, 12.975] }, how: 'gps' }, 'phone-test')
+  assert.throws(() => addShape(phone, { tbl: 'lines', layer: 'fence', geometry: { type: 'Point', coordinates: [1, 2] } }, 'phone-test'))
+  const back = changedSince(phone, '')
+  assert.ok(!JSON.stringify(back).includes('wx-2026-12-14'))
+  take(pc, JSON.parse(JSON.stringify(back)))
+  assert.equal(pc.get<{ a: string }>(`SELECT attrs AS a FROM areas WHERE uid = ?`, [edge])!.a, '{"how":"walked","accuracy_m":4}')
+  assert.equal(mapData(pc).areas.find((f) => f.properties.uid === edge)!.geometry.type, 'Polygon')
+  assert.equal(mapData(pc).spots.filter((f) => f.properties.layer === 'tank').length, 1)
   // the computer's valve and pipe come to the phone for its map
   const fresh = farm()
   take(fresh, JSON.parse(JSON.stringify({ since: '', stamp: '', tables: { spots: { cols: ['uid', 'layer', 'attrs', 'created_at', 'updated_at'], rows: [['v-2', 'valve', '{}', 'x', 'x']] } } })))

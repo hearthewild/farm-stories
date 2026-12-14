@@ -113,6 +113,7 @@ export const addPlant = (b: { kind: string; form: P.Form; count: number; day: st
 export const addPlantNote = (uid: string, text: string, day: string) => changed(P.addNote(db(), uid, text, day, deviceUid()))
 export const plantGone = (uid: string, day: string, why: string, removed: boolean) => changed(P.gone(db(), uid, day, why, removed, deviceUid()))
 export const farmMapData = () => P.mapData(db())
+export const addShape = (x: P.NewShape) => { const u = P.addShape(db(), x, deviceUid()); changed(u); return u }
 export const farmPlace = (): { lat: number; lon: number } | null => {
   try { const v = db().get<{ value: string }>("SELECT value FROM farm_meta WHERE key = 'farm_location'")?.value; return v ? JSON.parse(v) : null } catch { return null }
 }

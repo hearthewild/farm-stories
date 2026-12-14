@@ -36,7 +36,10 @@ what is planted, and a diary. In **English, ಕನ್ನಡ, தமிழ் or 
   spot too; a box says it is taking your location, and **Cancel** stops it. Open a plant to add a note (height, flowers, pests), or to say it **died** or was **taken out**, and why.
   When the phone syncs with a computer, the plants go both ways: the computer's plants show here, and yours show on
   its map. Tap **Map** to see the plants on the farm's map, each with its name, with the plots, pipes, tanks and
-  valves drawn on the computer; **☰** chooses what shows, and tapping a plant opens it.
+  valves drawn on the computer; **☰** chooses what shows, and tapping a plant opens it. The map draws too, as
+  Advanced's does: **🚶 Walk** round the farm's edge, or **👆 Tap points**, to draw its boundary, a plot, a fence or
+  a pipe; **📍 Point** saves a tank, borewell or gate where you stand. Tap a kind in the key (Trees, Climbers…) to see
+  only those; tap it again for all.
 - **Month, Year, All time**: Money, Work and Harvest show a month, a whole year (tap the year to pick any year;
   a year also lists each month) or everything.
 - **📊 Excel**: on Money, Work, Harvest and Plants, shares the time shown as one Excel file (a sheet each for money,
