@@ -70,4 +70,12 @@ export const hi: Partial<Record<keyof typeof en, string>> = {
   task_weeding: 'निराई', task_planting: 'रोपाई', task_harvest: 'कटाई/तुड़ाई', task_pruning: 'छंटाई', task_spraying: 'छिड़काव',
   task_watering: 'सिंचाई', task_mulching: 'मल्चिंग', task_manure: 'खाद डालना', task_building: 'निर्माण', task_fencing: 'बाड़',
   task_nursery: 'नर्सरी', task_repairs: 'मरम्मत', task_other: 'अन्य',
+  // where the farm is
+  where_title: "आपका खेत कहाँ है?",
+  where_hint: "मौसम, बारिश का रिकॉर्ड, आसपास के जीव-जंतु और मौसम की सलाह, सब आपके खेत की जगह से शुरू होते हैं। यह इसी फ़ोन में रहता है।",
+  where_here: "मैं खेत पर हूँ: यह जगह सहेजें",
+  where_type: "या GPS बिंदु लिखें: 12.97, 77.59",
+  where_looking: "उपग्रह ढूँढ रहे हैं…",
+  where_nofix: "GPS नहीं मिला। Farm Stories को लोकेशन की अनुमति दें, खुली जगह में खड़े होकर फिर कोशिश करें।",
+  where_bad: "यह GPS बिंदु नहीं लगता। ऐसे लिखें: 12.97, 77.59",
 }

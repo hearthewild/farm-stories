@@ -78,4 +78,13 @@ export const en = {
   task_weeding: 'Weeding', task_planting: 'Planting', task_harvest: 'Harvest', task_pruning: 'Pruning', task_spraying: 'Spraying',
   task_watering: 'Watering', task_mulching: 'Mulching', task_manure: 'Manure', task_building: 'Building', task_fencing: 'Fencing',
   task_nursery: 'Nursery', task_repairs: 'Repairs', task_other: 'Other',
+  // where the farm is
+  where_title: "Where is your farm?",
+  where_hint: "The weather, the rain record, the wildlife nearby and the season advice all start from your farm's place. It stays on this phone.",
+  where_hint_pc: "The weather, the rain record, the wildlife nearby and the season advice all start from the farm's place. It is saved on the farm's computer.",
+  where_here: "I'm on the farm: save this spot",
+  where_type: "Or type its GPS point: 12.97, 77.59",
+  where_looking: "Looking for satellites…",
+  where_nofix: "No GPS fix. Allow location for Farm Stories, stand in the open and try again.",
+  where_bad: "That doesn't look like a GPS point. Type it like 12.97, 77.59",
 }

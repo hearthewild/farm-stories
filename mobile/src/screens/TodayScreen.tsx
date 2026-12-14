@@ -6,6 +6,7 @@ import { router } from 'expo-router'
 import { usePalette } from '../theme'
 import { dayString, diaryEntries, diaryPending, recordsPending, diaryStreak, farmMap, getSetting, kindCounts, setSetting, localPlants, logDays, mapPending, pendingCount, plantCount } from '../db'
 import { appStyles } from '../ui/styles'
+import { WhereFarm } from '../simple/WhereFarm'
 import { Badge, Bar, Chip, Hero, HeroButton, Rise } from '../ui/look'
 
 type Held = { uid: string; line: string; reason?: string | null; decided_by?: string | null }
@@ -58,6 +59,8 @@ export function TodayScreen() {
           <HeroButton label="Plant here" onPress={() => go('/map')} />
         </View>
       </Hero>
+
+      <WhereFarm advanced />
 
       <View style={s.row}>
         <Rise i={1} style={s.tile}>

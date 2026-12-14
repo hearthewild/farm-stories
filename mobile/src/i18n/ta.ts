@@ -70,4 +70,12 @@ export const ta: Partial<Record<keyof typeof en, string>> = {
   task_weeding: 'களை எடுத்தல்', task_planting: 'நடவு', task_harvest: 'அறுவடை', task_pruning: 'கவாத்து', task_spraying: 'தெளிப்பு',
   task_watering: 'நீர் பாய்ச்சுதல்', task_mulching: 'மூடாக்கு', task_manure: 'உரமிடுதல்', task_building: 'கட்டட வேலை', task_fencing: 'வேலி',
   task_nursery: 'நாற்றங்கால்', task_repairs: 'பழுது நீக்கம்', task_other: 'மற்றவை',
+  // where the farm is
+  where_title: "உங்கள் பண்ணை எங்கே?",
+  where_hint: "வானிலை, மழைப் பதிவு, அருகிலுள்ள காட்டுயிர், பருவ ஆலோசனை எல்லாம் உங்கள் பண்ணையின் இடத்திலிருந்தே தொடங்குகின்றன. இது இந்த போனிலேயே இருக்கும்.",
+  where_here: "நான் பண்ணையில் இருக்கிறேன்: இந்த இடத்தைச் சேமி",
+  where_type: "அல்லது GPS புள்ளியை எழுதுங்கள்: 12.97, 77.59",
+  where_looking: "செயற்கைக்கோள்களைத் தேடுகிறது…",
+  where_nofix: "GPS கிடைக்கவில்லை. Farm Stories-க்கு இட அனுமதி கொடுத்து, திறந்த இடத்தில் நின்று மீண்டும் முயலுங்கள்.",
+  where_bad: "இது GPS புள்ளி போல் இல்லை. 12.97, 77.59 என்று எழுதுங்கள்",
 }

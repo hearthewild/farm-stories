@@ -1375,6 +1375,8 @@ td.fill { display: table-cell; border-bottom: 1px solid #ddd8c6; }
 .loc-now.map { background: rgba(224, 168, 58, .14); } .loc-now.none { background: rgba(217, 83, 79, .12); }
 .loc-now > span { font-size: 1.5625rem; } .loc-now div { display: grid; gap: 2px; } .loc-now small { color: var(--muted); font-size: .8438rem; }
 .loc-box .mail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.where-farm { margin-bottom: 18px; border-color: rgba(224, 168, 58, .55); } .where-farm h3 { margin: 2px 0 6px; }
+.where-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0 4px; } .where-row input { flex: 1 1 320px; min-width: 0; }
 
 /* ---------------------------------------------------------------- the working registers (Work group, machines, budget) */
 .reg-table { width: 100%; border-collapse: collapse; font-size: .9688rem; }

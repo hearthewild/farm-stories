@@ -70,3 +70,35 @@ export function LocationBox({ settings }: { settings: Settings }) {
     </div>
   )
 }
+
+// Home › "Where is the farm?": shown until the farm's location is typed in (or the map's middle confirmed), because
+// the weather, the rain record, the sightings nearby and the season advice all start from it.
+export function WhereIsFarm({ settings, live, onMap }: { settings: Settings; live: boolean; onMap: () => void }) {
+  const [l, setL] = useState<FarmLocation | null>(null)
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (live) getLocation(settings).then(setL).catch(() => {}) }, [settings, live])
+  if (!live || !l || l.source === 'typed') return null
+  const save = async (body: Record<string, unknown>) => {
+    setBusy(true); setMsg('')
+    try { setL(await saveLocation(settings, body)) } catch (e) { setMsg((e as Error).message) }
+    setBusy(false)
+  }
+  return (
+    <section className="fcard where-farm" aria-label="Where is the farm?">
+      <p className="eyebrow">📍 First things first</p>
+      <h3>Where is the farm?</h3>
+      <p className="hint">The weather, the 45-year rain record, the wildlife seen nearby and the season advice all start from the farm's place. It stays in the farm file; weather services get it rounded to about 1 km.</p>
+      {l.source === 'map' && l.map && l.lat != null && l.lon != null && (
+        <p>From the middle of the farm map it looks like <b>{fmt(l.lat, l.lon)}</b> (<button type="button" className="link" onClick={onMap}>see the farm map</button>).</p>)}
+      <div className="where-row">
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="GPS coordinates, e.g. 12.9716, 77.5946, or a map link" spellCheck={false} aria-label="The farm's GPS coordinates" />
+        <button type="button" className="solid" disabled={busy || !text.trim()} onClick={() => save({ text })}>Save</button>
+        {l.source === 'map' && l.map && <button type="button" className="ghost" disabled={busy} onClick={() => save({ lat: l.map!.lat, lon: l.map!.lon })}>Yes, the map's middle is right</button>}
+      </div>
+      <p className="hint">On a phone, a maps app shows the coordinates when you press and hold where you stand; the Farm Stories phone app can also save them from the farm itself.</p>
+      {msg && <p className="err">{msg}</p>}
+    </section>
+  )
+}

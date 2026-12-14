@@ -11,6 +11,10 @@
   needs a computer; with one paired, money, work and harvests go both ways, and the phone carries on with all of them
   if the computer is put away. docs/SIMPLE.md; translators: docs/TRANSLATING.md.
 
+- **"Where is the farm?" comes first.** The weather, the rain record, the sightings nearby and the season advice all
+  start from the farm's place, so until it is saved the phone's Today asks for it (stand on the farm and tap, or type a
+  GPS point) and the computer's Home asks too (paste a point or a map link, or confirm the map's middle).
+
 - **WhatsApp setup checks itself.** Saving the token (or turning on answering) links the WhatsApp account to your Meta
   app if Meta left it out, and says so under Save. When Meta refuses an answer (an unverified business, a number not
   added as a recipient, an expired token) or the farm can't answer a message, WhatsApp's settings show it under

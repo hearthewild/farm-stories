@@ -11,6 +11,8 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
 2. Choose your **language**, type your **farm's name**, and press **Start my farm**.
 3. The phone shows your **backup passphrase**. **Write it on paper** and keep it away from the phone. It is the only
    way to open your backups if the phone is lost.
+4. Today asks **Where is your farm?** Stand on the farm and press **I'm on the farm: save this spot**, or type its GPS
+   point (like `12.97, 77.59`). The weather, the rain record, the wildlife nearby and the season advice all start from it.
 
 </div>
 

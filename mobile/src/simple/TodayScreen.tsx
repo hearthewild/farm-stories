@@ -7,6 +7,7 @@ import { today } from '../ui/formBits'
 import { LANGS, getLang, kg, money, monthName, setLang, useT } from '../i18n/index.ts'
 import { farmDb, hasFarm, startFarm } from '../farm/phone'
 import { meta } from '../farm/store.ts'
+import { WhereFarm } from './WhereFarm'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
 import { people, totals } from './data'
 import { backupDue, backupNow, lastBackup, makePassphrase, pickBackup, restore } from './backup'
@@ -87,6 +88,7 @@ function Home() {
         ))}
         <View style={{ width: '100%' }}><Button c={c} ghost label={`✎ ${t('write_diary')}`} onPress={() => router.navigate('/journal')} /></View>
       </View>
+      <WhereFarm />
       <Card c={c}>
         <Title c={c}>{t('this_month')}</Title>
         <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>

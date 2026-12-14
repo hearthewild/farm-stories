@@ -70,4 +70,12 @@ export const kn: Partial<Record<keyof typeof en, string>> = {
   task_weeding: 'ಕಳೆ ತೆಗೆಯುವುದು', task_planting: 'ನಾಟಿ', task_harvest: 'ಕೊಯ್ಲು', task_pruning: 'ಸವರುವುದು', task_spraying: 'ಸಿಂಪಡಣೆ',
   task_watering: 'ನೀರು ಹಾಯಿಸುವುದು', task_mulching: 'ಹೊದಿಕೆ', task_manure: 'ಗೊಬ್ಬರ', task_building: 'ಕಟ್ಟಡ ಕೆಲಸ', task_fencing: 'ಬೇಲಿ',
   task_nursery: 'ನರ್ಸರಿ', task_repairs: 'ರಿಪೇರಿ', task_other: 'ಇತರೆ',
+  // where the farm is
+  where_title: "ನಿಮ್ಮ ತೋಟ ಎಲ್ಲಿದೆ?",
+  where_hint: "ಹವಾಮಾನ, ಮಳೆಯ ದಾಖಲೆ, ಹತ್ತಿರದ ವನ್ಯಜೀವಿ ಮತ್ತು ಋತುವಿನ ಸಲಹೆ ಎಲ್ಲವೂ ನಿಮ್ಮ ತೋಟದ ಜಾಗದಿಂದಲೇ ಶುರು. ಇದು ಈ ಫೋನಿನಲ್ಲೇ ಇರುತ್ತದೆ.",
+  where_here: "ನಾನು ತೋಟದಲ್ಲಿದ್ದೇನೆ: ಈ ಜಾಗ ಉಳಿಸಿ",
+  where_type: "ಅಥವಾ GPS ಬಿಂದು ಟೈಪ್ ಮಾಡಿ: 12.97, 77.59",
+  where_looking: "ಉಪಗ್ರಹಗಳನ್ನು ಹುಡುಕುತ್ತಿದೆ…",
+  where_nofix: "GPS ಸಿಗಲಿಲ್ಲ. Farm Stories ಗೆ ಸ್ಥಳ ಅನುಮತಿ ಕೊಡಿ, ತೆರೆದ ಜಾಗದಲ್ಲಿ ನಿಂತು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  where_bad: "ಇದು GPS ಬಿಂದು ಅಲ್ಲ ಎನಿಸುತ್ತದೆ. 12.97, 77.59 ಹೀಗೆ ಟೈಪ್ ಮಾಡಿ",
 }

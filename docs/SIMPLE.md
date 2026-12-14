@@ -11,6 +11,10 @@ nothing to pay.
   engine's own empty farm (`mobile/src/farm/schema.gen.ts`). It writes the same tables with the same rules: a day's pay
   is the day wage agreed on that day × the days, a work day with a pay is also a Labour line in the money, harvests get
   their lot codes (H2026-001). A computer opens a phone's farm like any other.
+- **The farm's place first.** Until it is saved, Today asks "Where is your farm?" (`src/simple/WhereFarm.tsx`): the
+  phone's GPS from the farm, or a typed point. Simple mode keeps it in the farm file's `farm_location`, the same key the
+  engine uses; Advanced saves it on the computer (`PUT /farm/location`). The computer's Home asks too, until it is typed
+  in or the map's middle is confirmed.
 - **Simple and Advanced.** One app. Simple shows Today, Money, Work, Harvest and Diary. Advanced shows everything else
   (the map, plants, water, sensors) and needs a computer: on a phone with no computer, Advanced asks you to pair one
   first. Switch in **Settings › Simple or Advanced**, either way, at any time. Nothing is deleted when you switch.

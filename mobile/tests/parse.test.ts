@@ -38,3 +38,11 @@ test('money and harvests', () => {
   const t = parseSpoken('ಕಾಫಿ 50 ಕೆಜಿ ಮಾರಾಟ 7500', ctx)
   assert.equal(t.crop, 'ಕಾಫಿ'); assert.equal(t.kg, 50); assert.equal(t.amount, 7500); assert.equal(t.sale, true)
 })
+
+test('a typed GPS point is read, and nonsense is not', async () => {
+  const { parseSpot } = await import('../src/simple/spot.ts')
+  assert.deepEqual(parseSpot('12.9716, 77.5946'), { lat: 12.9716, lon: 77.5946 })
+  assert.deepEqual(parseSpot('12.9716° N 77.5946° E'), { lat: 12.9716, lon: 77.5946 })
+  assert.equal(parseSpot('hello'), null)
+  assert.equal(parseSpot('95, 77'), null)
+})

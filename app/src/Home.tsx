@@ -1,6 +1,7 @@
 // Home: the living farm. Everything on it is worked out from the farm file;
 // nothing is made up. The tree rings are the centrepiece.
 import { WaitingForOk } from './Approvals'
+import { WhereIsFarm } from './Location'
 import { SpeciesPic } from './SpeciesPic'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BUILTIN_LABEL, Board } from './Board'
@@ -256,6 +257,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   return (
     <div className="page home">
       <WaitingForOk settings={settings} live={live} stamp={data} />
+      <WhereIsFarm settings={settings} live={live} onMap={() => go('map')} />
       {live && boards
         ? (screen === 'phone'
           ? <Board key="phone" settings={settings} cards={boards.phone.cards} own={false} farmSet={boards.phone.farm_set} noOwn startEdit
