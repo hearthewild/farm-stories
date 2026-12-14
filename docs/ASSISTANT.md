@@ -58,6 +58,11 @@ You need, from Meta (developers.facebook.com, your own account; checked 14 Dec 2
    subscribed already.
 7. **Publish** the app (the Publish page). Until it is published, Meta delivers only the dashboard's test webhooks,
    not real messages, not even yours. Publishing doesn't list the app anywhere; it lets messages through.
+8. **Link the WhatsApp account to your app.** The dashboard may link the test account only to Meta's own
+   "WA DevX Webhook Events" app, and then no message reaches you. Check and link with your token:
+   `GET` then `POST https://graph.facebook.com/v27.0/<Messaging account ID>/subscribed_apps` (or Graph API Explorer).
+9. **Verify the business** (Security Center). A new, unverified business portfolio is "Account Restricted": messages
+   arrive, but Meta refuses the answers ("Business Account locked", error 131031), even on the test number.
 
 In Farm Stories: **Farm › Farm assistant**, press **Turn on the farm assistant**, then the small **Settings** link
 under the message box. In its **WhatsApp** part paste the phone number id, token and app secret, choose a verify
