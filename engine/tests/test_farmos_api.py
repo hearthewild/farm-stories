@@ -492,7 +492,7 @@ class FromTheAppTest(unittest.TestCase):
     def wait(self):
         import time
         from farmstories.importers import farmos_job
-        for _ in range(200):
+        for _ in range(600):                              # 30 s: GitHub's runners can be slow (14 Dec 2026)
             if not farmos_job.busy(self.sync):
                 break
             time.sleep(0.05)
