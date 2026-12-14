@@ -108,6 +108,8 @@ function Home() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <Text style={{ color: c.muted, fontSize: 15 }}>{farm} · {monthName(m)}</Text>
+      {/* first, while the place is missing: weather, rain and advice all start from it (beta feedback) */}
+      <WhereFarm />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {([['spent', `− ${t('spent')}`], ['earned', `+ ${t('earned')}`], ['work', `+ ${t('work_day')}`], ['harvest', `+ ${t('harvest')}`]] as const).map(([k, l]) => (
           <View key={k} style={{ width: '48%', flexGrow: 1 }}><Button c={c} label={l} onPress={() => setForm(k)} /></View>
@@ -115,7 +117,6 @@ function Home() {
         <View style={{ width: '48%', flexGrow: 1 }}><Button c={c} ghost label={`🌱 ${t('plant_add')}`} onPress={() => setForm('plant')} /></View>
         <View style={{ width: '48%', flexGrow: 1 }}><Button c={c} ghost label={`✎ ${t('write_diary')}`} onPress={() => router.navigate('/journal')} /></View>
       </View>
-      <WhereFarm />
       <Card c={c}>
         <Title c={c}>{t('this_month')}</Title>
         <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
