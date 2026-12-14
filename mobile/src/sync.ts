@@ -1,6 +1,7 @@
 import Constants from 'expo-constants'
 import { farmDb, hasFarm, startFarm } from './farm/phone'
 import { changedSince, take, type Batch } from './farm/both.ts'
+import { meta } from './farm/store'
 import { farmChanged } from './simple/bits'
 import { Platform } from 'react-native'
 // Send field logs and media to the computer over home Wi-Fi, and fetch the plant
@@ -351,6 +352,17 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
   return n
 }
 
+/** The farm's place (farm_meta "farm_location") is kept apart from the records, so it never came with them: a phone
+ * paired with a computer that knew the place still asked "Where is your farm?" (beta feedback). A phone with no place
+ * of its own takes the computer's: the one typed in Settings, else the middle of its map. The phone's own stays. */
+async function takePlace(base: string, code: string, db: ReturnType<typeof farmDb>): Promise<void> {
+  if (meta(db, 'farm_location')) return
+  const r = await call<{ lat: number | null; lon: number | null; alt_m?: number | null; source: string | null; typed?: { set_on?: string } | null }>(base, '/farm/location', code, {}, 8000).catch(() => null)
+  if (!r || r.lat == null || r.lon == null) return
+  const v = JSON.stringify({ lat: r.lat, lon: r.lon, alt_m: r.alt_m ?? null, set_on: r.typed?.set_on ?? new Date().toISOString().slice(0, 10), from: r.source === 'typed' ? 'computer' : 'computer map' })
+  db.run('INSERT OR REPLACE INTO farm_meta (key, value) VALUES (?, ?)', ['farm_location', v])
+}
+
 /** The Simple records both ways (engine phonefarm.py): this phone's changes go to the computer, the computer's come
  * here. The phone keeps every one of them, so it carries on with the farm if the computer is switched off for good.
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
@@ -375,6 +387,7 @@ async function syncFarm(base: string, code: string, farmName: string, onStep: (s
     setSetting('farm_pulled', theirs.stamp)
     if (theirs.plants) setSetting('farm_plants', String(theirs.plants))
     setSetting('farm_shared', 'yes')
+    await takePlace(base, code, db)
     farmChanged()
   } catch (e) {
     const st = (e as { status?: number }).status

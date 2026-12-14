@@ -44,6 +44,8 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
       .then((r) => { setNeed(r.source !== 'typed'); if (r.source === 'typed' && r.lat != null && r.lon != null) setPlace({ lat: r.lat, lon: r.lon, set_on: r.typed?.set_on }) }).catch(() => {})
   }, [advanced])
   useEffect(() => () => { stop.current = true }, [])
+  // a sync can bring the place from the computer while this card is up: look again on each draw (farmChanged redraws)
+  if (!advanced && need && phonePlace()) { setNeed(false); setPlace(phonePlace()) }
   if (!need && !settings) return null
 
   const keep = async (p: Spot) => {

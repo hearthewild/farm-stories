@@ -1,6 +1,7 @@
 # What changed
 
 ## Next
+- Lite: a phone paired with a computer takes the farm's place from it, so Today no longer asks "Where is your farm?" when the computer already knows.
 
 - **Lite: a map of the plants.** On **Plants**, tap **Map**: each plant on the farm's map with its name (and how
   many), the plots, pipes, tanks and valves drawn on the computer, a key, and **☰** to choose what shows. Tap a plant
