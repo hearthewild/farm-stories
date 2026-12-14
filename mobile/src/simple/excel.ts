@@ -32,7 +32,7 @@ export function farmSheets(period: string): Sheet[] {
       ...harvest.map((l) => [l.day, l.crop, l.kg, l.code, l.fate === 'sold' ? yes : null]),
     ] },
     { name: t('tab_plants'), rows: [
-      [t('plant_planted_col'), t('plant_what'), t('plant_how_many'), t('plant_plot'), t('xl_status'), t('xl_ended'), t('xl_why'), t('plant_spot')],
+      [t('plant_planted_col'), t('xl_plant'), t('xl_count'), t('xl_plot'), t('xl_status'), t('xl_ended'), t('xl_why'), t('xl_spot')],
       ...plants.map((p) => [p.day, p.label || p.name, p.count, p.plot, p.status === 'alive' ? t('xl_alive') : p.status === 'dead' ? t('plant_dead') : t('plant_removed'),
         p.ended_on, p.why, p.at ? yes : no]),
     ] },
