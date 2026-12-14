@@ -1,0 +1,1 @@
+Lite now has the full farm map: walk or tap your boundary, plots, fences and pipes, and save tanks and gates where you stand. Tap kinds in the map's key to see only those. Money, Work and Harvest can show any two dates and share them as Excel. A phone with its own farm asks before joining a computer's farm. The farm's place comes from the computer at sync.
