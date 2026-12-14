@@ -3,7 +3,7 @@
 // "farm_location", as the engine does: engine/farmstories/location.py); Advanced mode saves it on the paired computer
 // (PUT /farm/location). Standing on the farm and tapping the button is the easy way; typing coordinates also works.
 import { useEffect, useRef, useState } from 'react'
-import { Text } from 'react-native'
+import { Alert, Text } from 'react-native'
 import { farmDb } from '../farm/phone'
 import { meta } from '../farm/store'
 import { pairing } from '../lib/live'
@@ -54,6 +54,8 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
     } else savePhoneFarm(p)
     setNeed(false); setText(''); setMsg(settings ? t('saved') : '')
     setPlace({ lat: p.lat, lon: p.lon, set_on: new Date().toISOString().slice(0, 10) })
+    // say so: on Today the card goes away once the place is saved, which looked like nothing had happened (beta feedback)
+    Alert.alert(t('where_saved'), t('where_saved_hint', { place: showPlace(p) }))
   }
   const here = async () => {
     setBusy(true); setMsg(t('where_looking'))
