@@ -58,12 +58,12 @@ plugins:
         - locale: kn
           name: ಕನ್ನಡ
           build: true
-          site_name: "Farm Stories ಮಾರ್ಗದರ್ಶಿ"
-          site_description: "Farm Stories ಬಳಸುವುದು ಹೇಗೆ, ಹಂತ ಹಂತವಾಗಿ"
+          site_name: "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ಮಾರ್ಗದರ್ಶಿ"
+          site_description: "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ಬಳಸುವುದು ಹೇಗೆ, ಹಂತ ಹಂತವಾಗಿ"
           nav_translations:
             "Welcome": "ಸ್ವಾಗತ"
             "Getting started": "ಶುರು ಮಾಡುವುದು"
-            "Install Farm Stories": "Farm Stories ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ"
+            "Install Farm Stories": "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ"
             "A first look round": "ಮೊದಲ ಸುತ್ತು"
             "Your phone and your computer": "ನಿಮ್ಮ ಫೋನ್ ಮತ್ತು ನಿಮ್ಮ ಕಂಪ್ಯೂಟರ್"
             "Lite mode, the farm on your phone": "ಲೈಟ್ ಮೋಡ್, ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿ ತೋಟ"
@@ -86,16 +86,16 @@ plugins:
             "Approving workers' entries": "ಕೆಲಸಗಾರರ ನಮೂದುಗಳಿಗೆ ಒಪ್ಪಿಗೆ"
             "Help": "ಸಹಾಯ"
             "Questions and answers": "ಪ್ರಶ್ನೆಗಳು ಮತ್ತು ಉತ್ತರಗಳು"
-            "The Farm Stories website": "Farm Stories ವೆಬ್‌ಸೈಟ್"
+            "The Farm Stories website": "ಫಾರ್ಮ್ ಸ್ಟೋರೀಸ್ ವೆಬ್‌ಸೈಟ್"
         - locale: ta
           name: தமிழ்
           build: true
-          site_name: "Farm Stories வழிகாட்டி"
-          site_description: "Farm Stories-ஐப் பயன்படுத்துவது எப்படி, படிப்படியாக"
+          site_name: "ஃபார்ம் ஸ்டோரீஸ் வழிகாட்டி"
+          site_description: "ஃபார்ம் ஸ்டோரீஸைப் பயன்படுத்துவது எப்படி, படிப்படியாக"
           nav_translations:
             "Welcome": "வரவேற்கிறோம்"
             "Getting started": "தொடங்குவது"
-            "Install Farm Stories": "Farm Stories-ஐ நிறுவுங்கள்"
+            "Install Farm Stories": "ஃபார்ம் ஸ்டோரீஸை நிறுவுங்கள்"
             "A first look round": "முதலில் ஒரு சுற்றுப் பார்வை"
             "Your phone and your computer": "உங்கள் போனும் கணினியும்"
             "Lite mode, the farm on your phone": "லைட் முறை, உங்கள் போனில் பண்ணை"
@@ -118,16 +118,16 @@ plugins:
             "Approving workers' entries": "தொழிலாளர்களின் பதிவுகளை ஏற்பது"
             "Help": "உதவி"
             "Questions and answers": "கேள்விகளும் பதில்களும்"
-            "The Farm Stories website": "Farm Stories இணையதளம்"
+            "The Farm Stories website": "ஃபார்ம் ஸ்டோரீஸ் இணையதளம்"
         - locale: hi
           name: हिन्दी
           build: true
-          site_name: "Farm Stories गाइड"
-          site_description: "Farm Stories इस्तेमाल कैसे करें, क़दम-दर-क़दम"
+          site_name: "फ़ार्म स्टोरीज़ गाइड"
+          site_description: "फ़ार्म स्टोरीज़ इस्तेमाल कैसे करें, क़दम-दर-क़दम"
           nav_translations:
             "Welcome": "स्वागत है"
             "Getting started": "शुरुआत"
-            "Install Farm Stories": "Farm Stories इंस्टॉल करें"
+            "Install Farm Stories": "फ़ार्म स्टोरीज़ इंस्टॉल करें"
             "A first look round": "पहली बार घूमकर देखें"
             "Your phone and your computer": "आपका फ़ोन और आपका कंप्यूटर"
             "Lite mode, the farm on your phone": "लाइट मोड, आपके फ़ोन पर खेत"
@@ -150,7 +150,7 @@ plugins:
             "Approving workers' entries": "मज़दूरों की एंट्री मंज़ूर करना"
             "Help": "मदद"
             "Questions and answers": "सवाल और जवाब"
-            "The Farm Stories website": "Farm Stories की वेबसाइट"
+            "The Farm Stories website": "फ़ार्म स्टोरीज़ की वेबसाइट"
   - glightbox:
       touchNavigation: true
       zoomable: true
