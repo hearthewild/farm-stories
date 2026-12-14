@@ -3,6 +3,8 @@
 For a farm kept on a phone alone: the money that comes in and goes out, workers' days and wages, harvests and sales,
 and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्दी**. No internet, no account, nothing to pay.
 
+![Today in Simple mode, on a made-up farm](../img/simple/simple-today.jpg){ .phone }
+
 ## Start
 
 <div class="steps" markdown>
@@ -21,8 +23,13 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
 - **Today** shows this month: what came in, what went out, what is left, what was picked, and who is still to be paid.
   Big buttons add money spent, money earned, a work day or a harvest.
 - **Money**: every line, month by month, and where the money went.
+
+    ![Money: came in, went out, and where it went](../img/simple/simple-money.jpg){ .phone }
+
 - **Work**: the people who work, what each is owed, and **Pay** to settle it. A day's pay is worked out from their day
   wage; type another only if it was different. Changing a day wage never changes days already worked.
+    ![Work: each person's day wage and what is still owed](../img/simple/simple-work.jpg){ .phone }
+
 - **Harvest**: what was picked, by crop. Tick **Sold some** to put the sale in Money at the same time.
 - **Diary**: write the day, with photos.
 
@@ -31,6 +38,8 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
     Check it, then **Save**. It uses your phone's own speech recognition, free.
 
 ## Backups
+
+![Settings: language, Simple or Advanced, the farm's place and backups](../img/simple/simple-settings.jpg){ .phone }
 
 - **Automatic backup** (on by itself; **Settings › Backups** turns it off). Once a day the farm (money, work, harvests
   and the diary, not the photos) is locked with your passphrase and kept on the phone, and the phone's own backup

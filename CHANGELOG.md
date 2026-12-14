@@ -11,6 +11,11 @@
   needs a computer; with one paired, money, work and harvests go both ways, and the phone carries on with all of them
   if the computer is put away. docs/SIMPLE.md; translators: docs/TRANSLATING.md.
 
+- **The website shows Simple mode first**, for farmers with a phone and a small farm, with Advanced (the computer)
+  in its own tab. The README and the guide start with Simple too.
+- **Microsoft Store package:** no longer asks for a restricted capability the Store refused; nothing changes for the
+  farm file or backups.
+
 - **Automatic backups on the phone.** On by itself, off in Settings: once a day the farm is sealed with your passphrase
   and your phone's own backup copies it (Google on Android, iCloud on an iPhone); a new phone with the same account
   offers to open it. Android can also keep a copy with photos in a folder you choose. **Back up now, with photos**

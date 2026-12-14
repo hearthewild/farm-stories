@@ -25,6 +25,16 @@
   <img src="docs/images/desktop-tour.gif" width="820" alt="A tour of Farm Stories on a made-up demo farm: the home page, the farm map, a mango tree's story, the journal and the nature pages">
 </p>
 
+## Two ways to use it
+
+| **Simple**: a phone, for a small farm | **Advanced**: a computer, with phones joined to it |
+|---|---|
+| Money in and out, workers' wages and who is still owed, harvests, a diary. English, ಕನ್ನಡ, தமிழ், हिन्दी, and you can say it instead of typing. No computer, no internet, no account. Backs itself up daily, locked with your passphrase. [How it works](https://hearthewild.github.io/farm-stories/guide/start/simple/) | Everything below: the farm map with every plant, each plant's story, the journal, the planner, water, weather, nature, certification and reports. The phone joins it for work in the field. |
+| <img src="docs/images/simple-today.jpg" width="200" alt="Simple mode on a phone: this month's money, harvests, and who is still to be paid"> <img src="docs/images/simple-today-kn.jpg" width="200" alt="The same page in Kannada"> | <img src="docs/images/desktop-tour.gif" width="380" alt="Farm Stories on a computer"> |
+
+The phone app starts in Simple; **Settings › Simple or Advanced** switches. The website shows Simple first and
+Advanced in its own tab.
+
 > **Public beta.** Farm Stories is in daily use on a real farm, but it is new. Back up your farm file, expect rough
 > edges, and please [tell us what you find](https://github.com/hearthewild/farm-stories/issues/new/choose).
 > Every picture here is from **Sunbird Hollow**, a made-up demo farm that comes with the app.

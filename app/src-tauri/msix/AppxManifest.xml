@@ -5,17 +5,16 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
-         IgnorableNamespaces="uap rescap desktop6">
+         IgnorableNamespaces="uap rescap">
   <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Farm Stories</DisplayName>
     <PublisherDisplayName>{{PUBLISHER_NAME}}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <!-- The farm, its keys (%APPDATA%\Farm Stories) and its backups stay where the .exe/.msi install keeps them, and
-         stay when the app is uninstalled: a farm's records must never vanish with the app. -->
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <!-- No unvirtualizedResources (the Store refused it, 14 Dec 2026): the farm file and its backups are in folders the
+         farmer chooses (Documents by default), which the Store never redirects, so they stay when the app goes.
+         Only what is in AppData is the package's own: the recent-farms list, the demo farm, the remembered backup
+         password and keys for email and AI, all made again by opening a farm or typing them in. docs/WINDOWS-SIGNING.md -->
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
@@ -36,6 +35,5 @@
     <Capability Name="internetClient" />
     <Capability Name="privateNetworkClientServer" />
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>

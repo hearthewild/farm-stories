@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f2419">
-<title>Farm Stories: free, open-source farm management software</title>
-<meta name="description" content="Free, open-source farm management software for small, natural farms and plantations. Map every plant, keep farm records offline, own your data.">
+<title>Farm Stories: a free farm app for your phone, and open-source farm management software</title>
+<meta name="description" content="A free farm app for small farmers: money, workers’ wages and harvests on your phone, in English, Kannada, Tamil and Hindi, with no internet and no account. Grows into full, open-source farm management software on a computer.">
 <link rel="canonical" href="https://hearthewild.github.io/farm-stories/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Farm Stories">
@@ -28,7 +28,7 @@
  "applicationCategory": "BusinessApplication",
  "applicationSubCategory": "Farm management software",
  "operatingSystem": "macOS 15 or newer, Windows 10 and 11, Linux, Android 8 or newer",
- "softwareVersion": "0.9.1",
+ "softwareVersion": "0.9.7",
  "downloadUrl": "https://github.com/hearthewild/farm-stories/releases/latest",
  "license": "https://www.gnu.org/licenses/agpl-3.0.html",
  "isAccessibleForFree": true,
@@ -107,8 +107,8 @@
   .bar nav a:hover { color: var(--lime); }
   .bar .btn { padding: 9px 18px; font-size: .92rem; }
   .bar nav a.guide { color: var(--lime); }
-  /* phones: the menu becomes a second row you can swipe sideways */
-  @media (max-width: 860px) {
+  /* narrower screens: the menu becomes a second row you can swipe sideways (the Simple/Advanced switch needs room) */
+  @media (max-width: 1320px) {
     html { scroll-padding-top: 116px; }
     .bar .wrap { flex-wrap: wrap; height: auto; gap: 0 12px; padding-top: 10px; }
     .bar .btn { padding: 8px 14px; font-size: .88rem; }
@@ -317,6 +317,60 @@
   .guides { text-align: center; margin-top: 30px; }
   @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } }
 
+  /* Simple and Advanced: two views of one page. Simple is shown first; ?view=advanced (or the tab) shows Advanced.
+     Without JavaScript both are shown, one after the other. */
+  html:not(.no-js) body[data-view="simple"] .adv-only, html:not(.no-js) body[data-view="advanced"] .simple-only { display: none !important; }
+  .bar .brand, .bar nav a, .bar .btn, .views a { white-space: nowrap; }
+  .bar nav { gap: 18px; }
+  .views { display: inline-flex; padding: 4px; gap: 4px; border-radius: 999px; background: rgba(238,243,230,.06); border: 1px solid var(--rule); }
+  .views a { text-decoration: none; color: var(--muted); font-weight: 600; font-size: .9rem; padding: 6px 14px; border-radius: 999px; line-height: 1.2; text-align: center; }
+  .views a small { display: block; font-weight: 500; font-size: .7rem; opacity: .8; }
+  .views a[aria-selected="true"] { background: var(--lime); color: var(--on-lime); }
+  .no-js .views { display: none; }
+  .bar nav.simple-only a.guide { color: var(--lime); }
+  @media (max-width: 860px) { .views a { padding: 5px 11px; font-size: .84rem; } .bar > .wrap > .btn { display: none; } }
+
+  .shero { position: relative; overflow: hidden; padding: 60px 0 90px; }
+  .shero::before { content: ''; position: absolute; inset: -20% -10% auto; height: 120%; pointer-events: none;
+    background: radial-gradient(50% 50% at 75% 40%, rgba(181,223,106,.16), transparent 70%), radial-gradient(40% 40% at 10% 10%, rgba(242,169,59,.10), transparent 70%); }
+  .shero .wrap { position: relative; display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; }
+  .shero h1 { font-size: clamp(2.3rem, 4.8vw, 3.9rem); margin: 14px 0 18px; }
+  .shero h1 .hand { display: block; font-size: .9em; line-height: 1.1; margin-top: 8px; }
+  .shero p.lead { font-size: 1.15rem; color: var(--muted); max-width: 540px; margin: 0 0 28px; }
+  .shero .ctas { display: flex; gap: 14px; flex-wrap: wrap; }
+  .shero .tiny { margin-top: 18px; font-size: .9rem; color: var(--faint); max-width: 520px; }
+  .langs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 22px; }
+  .langs span { border: 1px solid var(--rule); border-radius: 999px; padding: 3px 12px; font-size: .95rem; }
+  .pair { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; padding-top: 10px; }
+  .pair img { width: min(48%, 250px); border-radius: 30px; box-shadow: 0 30px 70px rgba(0,0,0,.5), 0 0 0 1px var(--line); transform: rotate(-4deg); }
+  .pair img + img { margin: 60px 0 0 -6%; transform: rotate(4deg); }
+  .pair .tag { flex-basis: 100%; text-align: center; margin-top: 26px; font-size: .9rem; color: var(--muted); }
+  @media (max-width: 960px) { .shero .wrap { grid-template-columns: 1fr; } .pair { max-width: 480px; margin: 0 auto; } }
+  .how { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
+  .how figure { margin: 0; }
+  .how img { border-radius: 26px; box-shadow: 0 24px 50px rgba(0,0,0,.45), 0 0 0 1px var(--line); }
+  .how figcaption { margin-top: 16px; color: var(--muted); font-size: .97rem; }
+  .how figcaption b { display: block; color: var(--ink); font: 600 1.2rem var(--serif); margin-bottom: 4px; }
+  @media (max-width: 960px) { .how { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .how { grid-template-columns: 1fr; max-width: 300px; margin: 0 auto; } }
+  .grow { display: grid; grid-template-columns: 1.2fr 1fr; gap: 36px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 40px; }
+  .grow p { color: var(--muted); }
+  .grow ul { color: var(--muted); padding-left: 20px; margin: 0 0 20px; }
+  .grow img { border-radius: 18px; box-shadow: 0 0 0 1px var(--line); }
+  @media (max-width: 860px) { .grow { grid-template-columns: 1fr; padding: 28px; } }
+  .sdl { display: grid; grid-template-columns: 1.1fr 1fr; gap: 22px; align-items: stretch; }
+  .sdl > div { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 30px 28px; }
+  .sdl .android { border-color: var(--lime); box-shadow: 0 0 0 3px rgba(181,223,106,.18); }
+  .sdl h3 { font-size: 1.5rem; margin-bottom: 8px; }
+  .sdl p, .sdl li { color: var(--muted); }
+  .sdl ol { padding-left: 22px; margin: 14px 0 0; }
+  .sdl li { margin-bottom: 8px; } .sdl li b { color: var(--ink); }
+  .sdl .btn { margin-top: 8px; }
+  @media (max-width: 860px) { .sdl { grid-template-columns: 1fr; } }
+  .news { display: inline-flex; gap: 8px; align-items: center; font-size: .88rem; color: var(--muted); text-decoration: none; border: 1px solid var(--rule); border-radius: 999px; padding: 4px 14px 4px 6px; margin-bottom: 6px; }
+  .news b { background: var(--ochre); color: #2a1d08; border-radius: 999px; padding: 1px 9px; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; }
+  .news:hover { color: var(--ink); }
+
   footer { background: var(--bg-2); color: var(--faint); padding: 46px 0; font-size: .92rem; border-top: 1px solid var(--line); }
   footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
   footer a { color: var(--muted); }
@@ -326,22 +380,138 @@
 </head>
 <!-- data-store: "soon" while the Microsoft Store listing is in certification; "live" once
      https://apps.microsoft.com/detail/9MWPJ9M0JM8R opens. Live makes the Store the first choice for Windows. -->
-<body data-store="soon">
+<body data-store="soon" data-view="simple">
 
 <header class="bar">
   <div class="wrap">
     <a class="brand" href="#top"><img src="favicon.svg" alt="">Farm Stories</a>
-    <nav aria-label="On this page">
+    <div class="views" role="tablist" aria-label="Show Farm Stories for">
+      <a href="?view=simple" role="tab" data-to="simple" aria-selected="true">Simple<small>on a phone</small></a>
+      <a href="?view=advanced" role="tab" data-to="advanced" aria-selected="false">Advanced<small>phone + computer</small></a>
+    </div>
+    <nav class="simple-only" aria-label="On this page">
+      <a href="#how">How it works</a><a href="#safe">Your records stay safe</a><a class="guide" href="guide/start/simple/">How to use it</a><a href="#get">Download</a>
+    </nav>
+    <nav class="adv-only" aria-label="On this page">
       <a href="#video">Video</a><a href="#features">What it does</a><a href="#everything">Everything</a><a href="#connected">Connected</a><a class="guide" href="guide/">How to use it</a><a href="#download">Download</a><a href="#install">Install</a>
     </nav>
-    <a class="btn main" href="#download">Download free</a>
+    <a class="btn main simple-only" href="#get">Get it free</a>
+    <a class="btn main adv-only" href="#download">Download free</a>
   </div>
 </header>
 
 <main id="top">
+  <div class="simple-only">
+  <div class="shero">
+    <div class="wrap">
+      <div class="reveal from-left">
+        <a class="news" href="https://github.com/hearthewild/farm-stories/releases/latest"><b>New</b>Version 0.9.7: Simple mode, with automatic backups</a><br>
+        <span class="eyebrow">Free · for small farmers · <span class="beta">beta</span></span>
+        <h1>Your farm&rsquo;s money, wages and harvests, on your phone.<span class="hand">No computer. No internet. No account.</span></h1>
+        <p class="lead">Write down what you spent and what you earned, who worked today and what you picked. Farm Stories
+          adds it up: what is left this month, and who is still to be paid. You can say it instead of typing.</p>
+        <div class="langs" aria-label="Languages"><span>English</span><span lang="kn">ಕನ್ನಡ</span><span lang="ta">தமிழ்</span><span lang="hi">हिन्दी</span></div>
+        <div class="ctas">
+          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-android.apk">Download for Android</a>
+          <a class="btn soft" href="#how">See how it works</a>
+        </div>
+        <p class="tiny">Free, for ever. Android 8 or newer. Nothing leaves your phone unless you send it.
+          On an iPhone? See <a href="#get">below</a>.</p>
+      </div>
+      <div class="pair reveal from-right" style="--d:.15s">
+        <img src="images/simple-today.jpg" width="405" height="900" alt="Farm Stories in Simple mode: this month's money in and out, harvests, days worked, and who is still to be paid">
+        <img src="images/simple-today-kn.jpg" width="405" height="900" alt="The same page in Kannada">
+        <span class="tag">The same farm, in English and ಕನ್ನಡ</span>
+      </div>
+    </div>
+  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">How it works</span>
+        <h2>Four buttons. That&rsquo;s the whole app.</h2>
+        <p>Spent, Earned, Work day, Harvest. Each takes a few taps, or press <b>Say it</b> and talk.
+          Every picture here is from a made-up farm.</p>
+      </div>
+      <div class="how">
+        <figure class="reveal"><img src="images/simple-spent.jpg" width="405" height="900" loading="lazy" alt="Writing down money spent: an amount, what it was for, and the day">
+          <figcaption><b>Write it down</b>A bill, a sale, the diesel for the pump. Tap what it was for, or say &ldquo;eighteen hundred, cow dung.&rdquo;</figcaption></figure>
+        <figure class="reveal" style="--d:.1s"><img src="images/simple-work.jpg" width="405" height="900" loading="lazy" alt="Workers, their day wage, and what is still owed to each">
+          <figcaption><b>Pay your workers right</b>Add each worker&rsquo;s day wage once. Each day&rsquo;s pay is worked out, and you see who is still owed, and how much.</figcaption></figure>
+        <figure class="reveal" style="--d:.2s"><img src="images/simple-money.jpg" width="405" height="900" loading="lazy" alt="This month: money in, money out, what is left, and where the money went">
+          <figcaption><b>See where the money went</b>Came in, went out, and what is left, month by month, with the biggest costs first.</figcaption></figure>
+        <figure class="reveal" style="--d:.3s"><img src="images/simple-harvest.jpg" width="405" height="900" loading="lazy" alt="Harvests by crop, in kilograms">
+          <figcaption><b>Count the harvest</b>Kilograms of each crop, and what you sold. A diary for the day&rsquo;s notes and photos too.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="safe" class="simple">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Made for the field</span>
+        <h2>Your records stay safe, and stay yours</h2>
+      </div>
+      <div class="three">
+        <div class="reveal"><span class="ico">📶</span><h3>No signal needed</h3><p>Everything is kept on the phone, so it works in the middle of the field. No sign-up, no account, no advertisements.</p></div>
+        <div class="reveal" style="--d:.1s"><span class="ico">💾</span><h3>Backs itself up</h3><p>Once a day it makes a backup, and your phone&rsquo;s own Google (or iCloud) backup keeps a copy. Lose the phone, and a new one brings the farm back. You can turn this off.</p></div>
+        <div class="reveal" style="--d:.2s"><span class="ico">🔑</span><h3>Only you can open it</h3><p>Backups are locked with a passphrase you write on paper. Send one with the photos to Google Drive or WhatsApp whenever you like. Nobody else can read it, not even us.</p></div>
+      </div>
+      <div class="phones">
+        <span class="reveal"><img src="images/simple-settings.jpg" width="405" height="900" loading="lazy" alt="Settings: the language, Simple or Advanced, the farm's place, and backups"></span>
+      </div>
+      <p class="reveal" style="text-align:center;margin-top:22px;color:var(--muted)">Also: a PGS-India organic record of the year&rsquo;s work and inputs, as a PDF to print or send.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="grow reveal">
+        <div>
+          <span class="eyebrow">When the farm grows</span>
+          <h2 style="margin:10px 0 14px">Add a computer, and see the whole farm</h2>
+          <p>The same phone can pair with Farm Stories on a computer. Then you also get:</p>
+          <ul><li>a map of the farm, with every plant on it</li><li>the story of each tree, and the work done for it</li>
+            <li>weather, water and watering plans</li><li>the birds and insects that help your farm</li><li>reports to print</li></ul>
+          <a class="btn soft" href="?view=advanced" data-to="advanced">See Advanced &rarr;</a>
+        </div>
+        <img src="images/home-dark.jpg" width="1400" height="875" loading="lazy" alt="Farm Stories on a computer: the farm's home page">
+      </div>
+    </div>
+  </section>
+
+  <section id="get">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">Get it</span>
+        <h2>Free, for every farm</h2>
+        <p>Farm Stories is new: tell us what works and what doesn&rsquo;t, at <a href="mailto:contact@hearthewild.org">contact@hearthewild.org</a>.</p>
+      </div>
+      <div class="sdl">
+        <div class="android reveal"><h3>Android phone</h3>
+          <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-android.apk">Download for Android</a>
+          <ol>
+            <li><b>Download</b> with the button above (about 80 MB; Wi-Fi is best).</li>
+            <li><b>Open the file.</b> If the phone asks, allow your browser to install apps.</li>
+            <li><b>Start your farm:</b> choose your language, type the farm&rsquo;s name, and write the passphrase it shows you on paper.</li>
+          </ol>
+          <p style="font-size:.9rem;margin-top:12px">Soon on Google Play. To help test it there: <a href="https://groups.google.com/g/farm-stories-testers">join the testers</a>, then <a href="https://play.google.com/apps/testing/org.hearthewild.farmstories">become a tester on Play</a>.</p></div>
+        <div class="reveal" style="--d:.1s"><h3>iPhone</h3>
+          <p>Farm Stories is not on the App Store yet. Someone with a Mac can put it on your iPhone for free (it has to be done again every 7 days); <a href="https://github.com/hearthewild/farm-stories/blob/main/docs/INSTALL.md#iphone">here is how</a>.</p>
+          <h3 style="margin-top:22px">A computer too?</h3>
+          <p>Farm Stories also runs on Mac, Windows and Linux, and your phone can join it. <a href="?view=advanced#download" data-to="advanced">Downloads for computers</a></p>
+          <p><a class="btn soft" href="guide/start/simple/">📖 Step by step, with pictures</a></p></div>
+      </div>
+    </div>
+  </section>
+  </div>
+
+  <div class="adv-only">
   <div class="hero">
     <div class="wrap">
       <div class="reveal from-left">
+        <a class="news" href="https://github.com/hearthewild/farm-stories/releases/latest"><b>New</b>0.9.7: Simple mode on the phone, in four languages</a><br>
         <span class="eyebrow">Free · open source · <span class="beta">beta</span></span>
         <h1>Every plant on your farm has a story.<span class="hand">Farm Stories helps you hear it.</span></h1>
         <p class="lead">Free, open-source farm management software for small, natural farms and plantations, kept like a
@@ -551,7 +721,7 @@
         <div class="reveal" style="--d:.1s"><span class="ico">🎙️</span><h3>Say it, don&rsquo;t type it</h3><p>&ldquo;Ravi six hundred weeding.&rdquo; The phone&rsquo;s own speech recognition fills the form, free, in your language.</p></div>
         <div class="reveal" style="--d:.2s"><span class="ico">🔑</span><h3>Backups only you can open</h3><p>One file to keep on Google Drive or send to yourself on WhatsApp, locked with a passphrase you write on paper. Plus a PGS-India record as a PDF.</p></div>
       </div>
-      <p class="reveal" style="text-align:center;margin-top:22px"><a href="guide/start/simple/">How Simple mode works &rarr;</a></p>
+      <p class="reveal" style="text-align:center;margin-top:22px"><a href="?view=simple" data-to="simple">See Simple mode &rarr;</a> · <a href="guide/start/simple/">How it works, step by step</a></p>
     </div>
   </section>
 
@@ -627,6 +797,7 @@
         <a href="https://github.com/hearthewild/farm-stories/blob/main/docs/PRIVACY.md">Privacy policy</a></p>
     </div>
   </section>
+  </div>
 </main>
 
 <footer>
@@ -658,6 +829,26 @@
       setTimeout(function () { requestAnimationFrame(function step(t) { t0 = t0 || t; var k = Math.min(1, (t - t0) / 1400)
         n.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step) }) }, 500) }
   })();
+  // Simple or Advanced. Simple first; ?view=advanced, the tabs, or a link to a part only Advanced has shows Advanced.
+  // The choice lives in the address only: nothing is stored.
+  (function () {
+    var body = document.body, tabs = document.querySelectorAll('.views a')
+    var set = function (v, push) {
+      body.dataset.view = v
+      tabs.forEach(function (t) { t.setAttribute('aria-selected', t.dataset.to === v) })
+      if (push) { var u = new URL(location.href); if (v === 'advanced') u.searchParams.set('view', 'advanced'); else u.searchParams.delete('view'); u.hash = ''; history.replaceState(null, '', u) }
+      document.querySelectorAll('body[data-view] .reveal').forEach(function (e) { if (e.offsetParent) e.classList.add('in') })
+    }
+    var q = new URLSearchParams(location.search).get('view'), h = location.hash && document.getElementById(location.hash.slice(1))
+    set(q === 'advanced' || (h && h.closest('.adv-only')) ? 'advanced' : 'simple')
+    if (h) { h.scrollIntoView(); window.addEventListener('load', function () { h.scrollIntoView() }) }
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-to]'); if (!a) return
+      e.preventDefault(); set(a.dataset.to, true)
+      var to = a.getAttribute('href').split('#')[1], el = to && document.getElementById(to)
+      if (el) el.scrollIntoView(); else window.scrollTo(0, 0)
+    })
+  })();
   // Highlight the download for the visitor's own computer or phone. Nothing is stored or sent.
   (function () {
     var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
@@ -666,7 +857,7 @@
     var el = os && document.querySelector('[data-os="' + os + '"]');
     if (!el) return;
     el.classList.add('mine');
-    var top = el.querySelector('.btn.main' + (el.dataset.os === 'windows' ? '.store-' + document.body.dataset.store : '')), hero = document.querySelector('.hero .btn.main');
+    var top = el.querySelector('.btn.main' + (el.dataset.os === 'windows' ? '.store-' + document.body.dataset.store : '')), hero = document.querySelector('.adv-only .hero .btn.main');
     if (top && hero) { hero.href = top.href; hero.textContent = top.textContent.replace('Download', 'Download free').replace('Get it from', 'Get it free from'); }
   })();
 

@@ -48,13 +48,17 @@ already signed, and links to it instead of taking a file.
    - **Packages:** upload the `.msix`.
    - **Store listings:** description, screenshots (at least one, 1366×768 or larger) and search terms. Claude can
      draft these, and take the screenshots from the demo farm.
-   - **Submission options › Restricted capabilities:** the package asks for two, and the Store wants a sentence for
-     each:
+   - **Submission options › Restricted capabilities:** the package asks for one, and the Store wants a sentence for
+     it:
      - `runFullTrust`: "Farm Stories is a desktop app. It runs its own local engine, a bundled Python program, which
        keeps the farm's records in a file on this computer and serves the app's pages on localhost."
-     - `unvirtualizedResources`: "The farm's file, its encryption keys and its backups are kept in the user's own
-       folders, the same place the .exe and .msi installers keep them. They must stay when the app is uninstalled or
-       moved between the Store and the installers, so a farm's records are never lost."
+     - (`unvirtualizedResources` was asked for until 14 Dec 2026 and refused. It isn't needed: the farm file and its
+       backups are in folders the farmer chooses, Documents by default, which the Store never redirects. What the
+       app keeps in AppData becomes the package's own and goes when the Store app is uninstalled: the recent-farms
+       list, the demo farm, this computer's copy of a farm on a server, the remembered backup password, and the email
+       and AI keys. Each comes back by opening the farm again or typing it in. The farm on a server is on the
+       server; only changes not yet sent are at risk, so send them before uninstalling. Switching from the .exe or
+       .msi to the Store: the Store app still reads what they left in AppData.)
 6. **Submit.** Certification usually takes one to three working days. If it is refused, the reason comes by email.
    Claude can fix what it asks.
 
