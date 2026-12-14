@@ -94,13 +94,14 @@ Wi-Fi.
 ## Get it
 
 **Before you start:** the Mac app needs **macOS 15 (Sequoia) or newer**, and the phone app needs **Android 8 or newer**.
-The Mac and Windows apps aren't signed by Apple or Microsoft yet, so the first time you open one your computer warns
-you; the table says how to get past it. There's no iPhone app to download (see the iPhone row).
+On Windows, the Microsoft Store version installs with no warning and updates itself. The Mac app and the downloaded
+Windows installer aren't signed by Apple or Microsoft yet, so the first time you open one your computer warns you; the
+table says how to get past it. There's no iPhone app to download (see the iPhone row).
 
 | Device | How |
 |---|---|
 | **Mac**, macOS 15 or newer (Apple silicon and Intel) | [Download](https://github.com/hearthewild/farm-stories/releases/latest) `Farm-Stories-mac.dmg`, or `Farm-Stories-mac-intel.dmg` for an Intel Mac. The app isn't signed by Apple, so the first time, open it from **System Settings › Privacy & Security › Open Anyway**. [Details](docs/INSTALL.md#mac) |
-| **Windows** 10 and 11 | [Download](https://github.com/hearthewild/farm-stories/releases/latest) the installer. If Windows says it protected your PC, choose **More info › Run anyway**. [Details](docs/INSTALL.md#windows) |
+| **Windows** 10 and 11 | [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9MWPJ9M0JM8R): free, no warning, updates itself. Or [download](https://github.com/hearthewild/farm-stories/releases/latest) the installer. If Windows says it protected your PC, choose **More info › Run anyway**. [Details](docs/INSTALL.md#windows) |
 | **Linux**, 64-bit (Ubuntu 22.04, Debian 12, Fedora 36 or newer) | AppImage or `.deb` from the [releases](https://github.com/hearthewild/farm-stories/releases/latest). [Details](docs/INSTALL.md#linux) |
 | **Android** 8 or newer | Install the APK from the [releases](https://github.com/hearthewild/farm-stories/releases/latest). [Details](docs/INSTALL.md#android). To get it from Google Play instead (a test for now): [join the testers group](https://groups.google.com/g/farm-stories-testers) with your Google account, then [become a tester on Play](https://play.google.com/apps/testing/org.hearthewild.farmstories) and install it from there. Play needs 12 testers for 14 days before the app can be public. |
 | **iPhone** | No app to download. Use Farm Stories in Safari from your own server (it needs a connection to the server), or build the app yourself with a free Apple ID (it has to be rebuilt every 7 days). [Details](docs/INSTALL.md#iphone) |

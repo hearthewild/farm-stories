@@ -36,6 +36,11 @@ Works on macOS 15 (Sequoia) or newer. Everything it needs is inside the app: the
 
 Works on Windows 10 and 11.
 
+**The easy way:** [get it from the Microsoft Store](https://apps.microsoft.com/detail/9MWPJ9M0JM8R) and press **Get**. It installs with no warning and updates
+itself. Your farm files are kept in Documents either way.
+
+**Or download the installer:**
+
 1. Download `Farm-Stories-windows-setup.exe` (or `Farm-Stories-windows.msi`, if your workplace installs programs that way).
 2. Open it. If Windows says **"Windows protected your PC"**, press **More info**, then **Run anyway**.
 3. Follow the installer. Farm Stories is then in the Start menu.

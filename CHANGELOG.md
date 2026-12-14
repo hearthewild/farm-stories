@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Farm Stories is in the Microsoft Store.** On Windows it installs with no warning and updates itself; the
+  website, README, install guide and the user guide now send Windows users there first.
 - **Simple mode is now called Lite.** Same mode, a clearer name, in all four languages.
 - **The website in English, ಕನ್ನಡ, தமிழ் and हिन्दी**, both Lite and Advanced, with Lite shown first and free for
   every farmer.

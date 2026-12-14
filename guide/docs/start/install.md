@@ -25,7 +25,7 @@ Farm Stories is free and has no account to make. Every download is on the
 
     Works on Windows 10 and 11.
 
-    1. Get it from the **Microsoft Store** and press **Get**: nothing more to do.
+    1. Get it from the [**Microsoft Store**](https://apps.microsoft.com/detail/9MWPJ9M0JM8R) and press **Get**: nothing more to do.
     2. Or download **Farm-Stories-windows-setup.exe** and open it. If a blue box says **"Windows protected your PC"**,
        press **More info**, then **Run anyway**, and follow the installer.
 
