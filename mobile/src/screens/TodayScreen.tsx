@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { usePalette } from '../theme'
+import { keptGlance } from '../lib/glance'
 import { dayString, diaryEntries, diaryPending, recordsPending, diaryStreak, farmMap, getSetting, kindCounts, setSetting, localPlants, logDays, mapPending, pendingCount, plantCount } from '../db'
 import { appStyles } from '../ui/styles'
 import { WhereFarm } from '../simple/WhereFarm'
@@ -26,6 +27,8 @@ const BARS = ['#1f6f4a', '#4e8f3a', '#7aa63c', '#b98a2e', '#c0602f']
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 
 export function TodayScreen() {
+  // a worker's phone (set on the computer, Who may see what) skips the diary and the week's logging: Jaganmayi's beta test
+  const worker = keptGlance()?.role === 'worker'
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const go = (to: '/log' | '/map' | '/sync' | '/journal') => router.navigate(to)
@@ -93,7 +96,7 @@ export function TodayScreen() {
             <Text style={s.hint}>{held.back.length ? 'Still waiting for the owner’s OK: ' : ''}{held.waiting.map((e) => e.line).join(' · ')}</Text>)}
         </Rise>)}
 
-      <Rise i={3}>
+      {!worker && <Rise i={3}>
         <Pressable style={({ pressed }) => [s.card, s.diary, pressed && s.pressedGhost]} onPress={() => go('/journal')} accessibilityRole="button">
           <Badge brand="learn" c={c} tint={c.dark ? 'rgba(244,200,120,0.16)' : '#f8ecd2'} />
           <Text style={s.cardTitle}>The farm’s diary</Text>
@@ -101,9 +104,9 @@ export function TodayScreen() {
           <Text style={s.body}>{wrote ? `${wrote} ${wrote === 1 ? 'entry' : 'entries'} written today.` : 'Nothing written today yet. Tap to write.'}</Text>
           {farmDay ? <Text style={s.hint} numberOfLines={2}>🌿 {farmDay.text.split(/\n\s*\n/)[0].replace(/\*\*/g, '')}</Text> : null}
         </Pressable>
-      </Rise>
+      </Rise>}
 
-      <Rise i={4} style={s.card}>
+      {!worker && <Rise i={4} style={s.card}>
         <Badge icon="✎" c={c} />
         <Text style={s.cardTitle}>This week’s logging</Text>
         <Text style={s.hint}>{week.reduce((a, b) => a + b, 0) || 'Nothing'} logged in the last seven days</Text>
@@ -118,7 +121,7 @@ export function TodayScreen() {
             )
           })}
         </View>
-      </Rise>
+      </Rise>}
 
       {kinds.length > 0 && (
         <Rise i={5} style={s.card}>
