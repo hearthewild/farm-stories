@@ -7,6 +7,8 @@
   and how the owner changes it (Where is my farm › Who may see what). Found in beta testing.
 - **Syncing ends with "Sync completed" and a Done button** that goes back to writing. The first page's computer
   button now reads **Sync Farm Stories from computer**.
+- **The phone's sync pill speaks the app's language** ("1m ago", "Pair", "Syncing…" and what a screen reader
+  says about it), and so does the Settings button.
 - **The website's download cards have the platform icons** (Mac, Windows, Linux, Android).
 - **Farm Stories is in the Microsoft Store.** On Windows it installs with no warning and updates itself; the
   website, README, install guide and the user guide now send Windows users there first.
