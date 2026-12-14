@@ -8,6 +8,7 @@ import { LANGS, getLang, kg, money, monthName, setLang, useT } from '../i18n/ind
 import { farmDb, hasFarm, paired, setMode, startFarm } from '../farm/phone'
 import { getSetting } from '../db'
 import { meta } from '../farm/store.ts'
+import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
 import { people, totals } from './data'
@@ -108,6 +109,8 @@ function Home() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <Text style={{ color: c.muted, fontSize: 15 }}>{farm} · {monthName(m)}</Text>
+      {/* a computer with another farm: nothing is shared until the owner chooses */}
+      <TwoFarms />
       {/* first, while the place is missing: weather, rain and advice all start from it (beta feedback) */}
       <WhereFarm />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>

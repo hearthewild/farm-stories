@@ -1,6 +1,6 @@
 import Constants from 'expo-constants'
 import { farmDb, hasFarm, startFarm } from './farm/phone'
-import { changedSince, take, type Batch } from './farm/both.ts'
+import { changedSince, farmSize, isBare, joinOf, take, type Batch } from './farm/both.ts'
 import { meta } from './farm/store'
 import { farmChanged } from './simple/bits'
 import { Platform } from 'react-native'
@@ -374,9 +374,23 @@ async function syncFarm(base: string, code: string, farmName: string, onStep: (s
   const whole = getSetting('farm_plants') !== '2'
   const fetchTheirs = () => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(whole ? '' : getSetting('farm_pulled') ?? '')}`, code, {}, 60000)
   try {
+    // Two farms (a farm made in Lite, then a computer with another): nothing moves until the owner chooses.
+    const own = hasFarm() ? farmDb() : null
+    // phones that shared before this check came: the computer's farm they synced with is the one they share
+    if (own && !getSetting('farm_with') && getSetting('farm_shared') === 'yes' && getSetting('synced_farm') === farmName) setSetting('farm_with', farmName)
+    const j = joinOf({ hasFarm: !!own, bare: own ? isBare(farmSize(own)) : true, computer: farmName, joined: getSetting('farm_with'), apart: getSetting('farm_apart') })
+    if (j === 'apart') { setSetting('farm_shared', 'apart'); farmChanged(); return }
+    if (j === 'ask' || j === 'join') {
+      // Would this computer share at all? A worker's phone (403) or an older computer (404) is told so below.
+      await call(base, '/phone/farm?since=9999', code, {}, 30000)
+      if (j === 'ask') { setSetting('farm_ask', farmName); setSetting('farm_shared', 'ask'); farmChanged(); return }
+      // a farm with only a name: it becomes the computer's, name and all
+      own!.run("UPDATE farm_meta SET value = ? WHERE key = 'farm_name'", [farmName])
+    }
     // A phone with no farm yet asks first, so an older computer or a worker's phone never gets an empty farm.
-    const first = hasFarm() ? null : await fetchTheirs()
+    const first = j === 'start' ? await fetchTheirs() : null
     if (first) startFarm(farmName || 'My farm')
+    setSetting('farm_with', farmName)
     const db = farmDb()
     const mine = changedSince(db, whole ? '' : getSetting('farm_pushed') ?? '')
     if (Object.keys(mine.tables).length)

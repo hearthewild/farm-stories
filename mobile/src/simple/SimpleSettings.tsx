@@ -8,6 +8,7 @@ import { hasFarm, mode, paired, setMode, type Mode } from '../farm/phone'
 import { getSetting, setSetting } from '../db'
 import { Button, Card, Chips, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
 import { autoBackup, autoOn, backupFolder, backupNow, canPickFolder, forgetFolder, lastAuto, lastBackup, passphrase, pickBackup, pickFolder, restore, setAuto } from './backup'
+import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { askPassphrase, PassphraseAsk, PassphraseSheet } from './Passphrase'
 import { sharePgs } from './pgs'
@@ -63,6 +64,7 @@ export function SimpleSettings() {
         <Text style={{ color: c.muted }}>{m === 'simple' ? t('mode_simple_hint') : t('mode_advanced_hint')}</Text>
       </Card>
       {(hasFarm() || m === 'advanced') && <WhereFarm settings advanced={m === 'advanced'} />}
+      {m === 'simple' && <TwoFarms settings />}
       {hasFarm() && (
         <Card c={c}>
           <Title c={c}>💾 {t('backups')}</Title>

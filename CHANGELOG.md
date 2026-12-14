@@ -1,6 +1,8 @@
 # What changed
 
 ## Next
+- Lite: a phone with its own farm that pairs with a computer keeping another now asks first: use the computer's farm (yours is kept on the phone), add yours to it, or keep them apart. Nothing is merged without asking.
+- Desktop 3D map: plants hidden behind another tree no longer put their names on it.
 - Desktop map: zoom in and every plant shows its name, or its kind and number (Mango #3), in 2D and 3D; **Names** turns them off.
 - Lite: Money, Work and Harvest can show any two dates (Dates › From, To), and 📊 Excel shares just those days.
 - Lite gets the full phone map: walk or tap your farm's boundary, plots, fences and pipes, save tanks and gates where you stand, search, and choose what shows. Lite and Advanced now share one map.

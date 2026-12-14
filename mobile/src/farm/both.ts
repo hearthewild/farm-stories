@@ -65,3 +65,34 @@ export function take(db: FarmDb, got: Batch): { added: number; changed: number; 
   })
   return n
 }
+
+// ---- two farms: a phone that made its own farm in Lite, then paired with a computer that keeps another
+// (beta feedback, 14 Dec). Nothing moves between them until the phone's owner chooses: use the computer's farm (the
+// phone's own is kept aside as a copy), add the phone's to it, or keep them apart.
+
+/** How much the phone's farm holds, to say what a choice would move. Removed rows don't count. */
+export function farmSize(db: FarmDb): { money: number; work: number; harvests: number; plants: number; map: number } {
+  const n = (t: string, where = '') => {
+    const cols = colsOf(db, t)
+    if (!cols.length) return 0
+    const alive = cols.includes('deleted_at') ? 'deleted_at IS NULL' : '1'
+    return db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM "${t}" WHERE ${alive}${where ? ` AND ${where}` : ''}`)?.n ?? 0
+  }
+  return {
+    money: n('expenses'), work: n('work_days'), harvests: n('harvest_lots'), plants: n('plantings'),
+    map: n('areas') + n('lines') + n('spots', "layer IS NOT 'plant_spot'"),
+  }
+}
+export const isBare = (s: ReturnType<typeof farmSize>) => !s.money && !s.work && !s.harvests && !s.plants && !s.map
+
+export type Join = 'start' | 'share' | 'join' | 'ask' | 'apart'
+/** What a sync does with the phone's farm and this computer's.
+ *  start: no farm on the phone yet, so it starts as the computer's.  share: they are the same farm.
+ *  join: the phone's farm is bare (a name, nothing in it): it becomes the computer's without asking.
+ *  ask: two farms, and nothing chosen.  apart: the owner chose to keep them apart from this computer's farm. */
+export function joinOf(x: { hasFarm: boolean; bare: boolean; computer: string; joined: string | null; apart: string | null }): Join {
+  if (!x.hasFarm) return 'start'
+  if (x.joined === x.computer) return 'share'
+  if (x.apart === x.computer) return 'apart'
+  return x.bare ? 'join' : 'ask'
+}

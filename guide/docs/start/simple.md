@@ -79,6 +79,17 @@ harvests off this phone: the farm's owner gives it the **Owner** or **Manager** 
 name, then **Where is my farm › Who may see what**, see [who sees what](../people/roles.md)), and the phone syncs
 again.
 
+!!! note "A farm on the phone, and another on the computer"
+    If you started a farm in Lite and then pair with a computer that keeps a different farm, nothing is shared
+    until you choose. Today asks **This phone has its own farm** and offers:
+
+    - **Use the computer's farm**: your own farm is kept on the phone as a copy (nothing is deleted) and Lite shows
+      the computer's farm.
+    - **Add mine to it**: your money, work, harvests, plants and map go into the computer's farm, and there is one
+      farm from then on. Tidy any second boundary on the computer.
+    - **Keep them apart for now**: Lite stays on your own farm and shares none of it. **Settings › Choose again**
+      asks once more.
+
 ## PGS-India
 
 **Settings › PGS-India record** makes a PDF of the year — inputs, work, harvests and sales, with places for the
