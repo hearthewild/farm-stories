@@ -2,6 +2,15 @@
 
 ## Next
 
+- **Simple mode: the farm on the phone, for the small farmer.** In English, Kannada, Tamil and Hindi, on Android and
+  iPhone, with no internet, no account and nothing to pay: money in and out, workers' days and what each is owed (with
+  **Pay**), harvests and sales, the diary, and a free 🎙️ on every form that fills it from what you say. The phone keeps
+  the same farm file as the computer, with the same rules, and its sums are checked against the computer's on a shared
+  test farm. **Backups only you can open**, sent through the phone's share menu to Google Drive, WhatsApp or Files,
+  with a passphrase to write down. **A PGS-India record** as a PDF. **Advanced** (the map, plants, water, sensors)
+  needs a computer; with one paired, money, work and harvests go both ways, and the phone carries on with all of them
+  if the computer is put away. docs/SIMPLE.md; translators: docs/TRANSLATING.md.
+
 - **WhatsApp setup checks itself.** Saving the token (or turning on answering) links the WhatsApp account to your Meta
   app if Meta left it out, and says so under Save. When Meta refuses an answer (an unverified business, a number not
   added as a recipient, an expired token) or the farm can't answer a message, WhatsApp's settings show it under

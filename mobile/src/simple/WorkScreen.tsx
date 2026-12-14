@@ -1,0 +1,198 @@
+// Work and wages, Simple mode: the people who work, what each is owed, a tap to pay them, and the days worked. A day's
+// pay is their day wage × the days unless typed, the wage agreed on that day (a late entry pays right), as on the computer.
+import { useState } from 'react'
+import { Alert, Modal, ScrollView, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { today } from '../ui/formBits'
+import { dayName, money, useT } from '../i18n/index.ts'
+import { taskName } from '../i18n/names'
+import { WORK_TASKS } from '../farm/records.ts'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook } from './bits'
+import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, workDays, type Person } from './data'
+import { parseSpoken } from './parse'
+import { VoiceButton } from './Voice'
+
+export function WorkScreen() {
+  const { c } = useLook()
+  const t = useT()
+  useFarmTick()
+  const [month, setMonth] = useState(today().slice(0, 7))
+  const [form, setForm] = useState(false)
+  const [newPerson, setNewPerson] = useState(false)
+  const [person, setPerson] = useState<Person | null>(null)
+  const ps = people()
+  const owed = ps.reduce((a, p) => a + p.owed, 0)
+  const [first, last] = monthSpan(month)
+  const w = totals(first, last).work
+  const days = workDays(first, last)
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+      <Card c={c}>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Big c={c} label={t('owed_now')} value={money(owed)} tone={owed > 0 ? 'bad' : 'good'} />
+          <Big c={c} label={t('people')} value={String(ps.filter((p) => p.active).length)} />
+        </View>
+      </Card>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 2 }}><Button c={c} label={`+ ${t('work_day')}`} onPress={() => (ps.length ? setForm(true) : setNewPerson(true))} /></View>
+        <View style={{ flex: 1 }}><Button c={c} ghost label={`+ ${t('person')}`} onPress={() => setNewPerson(true)} /></View>
+      </View>
+      <Card c={c}>
+        <Title c={c}>{t('people')}</Title>
+        {ps.length === 0 && <Text style={{ color: c.muted }}>{t('no_people')}</Text>}
+        {ps.filter((p) => p.active || p.owed).map((p) => (
+          <Line key={p.uid} c={c} title={p.name} onPress={() => setPerson(p)}
+            sub={`${p.day_wage != null ? money(p.day_wage) + ' ' + t('per_day') : t('no_wage')}${p.last ? ' · ' + t('last_worked', { day: dayName(p.last) }) : ''}`}
+            right={p.owed ? money(p.owed) : t('nothing_owed')} rightTone={p.owed ? 'bad' : 'good'} />
+        ))}
+      </Card>
+      <MonthPick c={c} month={month} set={setMonth} />
+      <Card c={c}>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Big c={c} label={t('days_worked')} value={String(w.days)} />
+          <Big c={c} label={t('wages')} value={money(w.pay)} />
+        </View>
+        {days.map((d) => (
+          <Line key={d.uid} c={c} title={`${d.who} · ${d.task ? taskName(d.task) : t('farm_work')}`}
+            sub={`${dayName(d.day)} · ${d.days === 1 ? t('full_day') : d.days === 0.5 ? t('half_day') : t('n_days', { n: d.days })} · ${d.paid ? t('paid') : t('not_paid')}`}
+            right={d.wage != null ? money(d.wage) : undefined} rightTone={d.paid ? undefined : 'bad'}
+            onPress={() => Alert.alert(`${d.who}, ${dayName(d.day)}`, d.wage != null ? money(d.wage) : '', [
+              { text: d.paid ? t('mark_not_paid') : t('mark_paid'), onPress: () => markPaid(d.uid, !d.paid) },
+              { text: t('remove'), style: 'destructive', onPress: () => dropWork(d.uid) },
+              { text: t('cancel'), style: 'cancel' }])} />
+        ))}
+      </Card>
+      <WorkForm open={form} onClose={() => setForm(false)} />
+      <PersonForm open={newPerson} onClose={() => setNewPerson(false)} />
+      <PersonSheet p={person} onClose={() => setPerson(null)} />
+    </ScrollView>
+  )
+}
+
+function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+  const { c } = useLook()
+  return (
+    <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      </SafeAreaView>
+    </Modal>
+  )
+}
+
+export function WorkForm({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return open ? <WorkFormBody onClose={onClose} /> : null
+}
+
+function WorkFormBody({ onClose }: { onClose: () => void }) {
+  const { c } = useLook()
+  const t = useT()
+  const ps = people().filter((p) => p.active)
+  const [who, setWho] = useState<string | null>(ps.length === 1 ? ps[0].uid : null)
+  const [day, setDay] = useState(today())
+  const [len, setLen] = useState<'1' | '0.5' | 'more'>('1')
+  const [more, setMore] = useState('2')
+  const [task, setTask] = useState<string | null>(null)
+  const [pay, setPay] = useState('')
+  const [paid, setPaid] = useState(true)
+  const p = ps.find((x) => x.uid === who)
+  const days = len === 'more' ? num(more) ?? 1 : Number(len)
+  const usual = p?.day_wage != null ? Math.round(p.day_wage * days * 100) / 100 : null
+  const heard = (text: string) => {
+    const h = parseSpoken(text, { people: ps })
+    if (h.person) setWho(h.person)
+    if (h.task) setTask(h.task)
+    if (h.half) setLen('0.5')
+    if (h.amount) setPay(String(h.amount))
+    if (h.unpaid) setPaid(false)
+  }
+  const save = () => {
+    if (!who) { Alert.alert(t('who_worked')); return }
+    const typed = num(pay)
+    try {
+      addWork({ day, worker: who, days, task, wage: typed != null && typed !== usual ? typed : null, paid })
+      onClose()
+    } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
+  }
+  return (
+    <Sheet open onClose={onClose}>
+      <Title c={c}>{t('add_work_day')}</Title>
+      {ps.length === 0 && <Text style={{ color: c.warn }}>{t('no_people')}</Text>}
+      <VoiceButton c={c} onHeard={heard} />
+      <Label c={c}>{t('who_worked')}</Label>
+      <Chips c={c} wrap items={ps.map((x) => [x.uid, x.name] as [string, string])} on={who} set={setWho} />
+      <Label c={c}>{t('how_long')}</Label>
+      <Chips c={c} items={[['1', t('full_day')], ['0.5', t('half_day')], ['more', t('more_days')]]} on={len} set={setLen} />
+      {len === 'more' && <Input c={c} value={more} onChangeText={setMore} keyboardType="decimal-pad" accessibilityLabel={t('more_days')} />}
+      <Label c={c}>{t('what_work')}</Label>
+      <Chips c={c} wrap items={WORK_TASKS.map((x) => [x, taskName(x)] as [string, string])} on={task} set={setTask} />
+      <Label c={c}>{t('pay')}</Label>
+      <Input c={c} big value={pay} onChangeText={setPay} keyboardType="decimal-pad" placeholder={usual != null ? money(usual) : '₹ 0'} />
+      {usual != null && !pay && <Text style={{ color: c.muted }}>{t('usual_pay', { pay: money(usual) })}</Text>}
+      <Chips c={c} items={[['yes', t('paid_now')], ['no', t('pay_later')]]} on={paid ? 'yes' : 'no'} set={(v) => setPaid(v === 'yes')} />
+      <Label c={c}>{t('day')}</Label>
+      <DayPick c={c} day={day} set={setDay} />
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+        <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
+        <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
+      </View>
+    </Sheet>
+  )
+}
+
+function PersonForm({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return open ? <PersonFormBody onClose={onClose} /> : null
+}
+
+function PersonFormBody({ onClose }: { onClose: () => void }) {
+  const { c } = useLook()
+  const t = useT()
+  const [name, setName] = useState('')
+  const [wage, setW] = useState('')
+  const save = () => {
+    if (!name.trim()) { Alert.alert(t('say_name')); return }
+    try { addPerson(name.trim(), num(wage)); onClose() } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
+  }
+  return (
+    <Sheet open onClose={onClose}>
+      <Title c={c}>{t('add_person')}</Title>
+      <Label c={c}>{t('name')}</Label>
+      <Input c={c} value={name} onChangeText={setName} autoFocus />
+      <Label c={c}>{t('day_wage')}</Label>
+      <Input c={c} big value={wage} onChangeText={setW} keyboardType="decimal-pad" placeholder="₹ 0" />
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+        <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
+        <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
+      </View>
+    </Sheet>
+  )
+}
+
+function PersonSheet({ p, onClose }: { p: Person | null; onClose: () => void }) {
+  return p ? <PersonSheetBody key={p.uid} p={p} onClose={onClose} /> : null
+}
+
+function PersonSheetBody({ p, onClose }: { p: Person; onClose: () => void }) {
+  const { c } = useLook()
+  const t = useT()
+  const [wage, setW] = useState(p.day_wage != null ? String(p.day_wage) : '')
+  const saveWage = () => {
+    const v = num(wage)
+    if (v == null || v === p.day_wage) { onClose(); return }
+    setWage(p.uid, v, today()); onClose()
+  }
+  return (
+    <Sheet open onClose={onClose}>
+      <Title c={c}>{p.name}</Title>
+      <Big c={c} label={t('owed_now')} value={money(p.owed)} tone={p.owed ? 'bad' : 'good'} />
+      {p.owed > 0 && <Button c={c} label={t('pay_all', { pay: money(p.owed) })} onPress={() => Alert.alert(t('pay_all_q', { name: p.name }), money(p.owed), [
+        { text: t('cancel'), style: 'cancel' }, { text: t('paid'), onPress: () => { payAll(p.uid); onClose() } }])} />}
+      <Label c={c}>{t('day_wage_from_today')}</Label>
+      <Input c={c} value={wage} onChangeText={setW} keyboardType="decimal-pad" />
+      <Text style={{ color: c.muted }}>{t('wage_change_hint')}</Text>
+      <Button c={c} label={t('save')} onPress={saveWage} />
+      <Button c={c} ghost danger={!!p.active} label={p.active ? t('stopped_working') : t('working_again')} onPress={() => { setActive(p.uid, !p.active); onClose() }} />
+      <Button c={c} ghost label={t('close')} onPress={onClose} />
+    </Sheet>
+  )
+}

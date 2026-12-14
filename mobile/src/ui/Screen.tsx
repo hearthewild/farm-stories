@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar'
 import { usePalette } from '../theme'
 import { appStyles } from './styles'
 import { syncFromHeader, useLive, useSyncStatus } from '../lib/live'
+import { getLang } from '../i18n/index.ts'
 
 export function Screen({ title, children }: { title: string; children: ReactNode }) {
   const c = usePalette()
@@ -27,7 +28,7 @@ export function Screen({ title, children }: { title: string; children: ReactNode
       <View style={[s.top, { justifyContent: 'space-between' }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, marginRight: 8 }}>
           <View style={s.mark}><Text style={[s.markText, { color: '#f2a93b' }]}>❦</Text></View>
-          <Text style={[s.h1, { flexShrink: 1 }]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
+          <Text style={[s.h1, { flexShrink: 1 }, getLang() !== 'en' && { fontFamily: undefined }]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
           <Pressable onPress={press} onLongPress={() => router.navigate('/sync')} hitSlop={8} accessibilityRole="button"
             accessibilityLabel={`${live ? 'Your farm is in reach' : 'Your farm is out of reach'}. Last sync ${ago(st.at)}. Tap to sync now.`}
             style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.wash, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, flexShrink: 0 }, pressed && { opacity: 0.6 }]}>

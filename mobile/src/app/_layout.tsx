@@ -7,9 +7,13 @@ import * as SplashScreen from 'expo-splash-screen'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { startLook } from '../ui/lookSetting'
 import { startLiveWatch } from '../lib/live'
+import { getSetting, setSetting } from '../db'
+import { startLang } from '../i18n/index.ts'
+import { PassphraseAsk } from '../simple/Passphrase'
 
 SplashScreen.preventAutoHideAsync()
 startLook()
+startLang({ get: getSetting, set: setSetting })
 
 export default function Layout() {
   useEffect(() => { SplashScreen.hide() }, [])
@@ -22,6 +26,7 @@ export default function Layout() {
         <Stack.Screen name="plant/[uid]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="sync" options={{ presentation: 'modal' }} />
       </Stack>
+      <PassphraseAsk />
     </SafeAreaProvider>
   )
 }

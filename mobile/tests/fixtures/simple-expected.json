@@ -1,0 +1,176 @@
+{
+ "all": {
+  "money": {
+   "spent": 9000.49,
+   "sold": 25425.25,
+   "net": 16424.76,
+   "lines": 13,
+   "by_category": [
+    {
+     "category": "Labour",
+     "amount": 4650.0
+    },
+    {
+     "category": "Manure and compost",
+     "amount": 3000.0
+    },
+    {
+     "category": "Seeds and plants",
+     "amount": 1250.5
+    },
+    {
+     "category": "Fuel and power",
+     "amount": 99.99
+    }
+   ],
+   "by_month": [
+    {
+     "month": "2026-10",
+     "expense": 3000.0,
+     "sale": 0.0
+    },
+    {
+     "month": "2026-11",
+     "expense": 5500.49,
+     "sale": 0.0
+    },
+    {
+     "month": "2026-12",
+     "expense": 500.0,
+     "sale": 25425.25
+    }
+   ]
+  },
+  "work": {
+   "days": 8.0,
+   "pay": 4650.0,
+   "unpaid": 2350.0,
+   "people": 3,
+   "by_person": [
+    {
+     "name": "Ravi",
+     "days": 4.5,
+     "cost": 2900.0,
+     "unpaid": 1400.0
+    },
+    {
+     "name": "Lakshmi",
+     "days": 2.5,
+     "cost": 1300.0,
+     "unpaid": 500.0
+    },
+    {
+     "name": "Suresh",
+     "days": 1.0,
+     "cost": 450.0,
+     "unpaid": 450.0
+    }
+   ],
+   "by_month": [
+    {
+     "name": "2026-11",
+     "days": 7.0,
+     "cost": 4150.0,
+     "unpaid": 1850.0
+    },
+    {
+     "name": "2026-12",
+     "days": 1.0,
+     "cost": 500.0,
+     "unpaid": 500.0
+    }
+   ]
+  },
+  "harvest": {
+   "kg": 244.25,
+   "lots": 4,
+   "by_crop": [
+    {
+     "crop": "Coffee",
+     "kg": 200.5
+    },
+    {
+     "crop": "Pepper",
+     "kg": 31.5
+    },
+    {
+     "crop": "Beans",
+     "kg": 12.25
+    }
+   ]
+  }
+ },
+ "november": {
+  "money": {
+   "spent": 5500.49,
+   "sold": 0,
+   "net": -5500.49,
+   "lines": 9,
+   "by_category": [
+    {
+     "category": "Labour",
+     "amount": 4150.0
+    },
+    {
+     "category": "Seeds and plants",
+     "amount": 1250.5
+    },
+    {
+     "category": "Fuel and power",
+     "amount": 99.99
+    }
+   ],
+   "by_month": [
+    {
+     "month": "2026-11",
+     "expense": 5500.49,
+     "sale": 0.0
+    }
+   ]
+  },
+  "work": {
+   "days": 7.0,
+   "pay": 4150.0,
+   "unpaid": 1850.0,
+   "people": 3,
+   "by_person": [
+    {
+     "name": "Ravi",
+     "days": 4.5,
+     "cost": 2900.0,
+     "unpaid": 1400.0
+    },
+    {
+     "name": "Lakshmi",
+     "days": 1.5,
+     "cost": 800.0,
+     "unpaid": 0.0
+    },
+    {
+     "name": "Suresh",
+     "days": 1.0,
+     "cost": 450.0,
+     "unpaid": 450.0
+    }
+   ],
+   "by_month": [
+    {
+     "name": "2026-11",
+     "days": 7.0,
+     "cost": 4150.0,
+     "unpaid": 1850.0
+    }
+   ]
+  },
+  "harvest": {
+   "kg": 12.25,
+   "lots": 1,
+   "by_crop": [
+    {
+     "crop": "Beans",
+     "kg": 12.25
+    }
+   ]
+  }
+ }
+}

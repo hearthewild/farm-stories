@@ -1,4 +1,7 @@
 import Constants from 'expo-constants'
+import { farmDb, hasFarm, startFarm } from './farm/phone'
+import { changedSince, take, type Batch } from './farm/both.ts'
+import { farmChanged } from './simple/bits'
 import { Platform } from 'react-native'
 // Send field logs and media to the computer over home Wi-Fi, and fetch the plant
 // list for the offline picker. Safe to repeat: the computer merges by uid.
@@ -267,6 +270,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
 
   const diary = await syncDiary(base, code, onStep)
   const records = await syncRecords(base, code, onStep, refused)
+  await syncFarm(base, code, hello.farm, onStep)
 
   onStep('Getting the plant list and the farm map…')
   // another farm than last time: never keep its tags (the copies on the phone are of the old one)
@@ -345,4 +349,30 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
     tickSent(t)
   }
   return n
+}
+
+/** The Simple records both ways (engine phonefarm.py): this phone's changes go to the computer, the computer's come
+ * here. The phone keeps every one of them, so it carries on with the farm if the computer is switched off for good.
+ * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
+async function syncFarm(base: string, code: string, farmName: string, onStep: (s: string) => void): Promise<void> {
+  onStep('Sharing money, work and harvests…')
+  const fetchTheirs = () => call<Batch>(base, `/phone/farm?since=${encodeURIComponent(getSetting('farm_pulled') ?? '')}`, code, {}, 60000)
+  try {
+    // A phone with no farm yet asks first, so an older computer or a worker's phone never gets an empty farm.
+    const first = hasFarm() ? null : await fetchTheirs()
+    if (first) startFarm(farmName || 'My farm')
+    const db = farmDb()
+    const mine = changedSince(db, getSetting('farm_pushed') ?? '')
+    if (Object.keys(mine.tables).length)
+      await call(base, '/phone/farm', code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mine) }, 60000)
+    setSetting('farm_pushed', mine.stamp)
+    const theirs = first ?? await fetchTheirs()
+    take(db, theirs)
+    setSetting('farm_pulled', theirs.stamp)
+    farmChanged()
+  } catch (e) {
+    const st = (e as { status?: number }).status
+    if (st === 404 || st === 403) return   // an older computer, or a worker's phone: nothing to share
+    throw e
+  }
 }

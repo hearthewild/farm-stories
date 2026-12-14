@@ -1,0 +1,90 @@
+// Settings for Simple mode and the farm on the phone: the language, Simple or Advanced, backups (make, open, the
+// passphrase), the PGS-India record, and the computer this phone shares the farm with.
+import { useState } from 'react'
+import { Alert, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { LANGS, getLang, setLang, useT } from '../i18n/index.ts'
+import { hasFarm, mode, paired, setMode, type Mode } from '../farm/phone'
+import { getSetting, setSetting } from '../db'
+import { Button, Card, Chips, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
+import { backupNow, lastBackup, passphrase, pickBackup, restore } from './backup'
+import { askPassphrase, PassphraseAsk, PassphraseSheet } from './Passphrase'
+import { sharePgs } from './pgs'
+import { today } from '../ui/formBits'
+
+export function SimpleSettings() {
+  const { c } = useLook()
+  const t = useT()
+  useFarmTick()
+  const [m, setM] = useState<Mode>(mode())
+  const [busy, setBusy] = useState<string | null>(null)
+  const [show, setShow] = useState<string | null>(null)
+  const pick = (v: Mode) => {
+    const r = setMode(v)
+    if (!r.ok) {
+      Alert.alert(t('advanced_needs_computer'), t('advanced_needs_computer_hint'), [
+        { text: t('cancel'), style: 'cancel' }, { text: t('pair_computer'), onPress: () => router.navigate('/sync') }])
+      return
+    }
+    setM(v)
+  }
+  const run = async (what: string, fn: () => Promise<unknown>) => {
+    setBusy(what)
+    try { await fn() } catch (e) {
+      const msg = String((e as Error).message)
+      Alert.alert(t('not_done'), msg === 'WRONG_PASSPHRASE' ? t('wrong_passphrase') : msg === 'NOT_BACKUP' ? t('not_a_backup') : msg)
+    } finally { setBusy(null); farmChanged() }
+  }
+  const openBackup = () => run('restore', async () => {
+    const b = await pickBackup()
+    if (!b) return
+    const p = await askPassphrase()
+    if (!p) return
+    const go = () => run('restore', async () => { const r = await restore(b, p); Alert.alert(t('restored'), t('restored_hint', { farm: r.farm ?? '' })) })
+    if (hasFarm()) Alert.alert(t('restore_q'), t('restore_replace'), [{ text: t('cancel'), style: 'cancel' }, { text: t('restore'), style: 'destructive', onPress: go }])
+    else await go()
+  })
+  const stopComputer = () => Alert.alert(t('stop_computer_q'), t('stop_computer_hint'), [
+    { text: t('cancel'), style: 'cancel' },
+    { text: t('stop_computer'), style: 'destructive', onPress: () => {
+      setSetting('laptop_address', ''); setSetting('pairing_code', ''); setSetting('mode', 'simple'); setSetting('farm_home', 'phone')
+      setM('simple'); farmChanged()
+    } }])
+  return (
+    <>
+      <Card c={c}>
+        <Title c={c}>🗣️ {t('language')}</Title>
+        <Chips c={c} wrap items={LANGS.map((l) => [l.code, l.name] as [typeof l.code, string])} on={getLang()} set={setLang} />
+      </Card>
+      <Card c={c}>
+        <Title c={c}>🧭 {t('mode')}</Title>
+        <Chips c={c} items={[['simple', t('mode_simple')], ['advanced', t('mode_advanced')]]} on={m} set={pick} />
+        <Text style={{ color: c.muted }}>{m === 'simple' ? t('mode_simple_hint') : t('mode_advanced_hint')}</Text>
+      </Card>
+      {hasFarm() && (
+        <Card c={c}>
+          <Title c={c}>💾 {t('backups')}</Title>
+          <Text style={{ color: c.muted }}>{lastBackup() ? t('backup_last', { day: lastBackup()!.slice(0, 10) }) : t('backup_never')}</Text>
+          <Button c={c} label={busy === 'backup' ? t('working') : t('backup_now')} disabled={!!busy} onPress={() => run('backup', () => backupNow())} />
+          <Button c={c} ghost label={t('show_passphrase')} onPress={() => setShow(passphrase())} />
+          <Text style={{ color: c.muted, fontSize: 13 }}>{t('backup_where')}</Text>
+        </Card>
+      )}
+      <Card c={c}>
+        <Button c={c} ghost label={busy === 'restore' ? t('working') : t('open_backup')} disabled={!!busy} onPress={openBackup} />
+        {hasFarm() && <Button c={c} ghost label={busy === 'pgs' ? t('working') : t('pgs_make', { year: today().slice(0, 4) })} disabled={!!busy}
+          onPress={() => run('pgs', () => sharePgs(today().slice(0, 4)))} />}
+      </Card>
+      <Card c={c}>
+        <Title c={c}>💻 {t('computer')}</Title>
+        <Label c={c}>{paired() ? t('computer_paired', { where: getSetting('laptop_address') ?? '' }) : t('computer_none')}</Label>
+        <Text style={{ color: c.muted }}>{paired() ? t('computer_paired_hint') : t('computer_none_hint')}</Text>
+        {paired() ? <Button c={c} ghost danger label={t('stop_computer')} onPress={stopComputer} />
+          : <Button c={c} ghost label={t('pair_computer')} onPress={() => router.navigate('/sync')} />}
+      </Card>
+      <PassphraseSheet pass={show} onClose={() => setShow(null)} />
+      <PassphraseAsk />
+      <View />
+    </>
+  )
+}

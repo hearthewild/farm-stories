@@ -2,7 +2,7 @@
   "expo": {
     "name": "Farm Stories",
     "slug": "farm-stories",
-    "version": "0.9.6",
+    "version": "0.9.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
         },
         "NSLocalNetworkUsageDescription": "Farm Stories syncs your field records with your own computer over your home Wi-Fi."
       },
-      "buildNumber": "906"
+      "buildNumber": "907"
     },
     "android": {
       "adaptiveIcon": {
@@ -32,7 +32,7 @@
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.ACTIVITY_RECOGNITION"
       ],
-      "versionCode": 907
+      "versionCode": 908
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -99,6 +99,18 @@
           "microphonePermission": "Farm Stories uses the microphone for voice notes to the farm assistant.",
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Farm Stories uses the microphone for sound in videos, and when you tap the microphone to say a record instead of typing it.",
+          "speechRecognitionPermission": "Farm Stories turns what you say into the form's fields. It uses the phone's own speech recognition.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
         }
       ]
     ],

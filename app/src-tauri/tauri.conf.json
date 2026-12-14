@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Farm Stories",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "identifier": "org.hearthewild.farmstories",
   "build": {
     "frontendDist": "../dist",

@@ -1,0 +1,30 @@
+{
+  "about": "A small made-up farm's records, written in this order. The engine (engine/tests/test_phonefarm.py) and the phone (mobile/tests/farm.test.ts) both write them and must both give simple-expected.json. Regenerate the answers with FARMSTORIES_REGEN=1 when the engine's sums change on purpose.",
+  "periods": {"all": ["", "9999"], "november": ["2026-11-01", "2026-11-30"]},
+  "ops": [
+    {"op": "workers", "body": {"uid": "w-ravi", "name": "Ravi", "role": "worker", "day_wage": 600}},
+    {"op": "workers", "body": {"uid": "w-lakshmi", "name": "Lakshmi", "day_wage": 500, "attrs": {"gender": "woman"}}},
+    {"op": "work_days", "body": {"uid": "wd-01", "day": "2026-11-02", "worker_uid": "w-ravi", "task": "weeding"}},
+    {"op": "work_days", "body": {"uid": "wd-02", "day": "2026-11-03", "worker_uid": "w-ravi", "days": 0.5, "task": "manure", "paid": 0}},
+    {"op": "work_days", "body": {"uid": "wd-03", "day": "2026-11-03", "worker_uid": "w-lakshmi", "hours": 4, "task": "weeding", "crop": "Coffee"}},
+    {"op": "workers", "update": "w-ravi", "body": {"day_wage": 700, "attrs": {"rate_from": "2026-11-10"}}},
+    {"op": "work_days", "body": {"uid": "wd-04", "day": "2026-11-08", "worker_uid": "w-ravi", "task": "pruning"}},
+    {"op": "work_days", "body": {"uid": "wd-05", "day": "2026-11-12", "worker_uid": "w-ravi", "days": 2, "task": "harvest", "paid": 0}},
+    {"op": "work_days", "body": {"uid": "wd-06", "day": "2026-11-15", "person": "Suresh", "wage": 450, "task": "fencing", "paid": 0}},
+    {"op": "work_days", "body": {"uid": "wd-07", "day": "2026-11-20", "worker_uid": "w-lakshmi", "days": 1, "wage": 550, "task": "planting"}},
+    {"op": "work_days", "body": {"uid": "wd-08", "day": "2026-12-02", "worker_uid": "w-lakshmi", "task": "harvest", "paid": 0}},
+    {"op": "work_days", "body": {"uid": "wd-09", "day": "2026-11-21", "worker_uid": "w-ravi", "task": "weeding"}},
+    {"op": "work_days", "update": "wd-02", "body": {"paid": 1}},
+    {"op": "work_days", "remove": "wd-09"},
+    {"op": "expense", "body": {"uid": "ex-manure-0001", "day": "2026-10-28", "amount": 3000, "category": "Manure and compost", "what": "Cow dung, 2 loads", "supplier": "Neighbour"}},
+    {"op": "expense", "body": {"uid": "ex-seeds-00001", "day": "2026-11-05", "amount": 1250.5, "category": "Seeds and plants", "what": "Bean seed"}},
+    {"op": "expense", "body": {"uid": "ex-diesel-0001", "day": "2026-11-18", "amount": 99.99, "category": "Fuel and power", "what": "Diesel for the pump"}},
+    {"op": "expense", "body": {"uid": "ex-coffee-0001", "day": "2026-12-01", "kind": "sale", "amount": 18000, "category": "Coffee", "what": "Coffee cherry, 120 kg", "supplier": "Trader"}},
+    {"op": "expense", "body": {"uid": "ex-pepper-0001", "day": "2026-12-06", "kind": "sale", "amount": 7425.25, "category": "Pepper", "what": "Pepper, 15 kg"}},
+    {"op": "harvest_lots", "body": {"uid": "h-01", "day": "2026-12-01", "crop": "Coffee", "weight_kg": 120.5, "fate": "sold"}},
+    {"op": "harvest_lots", "body": {"uid": "h-02", "day": "2026-12-05", "crop": "Pepper", "weight_kg": 30}},
+    {"op": "harvest_lots", "body": {"uid": "h-03", "day": "2026-12-06", "crop": "Coffee", "weight_kg": 80, "count": 4}},
+    {"op": "harvest_lots", "body": {"uid": "h-04", "day": "2026-11-25", "crop": "Beans", "weight_kg": 12.25}},
+    {"op": "harvest_lots", "update": "h-02", "body": {"weight_kg": 31.5}}
+  ]
+}

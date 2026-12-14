@@ -1,0 +1,47 @@
+# Simple mode: your farm on your phone
+
+For a farm kept on a phone alone: the money that comes in and goes out, workers' days and wages, harvests and sales,
+and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्दी**. No internet, no account, nothing to pay.
+
+## Start
+
+<div class="steps" markdown>
+
+1. Install Farm Stories on your phone and open it. It starts in **Simple**.
+2. Choose your **language**, type your **farm's name**, and press **Start my farm**.
+3. The phone shows your **backup passphrase**. **Write it on paper** and keep it away from the phone. It is the only
+   way to open your backups if the phone is lost.
+
+</div>
+
+## Every day
+
+- **Today** shows this month: what came in, what went out, what is left, what was picked, and who is still to be paid.
+  Big buttons add money spent, money earned, a work day or a harvest.
+- **Money**: every line, month by month, and where the money went.
+- **Work**: the people who work, what each is owed, and **Pay** to settle it. A day's pay is worked out from their day
+  wage; type another only if it was different. Changing a day wage never changes days already worked.
+- **Harvest**: what was picked, by crop. Tick **Sold some** to put the sale in Money at the same time.
+- **Diary**: write the day, with photos.
+
+!!! tip "Say it instead of typing"
+    Every form has a 🎙️ **Say it** button. Say "Ravi six hundred weeding", or "ರವಿ 600 ಕಳೆ", and the form fills in.
+    Check it, then **Save**. It uses your phone's own speech recognition, free.
+
+## Backups
+
+**Settings › Back up now** opens your phone's share menu: save the file to **Google Drive**, send it to yourself on
+**WhatsApp**, or keep it in **Files**. Today reminds you every week. On a new phone, **Open a backup** and type the
+passphrase from your paper.
+
+## A computer too?
+
+Farm Stories also runs on a computer, with the farm map, plants, water and sensors: that is **Advanced**. Pair the
+phone with the computer (see [Your phone and your computer](phone.md)) and switch in **Settings › Simple or Advanced**.
+Money, work and harvests are then on both. If you stop using the computer, **Settings › Stop using the computer** and
+the phone carries on with everything.
+
+## PGS-India
+
+**Settings › PGS-India record** makes a PDF of the year — inputs, work, harvests and sales, with places for the
+signatures — to share with your local group.

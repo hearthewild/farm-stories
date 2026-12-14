@@ -187,6 +187,7 @@ from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
 from . import boards as _boards
+from . import phonefarm as _phonefarm
 from . import roles as _roles
 from . import approvals as _approvals
 from . import controls as _controls
@@ -259,7 +260,7 @@ from .schema import upgrade
 
 # Route groups in modules of their own (docs/DEVELOPING.md, "Routes"): each has handle_get(sync, h, url) and
 # handle_post / handle_put / handle_delete(sync, h, path), answering its own paths and returning True.
-ROUTES = (_taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes, _natureroutes, _weatherroutes)
+ROUTES = (_phonefarm, _taskroutes, _journalroutes, _waterroutes, _moneyroutes, _certroutes, _maproutes, _docroutes, _backuproutes, _airoutes, _planroutes, _bookroutes, _plantroutes, _natureroutes, _weatherroutes)
 
 MAX_JSON = 5 * 1024 * 1024
 MAX_MEDIA = 200 * 1024 * 1024   # as the phone's own limit (190 MB) and the journal's: held in memory while it arrives

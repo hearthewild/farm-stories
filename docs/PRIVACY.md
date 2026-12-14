@@ -8,7 +8,9 @@ Farm Stories keeps your farm on your own computer, or on a server you set up you
   - to the phones and computers you pair with it;
   - to your farm's own server, if you set one up;
   - to the email address you choose for reports;
-  - in the backups, exports and reports you make.
+  - in the backups, exports and reports you make. A phone's backup (Simple mode) is sealed with your own passphrase
+    before it leaves the phone, wherever you send it (Google Drive, WhatsApp, Files): nobody can open it without the
+    passphrase, Hear The Wild included.
 
 ## The outside services it uses
 
@@ -28,6 +30,7 @@ money, photos or threatened species.
 | [Anthropic (Claude)](https://www.anthropic.com/legal/privacy), for the farm assistant | only if you turn the farm assistant on **and** choose Claude | what you say or type to it, with names and amounts, and a summary of the farm's records (people and wages, recent money and work, this year's harvests, open to-dos, switches); never the farm's name or place |
 | [Sarvam](https://www.sarvam.ai/privacy-policy) | only if you add a Sarvam key for voice notes | the voice note's sound |
 | [Meta (WhatsApp Business Platform)](https://www.whatsapp.com/legal/business-policy) | only if you connect your own Meta app to the farm assistant | the WhatsApp messages and voice notes between the farm's number and the people you added, and the assistant's answers |
+| Your phone's own speech recognition (Google's on Android, Apple's on iPhone) | only when you tap 🎙️ on a phone form | the sound of what you say, to the phone's own speech service; on the phone itself when the phone has that language installed |
 | A Hear The Wild share link | only if you add one | nothing: it reads the link's bird list |
 | [farmOS](https://farmos.org) | only when you bring your history in | the address, username and password you type, used once and not saved |
 

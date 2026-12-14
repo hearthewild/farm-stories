@@ -501,3 +501,29 @@ export const tickTask = (id: string) => db.runSync('INSERT OR IGNORE INTO done_t
 export const tickedTasks = (): string[] => db.getAllSync<{ uid: string }>('SELECT uid FROM done_tasks').map((r) => r.uid)
 export const unsentTicks = (): string[] => db.getAllSync<{ uid: string }>('SELECT uid FROM done_tasks WHERE synced_at IS NULL').map((r) => r.uid)
 export const tickSent = (id: string) => db.runSync('UPDATE done_tasks SET synced_at = ? WHERE uid = ?', new Date().toISOString(), id)
+
+// ---- the diary in a backup (src/simple/backup.ts): entries and their photos, photos by their path under Documents
+export type DiaryDump = { journal: Record<string, unknown>[]; media: Record<string, unknown>[] }
+export function diaryDump(docRoot: string): DiaryDump {
+  const rel = (p: string) => { const i = p.indexOf(docRoot); return i >= 0 ? p.slice(i + docRoot.length) : p.replace(/^.*\/(journal\/[^/]+)$/, '$1') }
+  return {
+    journal: db.getAllSync<Record<string, unknown>>('SELECT * FROM journal'),
+    media: db.getAllSync<{ path: string } & Record<string, unknown>>('SELECT * FROM journal_media').map((m) => ({ ...m, path: rel(m.path) })),
+  }
+}
+/** Entries from a backup that this phone lacks (by uid); photo paths made this phone's. Nothing here is changed. */
+export function takeDiary(d: DiaryDump, docRoot: string): number {
+  let n = 0
+  const put = (table: string, r: Record<string, unknown>) => {
+    const mine = new Set(db.getAllSync<{ name: string }>(`PRAGMA table_info(${table})`).map((c) => c.name))
+    const cols = Object.keys(r).filter((k) => mine.has(k))
+    const res = db.runSync(`INSERT OR IGNORE INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
+      cols.map((k) => r[k] as SQLite.SQLiteBindValue))
+    n += res.changes
+  }
+  db.withTransactionSync(() => {
+    for (const r of d.journal) put('journal', r)
+    for (const m of d.media) put('journal_media', { ...m, path: docRoot + String(m.path) })
+  })
+  return n
+}

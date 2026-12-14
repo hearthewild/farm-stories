@@ -222,6 +222,7 @@ def main(argv=None) -> int:
     nw.add_argument("out")
     nw.add_argument("--name", required=True)
     nw.add_argument("--timezone", default="", help="the farm's time zone (default: this computer's)")
+    sub.add_parser("phone-schema", help="write the phone app's empty-farm SQL (mobile/src/farm/schema.gen.ts)")
     fo = sub.add_parser("farmos", help="bring a farmOS 3 farm's history into a farm file (docs/INSTALL.md#farmos)")
     fo.add_argument("farm", help="the farm file (close Farm Stories first)")
     fo.add_argument("--url", help="your farmOS address, e.g. https://myfarm.farmos.net")
@@ -248,6 +249,15 @@ def main(argv=None) -> int:
     if args.cmd == "new":
         from .newfarm import new_farm
         print(json.dumps(new_farm(args.out, args.name, args.timezone)))
+        return 0
+    if args.cmd == "phone-schema":
+        from .phonefarm import schema_ts
+        out = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                           "mobile", "src", "farm", "schema.gen.ts")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(schema_ts())
+        print(out)
         return 0
     if args.cmd == "farmos":
         return _farmos(args)

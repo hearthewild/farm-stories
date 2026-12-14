@@ -11,6 +11,8 @@ import { diaryPending, recordsPending, farmMap, getSetting, mapPending, pendingC
 import { appStyles } from '../ui/styles'
 import { Badge, Rise } from '../ui/look'
 import { savedLook, setLook, type Look } from '../ui/lookSetting'
+import { SimpleSettings } from '../simple/SimpleSettings'
+import { useMode } from '../simple/useMode'
 
 const LOOKS: [Look, string, string][] = [['auto', '◐', 'Auto'], ['light', '☀︎', 'Light'], ['dark', '☾', 'Dark']]
 
@@ -33,6 +35,7 @@ export function SettingsScreen() {
   const p = pendingCount()
   const waiting = p.events + p.media + mapPending() + diaryPending() + recordsPending()
   const pick = (l: Look) => { setL(l); setLook(l) }
+  const simple = useMode() === 'simple'
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <View style={[s.top, { justifyContent: 'space-between' }]}>
@@ -41,6 +44,7 @@ export function SettingsScreen() {
           style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>Done</Text></Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
+        <SimpleSettings />
         <Rise style={s.card}>
           <Badge icon="🎨" c={c} />
           <Text style={s.cardTitle}>Look</Text>
@@ -56,7 +60,7 @@ export function SettingsScreen() {
           </View>
         </Rise>
 
-        <Rise i={1} style={s.card}>
+        {!simple && <Rise i={1} style={s.card}>
           <Badge icon="🏡" c={c} />
           <Text style={s.cardTitle}>Your farm</Text>
           <Row s={s} k="Farm" v={farm ?? 'Not synced yet'} />
@@ -65,15 +69,15 @@ export function SettingsScreen() {
           <Pressable style={({ pressed }) => [s.btn, { marginTop: 6 }, pressed && s.pressedGhost]} onPress={() => router.push('/sync')}>
             <Text style={s.btnText}>Pair or sync</Text>
           </Pressable>
-        </Rise>
+        </Rise>}
 
-        <Rise i={2} style={s.card}>
+        {!simple && <Rise i={2} style={s.card}>
           <Badge icon="📱" c={c} />
           <Text style={s.cardTitle}>On this phone</Text>
           <Row s={s} k="Plants and places" v={String(plantCount())} />
           <Row s={s} k="Waiting for the computer" v={waiting ? `${waiting} (${p.events} records, ${p.media} photos and videos, ${diaryPending()} journal, ${mapPending()} map, ${recordsPending()} harvests, work and money)` : 'Nothing: all sent'} />
           <Text style={s.hint}>Everything stays on this phone until you sync it to your own computer. Nothing goes to the internet.</Text>
-        </Rise>
+        </Rise>}
 
         <Rise i={3} style={[s.card, { alignItems: 'center' }]}>
           <View style={[s.mark, { width: 54, height: 54, borderRadius: 16, backgroundColor: c.dark ? 'rgba(181,223,106,0.16)' : '#1d4d34' }]}>

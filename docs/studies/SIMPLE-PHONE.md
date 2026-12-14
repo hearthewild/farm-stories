@@ -1,6 +1,6 @@
 # Simple mode: a farm that lives on the phone
 
-Plan, 14 Dec 2026. For the small and medium Indian farmer (2–10 acres) with an Android phone or an iPhone and no
+Plan, 14 Dec 2026. **Status: built the same day, all five phases, in 0.9.7** (see `docs/SIMPLE.md`). For the small and medium Indian farmer (2–10 acres) with an Android phone or an iPhone and no
 computer. What Farm Stories already does serves permaculture and global farmers; this is the way in for everyone else.
 
 ## What the owner decided
