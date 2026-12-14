@@ -1,7 +1,7 @@
 # Lite mode: your farm on your phone
 
 For a farm kept on a phone alone: the money that comes in and goes out, workers' days and wages, harvests and sales,
-and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्दी**. No internet, no account, nothing to pay.
+what is planted, and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्दी**. No internet, no account, nothing to pay.
 
 ![Today in Lite mode, on a made-up farm](../img/simple/simple-today.jpg){ .phone }
 
@@ -21,7 +21,7 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
 ## Every day
 
 - **Today** shows this month: what came in, what went out, what is left, what was picked, and who is still to be paid.
-  Big buttons add money spent, money earned, a work day or a harvest.
+  Big buttons add money spent, money earned, a work day, a harvest or a planting.
 - **Money**: every line, month by month, and where the money went.
 
     ![Money: came in, went out, and where it went](../img/simple/simple-money.jpg){ .phone }
@@ -31,6 +31,11 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
     ![Work: each person's day wage and what is still owed](../img/simple/simple-work.jpg){ .phone }
 
 - **Harvest**: what was picked, by crop. Tick **Sold some** to put the sale in Money at the same time.
+- **Plants**: what is growing, by kind, with how many. **+ Plant** (also on Today) saves what you planted, how many, the
+  day and the plot; one plant or a whole group, like 200 coffee. Stand by a tree and tap **I'm standing by it** to save its
+  spot too. Open a plant to add a note (height, flowers, pests), or to say it **died** or was **taken out**, and why.
+  When the phone syncs with a computer, the plants go both ways: the computer's plants show here, and yours show on
+  its map.
 - **Diary**: write the day, with photos.
 
 !!! tip "Say it instead of typing"

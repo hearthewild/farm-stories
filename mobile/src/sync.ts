@@ -355,20 +355,25 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
  * here. The phone keeps every one of them, so it carries on with the farm if the computer is switched off for good.
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
 async function syncFarm(base: string, code: string, farmName: string, onStep: (s: string) => void): Promise<void> {
-  onStep('Sharing money, work and harvests…')
-  const fetchTheirs = () => call<Batch>(base, `/phone/farm?since=${encodeURIComponent(getSetting('farm_pulled') ?? '')}`, code, {}, 60000)
+  onStep('Sharing money, work, harvests and plants…')
+  // Until a computer has said it shares plants, each sync sends and takes everything: a computer
+  // updated later then gets this phone's plants, and this phone gets the plants the computer already had.
+  // Both sides keep what they have and take only newer changes, so sending all again changes nothing else.
+  const whole = getSetting('farm_plants') !== 'yes'
+  const fetchTheirs = () => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(whole ? '' : getSetting('farm_pulled') ?? '')}`, code, {}, 60000)
   try {
     // A phone with no farm yet asks first, so an older computer or a worker's phone never gets an empty farm.
     const first = hasFarm() ? null : await fetchTheirs()
     if (first) startFarm(farmName || 'My farm')
     const db = farmDb()
-    const mine = changedSince(db, getSetting('farm_pushed') ?? '')
+    const mine = changedSince(db, whole ? '' : getSetting('farm_pushed') ?? '')
     if (Object.keys(mine.tables).length)
       await call(base, '/phone/farm', code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mine) }, 60000)
     setSetting('farm_pushed', mine.stamp)
     const theirs = first ?? await fetchTheirs()
     take(db, theirs)
     setSetting('farm_pulled', theirs.stamp)
+    if (theirs.plants) setSetting('farm_plants', 'yes')
     setSetting('farm_shared', 'yes')
     farmChanged()
   } catch (e) {

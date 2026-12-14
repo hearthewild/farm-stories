@@ -1,0 +1,64 @@
+// Lite's plants: written the computer's way, and shared with a computer at sync with their point
+// (engine/tests/test_phonefarm.py test_plants_both_ways does the engine's side). Run: node --test tests/
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createFarm } from '../src/farm/store.ts'
+import { addNote, addPlant, addPlot, gone, kindFor, kinds, notes, plant, plants, plots } from '../src/farm/plants.ts'
+import { changedSince, take } from '../src/farm/both.ts'
+import { geoToHex, hexToGeo } from '../src/farm/geom.ts'
+import { nodeDb } from './nodedb.ts'
+
+const farm = () => { const db = nodeDb(); createFarm(db, { name: 'Test', device: 'phone-test', timezone: 'Asia/Kolkata' }); return db }
+
+test('geometry is the engine’s, both ways', () => {
+  // made by engine/farmstories/gpkg.py make_blob(geojson_to_wkb(...))
+  const point = '47500001E61000000101000000F6285C8FC2655340713D0AD7A3F02940'
+  const poly = '47500001E61000000103000000010000000400000000000000004053400000000000002840666666666646534000000000000028406666666666465340333333333333284000000000004053400000000000002840'
+  assert.deepEqual(hexToGeo(point), { type: 'Point', coordinates: [77.59, 12.97] })
+  assert.equal(geoToHex({ type: 'Point', coordinates: [77.59, 12.97] }), point)
+  assert.equal(geoToHex(hexToGeo(poly)!), poly)
+  assert.equal(hexToGeo(null), null)
+  assert.equal(hexToGeo('00'), null)
+})
+
+test('plants, plots, notes and a death', () => {
+  const db = farm()
+  const lower = addPlot(db, ' Lower ', 'phone-test')
+  assert.equal(addPlot(db, 'lower', 'phone-test'), lower)          // the same plot, any case
+  const teak = kindFor(db, 'Teak', 'tree', 'phone-test')
+  assert.equal(kindFor(db, 'teak', 'shrub', 'phone-test'), teak)
+  const coffee = kindFor(db, 'Coffee', 'shrub', 'phone-test')
+  const t1 = addPlant(db, { kind: teak, count: 1, day: '2026-12-14', plot: lower, at: [77.59, 12.97], note: 'by the gate' }, 'phone-test')
+  addPlant(db, { kind: coffee, count: 200, day: '2026-12-01', plot: lower }, 'phone-test')
+  assert.throws(() => addPlant(db, { kind: teak, count: 0, day: '2026-12-14' }, 'phone-test'))
+  assert.deepEqual(plots(db), [{ uid: lower, name: 'Lower' }])
+  assert.deepEqual(kinds(db).map((k) => [k.name, k.form, k.alive]), [['Coffee', 'shrub', 200], ['Teak', 'tree', 1]])
+  const p = plant(db, t1)!
+  assert.equal(p.plot, 'Lower'); assert.equal(p.at, true); assert.equal(p.number, 1)
+  addNote(db, t1, 'new leaves', '2026-12-15', 'phone-test')
+  assert.deepEqual(notes(db, t1).map((n) => n.text), ['new leaves', 'by the gate'])
+  gone(db, t1, '2026-12-20', 'termites', false, 'phone-test')
+  assert.equal(plant(db, t1)!.status, 'dead')
+  assert.deepEqual(kinds(db).find((k) => k.uid === teak), { uid: teak, name: 'Teak', form: 'tree', alive: 0, gone: 1 })
+  assert.equal(plants(db).length, 2)
+})
+
+test('plants travel to a computer and back with their point; valves and weather days stay', () => {
+  const phone = farm(), pc = farm()
+  const lower = addPlot(phone, 'Lower', 'phone-test')
+  const t1 = addPlant(phone, { kind: kindFor(phone, 'Teak', 'tree', 'phone-test'), count: 1, day: '2026-12-14', plot: lower, at: [77.59, 12.97] }, 'phone-test')
+  const sent = changedSince(phone, '')
+  const spots = sent.tables.spots
+  assert.deepEqual(spots.rows[0][spots.cols.indexOf('geom')], { type: 'Point', coordinates: [77.59, 12.97] })
+  JSON.stringify(sent)
+  take(pc, JSON.parse(JSON.stringify(sent)))
+  assert.equal(plant(pc, t1)!.plot, 'Lower')
+  assert.equal(pc.get<{ g: string }>("SELECT hex(geom) AS g FROM spots")!.g, '47500001E61000000101000000F6285C8FC2655340713D0AD7A3F02940')
+  // the computer's own valve and weather day are not for the phone
+  pc.run("INSERT INTO spots (uid, layer, attrs, created_at, updated_at) VALUES ('valve-1', 'valve', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
+  pc.run("INSERT INTO events (uid, at, kind, subject_type, attrs, created_at, updated_at) VALUES ('wx-2026-12-14', '2026-12-14', 'weather', 'farm', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
+  const back = JSON.stringify(changedSince(pc, ''))
+  assert.ok(!back.includes('valve-1')); assert.ok(!back.includes('wx-2026-12-14'))
+  const bad = { since: '', stamp: '', tables: { spots: { cols: ['uid', 'layer', 'attrs', 'created_at', 'updated_at'], rows: [['v-2', 'valve', '{}', 'x', 'x']] } } }
+  assert.equal(take(phone, bad).added, 0)
+})

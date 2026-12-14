@@ -1,19 +1,27 @@
 // The phone and a computer, both ways (engine/farmstories/phonefarm.py changed_since / take): each side sends the
 // Simple rows changed since it last looked; the newer change of a row wins on both; removals travel as deleted_at.
 import type { FarmDb, Val } from './store.ts'
+import { geoToHex, hexToGeo } from './geom.ts'
 
 export const SIMPLE_TABLES = ['workers', 'work_days', 'harvest_lots', 'expenses'] as const
+// Lite's plants (docs/studies/LITE-PLANTS.md): only plant points and plant notes of the shared tables travel
+export const PLANT_TABLES = ['species', 'areas', 'spots', 'plantings', 'events'] as const
+const ONLY: Record<string, string> = { spots: "layer = 'plant_spot'", events: "subject_type = 'planting'" }
+const TABLES: readonly string[] = [...SIMPLE_TABLES, ...PLANT_TABLES]
 export type Batch = { since: string; stamp: string; tables: Record<string, { cols: string[]; rows: Val[][] }> }
 
 const colsOf = (db: FarmDb, t: string) => db.all<{ name: string }>(`PRAGMA table_info("${t}")`).map((r) => r.name).filter((c) => c !== 'fid')
 
 export function changedSince(db: FarmDb, since = ''): Batch {
   const out: Batch = { since, stamp: since, tables: {} }
-  for (const t of SIMPLE_TABLES) {
+  for (const t of TABLES) {
     const cols = colsOf(db, t)
-    const rows = db.all<Record<string, Val>>(`SELECT ${cols.map((c) => `"${c}"`).join(',')} FROM "${t}" WHERE updated_at >= ? ORDER BY updated_at`, [since])
+    if (!cols.length) continue
+    // geometry leaves SQLite as hex and travels as GeoJSON
+    const sel = cols.map((c) => (c === 'geom' ? `hex("geom") AS "geom"` : `"${c}"`)).join(',')
+    const rows = db.all<Record<string, Val>>(`SELECT ${sel} FROM "${t}" WHERE updated_at >= ?${ONLY[t] ? ` AND ${ONLY[t]}` : ''} ORDER BY updated_at`, [since])
     if (!rows.length) continue
-    out.tables[t] = { cols, rows: rows.map((r) => cols.map((c) => r[c] ?? null)) }
+    out.tables[t] = { cols, rows: rows.map((r) => cols.map((c) => (c === 'geom' ? (hexToGeo(r.geom as string) as unknown as Val) : r[c] ?? null))) }
     for (const r of rows) if (String(r.updated_at) > out.stamp) out.stamp = String(r.updated_at)
   }
   return out
@@ -23,7 +31,7 @@ export function take(db: FarmDb, got: Batch): { added: number; changed: number; 
   const n = { added: 0, changed: 0, kept: 0 }
   db.tx(() => {
     for (const [t, data] of Object.entries(got.tables ?? {})) {
-      if (!(SIMPLE_TABLES as readonly string[]).includes(t)) continue
+      if (!TABLES.includes(t)) continue
       const mine = new Set(colsOf(db, t))
       const cols = data.cols.filter((c) => mine.has(c))
       if (!cols.includes('uid') || !cols.includes('updated_at')) continue
@@ -32,13 +40,22 @@ export function take(db: FarmDb, got: Batch): { added: number; changed: number; 
         const vals = idx.map((i) => row[i] ?? null)
         const rec = Object.fromEntries(cols.map((c, i) => [c, vals[i]]))
         if (typeof rec.uid !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(rec.uid)) continue
+        if ((t === 'spots' && rec.layer !== 'plant_spot') || (t === 'events' && rec.subject_type !== 'planting')) continue
+        const g = cols.indexOf('geom')
+        if (g >= 0) {
+          const geo = vals[g] as unknown
+          let h: string | null = null
+          try { h = geo && typeof geo === 'object' ? geoToHex(geo as { type: string; coordinates: unknown }) : null } catch { h = null }
+          vals[g] = h; rec.geom = h
+        }
+        const ph = (c: string) => (c === 'geom' ? 'unhex(?)' : '?')
         const have = db.get<{ updated_at: string | null }>(`SELECT updated_at FROM "${t}" WHERE uid = ?`, [rec.uid])
         if (!have) {
-          db.run(`INSERT INTO "${t}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${cols.map(() => '?').join(',')})`, vals)
+          db.run(`INSERT INTO "${t}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${cols.map(ph).join(',')})`, vals)
           n.added++
         } else if (String(rec.updated_at ?? '') > String(have.updated_at ?? '')) {
           const sets = cols.filter((c) => c !== 'uid')
-          db.run(`UPDATE "${t}" SET ${sets.map((c) => `"${c}"=?`).join(',')} WHERE uid = ?`, [...sets.map((c) => rec[c]), rec.uid])
+          db.run(`UPDATE "${t}" SET ${sets.map((c) => `"${c}"=${ph(c)}`).join(',')} WHERE uid = ?`, [...sets.map((c) => rec[c]), rec.uid])
           n.changed++
         } else n.kept++
       }

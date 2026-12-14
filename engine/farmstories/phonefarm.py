@@ -19,6 +19,7 @@ import tempfile
 from typing import Any, Dict, List
 
 from . import book as _book
+from . import gpkg as _gpkg
 from . import expenses as _ex
 from . import farmwork as _fw
 from . import newfarm
@@ -105,27 +106,37 @@ def apply(con: sqlite3.Connection, ops: List[Dict[str, Any]]) -> None:
 # (deleted_at), so a removal reaches the other side. The phone keeps every Simple record, so the farm carries on from
 # the phone when a computer is switched off for good.
 SIMPLE_TABLES = ("workers", "work_days", "harvest_lots", "expenses")
+# Lite's plants (docs/studies/LITE-PLANTS.md): the kinds of plant, the plantings, the plots and places they are in, the
+# plant points and each planting's notes (a death, a height, a note). Only these rows of the shared tables travel: the
+# valves, tanks and the weather's daily events stay the computer's. Geometry travels as GeoJSON, never as bytes.
+PLANT_TABLES = ("species", "areas", "spots", "plantings", "events")
+ONLY = {"spots": "layer = 'plant_spot'", "events": "subject_type = 'planting'"}
+TABLES = SIMPLE_TABLES + PLANT_TABLES
 
 
 def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
-    """Every Simple row changed at or after `since` (a time stamp), table by table."""
+    """Every Simple row (and Lite's plant rows) changed at or after `since` (a time stamp), table by table."""
     out: Dict[str, Any] = {}
     stamp = since
-    for t in SIMPLE_TABLES:
+    for t in TABLES:
         cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % t) if r[1] != "fid"]
-        rows = con.execute('SELECT %s FROM "%s" WHERE updated_at >= ? ORDER BY updated_at' % (",".join(cols), t),
+        if not cols:
+            continue
+        only = (" AND " + ONLY[t]) if t in ONLY else ""
+        rows = con.execute('SELECT %s FROM "%s" WHERE updated_at >= ?%s ORDER BY updated_at' % (",".join('"%s"' % c for c in cols), t, only),
                            (since or "",)).fetchall()
         if rows:
-            out[t] = {"cols": cols, "rows": [list(r) for r in rows]}
+            g = cols.index("geom") if "geom" in cols else -1
+            out[t] = {"cols": cols, "rows": [[_gpkg.blob_to_geojson(v) if i == g and v is not None else v for i, v in enumerate(r)] for r in rows]}
             stamp = max(stamp, max(r[cols.index("updated_at")] for r in rows))
-    return {"since": since, "stamp": stamp, "tables": out}
+    return {"since": since, "stamp": stamp, "tables": out, "plants": 1}   # plants: this computer shares Lite's plants
 
 
 def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
     """Rows from the other side: new ones added, newer changes taken, older ones left. Nothing is wiped."""
     n = {"added": 0, "changed": 0, "kept": 0}
     for t, data in (got.get("tables") or {}).items():
-        if t not in SIMPLE_TABLES or not isinstance(data, dict):
+        if t not in TABLES or not isinstance(data, dict):
             continue
         mine = [r[1] for r in con.execute('PRAGMA table_info("%s")' % t) if r[1] != "fid"]
         cols = [c for c in (data.get("cols") or []) if c in mine]
@@ -137,6 +148,14 @@ def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
             rec = dict(zip(cols, vals))
             if not isinstance(rec["uid"], str) or not _book.CLIENT_UID.match(rec["uid"]):
                 continue
+            if t == "spots" and rec.get("layer") != "plant_spot" or t == "events" and rec.get("subject_type") != "planting":
+                continue   # only plant points and plant notes come this way
+            if "geom" in rec:
+                try:
+                    rec["geom"] = _gpkg.make_blob(_gpkg.geojson_to_wkb(rec["geom"])) if isinstance(rec["geom"], dict) else None
+                except (KeyError, TypeError, ValueError, IndexError):
+                    rec["geom"] = None
+                vals = [rec[c] for c in cols]
             have = con.execute('SELECT updated_at FROM "%s" WHERE uid=?' % t, (rec["uid"],)).fetchone()
             if not have:
                 con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (t, ",".join('"%s"' % c for c in cols), ",".join("?" * len(cols))), vals)

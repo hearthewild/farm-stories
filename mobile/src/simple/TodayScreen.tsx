@@ -15,6 +15,7 @@ import { backupDue, backupNow, foundAuto, lastBackup, makePassphrase, pickBackup
 import { MoneyForm } from './MoneyScreen'
 import { WorkForm } from './WorkScreen'
 import { HarvestForm } from './HarvestScreen'
+import { PlantForm } from './PlantsScreen'
 import { PassphraseSheet, askPassphrase } from './Passphrase'
 
 export function SimpleToday() {
@@ -94,7 +95,7 @@ function Welcome() {
 function Home() {
   const { c } = useLook()
   const t = useT()
-  const [form, setForm] = useState<null | 'spent' | 'earned' | 'work' | 'harvest'>(null)
+  const [form, setForm] = useState<null | 'spent' | 'earned' | 'work' | 'harvest' | 'plant'>(null)
   const [busy, setBusy] = useState(false)
   const m = today().slice(0, 7)
   const tot = totals(`${m}-01`, `${m}-31`)
@@ -111,7 +112,8 @@ function Home() {
         {([['spent', `− ${t('spent')}`], ['earned', `+ ${t('earned')}`], ['work', `+ ${t('work_day')}`], ['harvest', `+ ${t('harvest')}`]] as const).map(([k, l]) => (
           <View key={k} style={{ width: '48%', flexGrow: 1 }}><Button c={c} label={l} onPress={() => setForm(k)} /></View>
         ))}
-        <View style={{ width: '100%' }}><Button c={c} ghost label={`✎ ${t('write_diary')}`} onPress={() => router.navigate('/journal')} /></View>
+        <View style={{ width: '48%', flexGrow: 1 }}><Button c={c} ghost label={`🌱 ${t('plant_add')}`} onPress={() => setForm('plant')} /></View>
+        <View style={{ width: '48%', flexGrow: 1 }}><Button c={c} ghost label={`✎ ${t('write_diary')}`} onPress={() => router.navigate('/journal')} /></View>
       </View>
       <WhereFarm />
       <Card c={c}>
@@ -148,6 +150,7 @@ function Home() {
       <MoneyForm kind={form === 'spent' ? 'expense' : form === 'earned' ? 'sale' : null} onClose={() => setForm(null)} />
       <WorkForm open={form === 'work'} onClose={() => setForm(null)} />
       <HarvestForm open={form === 'harvest'} onClose={() => setForm(null)} />
+      <PlantForm open={form === 'plant'} onClose={() => setForm(null)} />
     </ScrollView>
   )
 }

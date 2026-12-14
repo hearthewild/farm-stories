@@ -96,3 +96,19 @@ export const dropLot = (uid: string) => changed(remove(db(), 'harvest_lots', uid
 const SALE_KINDS: Record<string, string> = { coffee: 'Coffee', pepper: 'Pepper', honey: 'Honey', 'ಕಾಫಿ': 'Coffee', 'காபி': 'Coffee', 'कॉफी': 'Coffee',
   'ಮೆಣಸು': 'Pepper', 'மிளகு': 'Pepper', 'काली मिर्च': 'Pepper', 'ಜೇನು': 'Honey', 'தேன்': 'Honey', 'शहद': 'Honey' }
 export const saleCategory = (crop: string) => SALE_KINDS[crop.trim().toLowerCase()] ?? 'Other produce'
+
+// ---- plants (src/farm/plants.ts): what is planted, by kind, with plots, notes and a death
+import * as P from '../farm/plants.ts'
+export type { Kind as PlantKind, Plant, Note as PlantNote, Form as PlantForm } from '../farm/plants.ts'
+export const plantKinds = () => P.kinds(db())
+export const plotList = () => P.plots(db())
+export const plantsOf = (kind?: string) => P.plants(db(), kind)
+export const onePlant = (uid: string) => P.plant(db(), uid)
+export const plantNotes = (uid: string) => P.notes(db(), uid)
+export const addPlant = (b: { kind: string; form: P.Form; count: number; day: string; plot: string; at: [number, number] | null; note: string }) => {
+  const d = db(), dev = deviceUid()
+  return changed(d.tx(() => P.addPlant(d, { kind: P.kindFor(d, b.kind, b.form, dev), count: b.count, day: b.day,
+    plot: b.plot.trim() ? P.addPlot(d, b.plot, dev) : null, at: b.at, note: b.note }, dev)))
+}
+export const addPlantNote = (uid: string, text: string, day: string) => changed(P.addNote(db(), uid, text, day, deviceUid()))
+export const plantGone = (uid: string, day: string, why: string, removed: boolean) => changed(P.gone(db(), uid, day, why, removed, deviceUid()))

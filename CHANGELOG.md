@@ -2,6 +2,10 @@
 
 ## Next
 
+- **Plants in Lite.** A new **Plants** tab, and **+ Plant** on Today: what was planted, how many (one tree or a
+  group like 200 coffee), the day, the plot, and if wanted the spot where you stand. Open a plant to add a note, or
+  say it died or was taken out, and why. A phone that syncs with a computer shares its plants both ways: the
+  computer's plants show in Lite, and the phone's show on the computer's map. Asked for in beta testing.
 - **Lite on a worker's phone says so.** A phone the farm's computer treats as a worker's is never sent money, wages
   or harvests, so Lite had nothing to show and offered to start a new farm. It now says "This is a worker's phone"
   and how the owner changes it (Where is my farm › Who may see what). Found in beta testing.

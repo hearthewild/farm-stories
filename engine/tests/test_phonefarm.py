@@ -86,6 +86,40 @@ class PhoneFarm(unittest.TestCase):
         self.assertEqual(phonefarm.simple_totals(phone)["work"]["unpaid"], 450 + 500)
         self.assertEqual(phonefarm.simple_totals(phone)["harvest"]["lots"], 3)
 
+    def test_plants_both_ways(self):
+        """Lite's plants travel both ways with their point; the computer's valves and weather days stay on it."""
+        from farmstories import gpkg
+        phone = closing(self, phone_farm(self.path))
+        pc = closing(self, phone_farm(os.path.join(self.d, "pc.gpkg")))
+        t0 = "2026-12-14T10:00:00Z"
+        row = lambda **k: dict(dict(created_at=t0, updated_at=t0, device_uid="phone-test", attrs="{}"), **k)
+        def put(con, table, **k):
+            k = row(**k)
+            con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (table, ",".join(k), ",".join("?" * len(k))), list(k.values()))
+        pt = gpkg.make_blob(gpkg.geojson_to_wkb({"type": "Point", "coordinates": [77.59, 12.97]}))
+        put(phone, "species", uid="sp-teak", common_name="Teak", growth_form="Tree")
+        put(phone, "areas", uid="ar-lower", layer="plot", name="Lower")
+        put(phone, "spots", uid="sp-1", layer="plant_spot", area_uid="ar-lower", geom=pt)
+        put(phone, "plantings", uid="pl-1", spot_uid="sp-1", area_uid="ar-lower", species_uid="sp-teak", count=1, planted_on="2026-12-14", status="alive")
+        put(phone, "plantings", uid="pl-2", area_uid="ar-lower", species_uid="sp-teak", count=200, planted_on="2026-12-01", status="alive")
+        put(phone, "events", uid="ev-1", at=t0, kind="note", subject_type="planting", subject_uid="pl-1", notes="new leaves")
+        phone.commit()
+        put(pc, "spots", uid="valve-1", layer="valve", geom=pt)
+        put(pc, "events", uid="wx-2026-12-14", at=t0, kind="weather", subject_type="farm", notes="rain")
+        pc.commit()
+        sent = phonefarm.changed_since(phone, "")
+        self.assertEqual(sent["tables"]["spots"]["rows"][0][sent["tables"]["spots"]["cols"].index("geom")]["type"], "Point")
+        json.dumps(sent)                                   # it goes as JSON: no bytes in it
+        phonefarm.take(pc, sent)
+        self.assertEqual(pc.execute("SELECT SUM(count) FROM plantings WHERE status='alive'").fetchone()[0], 201)
+        g = gpkg.blob_to_geojson(pc.execute("SELECT geom FROM spots WHERE uid='sp-1'").fetchone()[0])
+        self.assertEqual([round(x, 2) for x in g["coordinates"][:2]], [77.59, 12.97])
+        back = phonefarm.changed_since(pc, "")
+        self.assertNotIn("valve-1", json.dumps(back))
+        self.assertNotIn("wx-2026-12-14", json.dumps(back))
+        bad = {"tables": {"spots": {"cols": ["uid", "layer", "updated_at", "created_at"], "rows": [["v-2", "valve", t0, t0]]}}}
+        self.assertEqual(phonefarm.take(phone, bad)["added"], 0)   # a phone can't add a valve this way
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 // Farm Stories, phone: log what happened in the field, offline, and sync it to the computer over home Wi-Fi. Photos and
 // videos are copied into the app's storage, GPS is taken at save time, and nothing leaves the phone except to your
-// computer. Five tabs in each mode (Simple: Today, Money, Work, Harvest, Diary; Advanced: Today, Map, Farm, Log, Journal); Sync and Settings open as sheets over them.
+// computer. Simple (Lite) has six tabs (Today, Money, Work, Harvest, Plants, Diary), Advanced five (Today, Map, Farm, Log, Journal); Sync and Settings open as sheets over them.
 import { Platform } from 'react-native'
 import { NativeTabs } from 'expo-router/native-tabs'
 import { usePalette } from '../../theme'
@@ -46,6 +46,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger name="harvest" hidden={!simple}>
           <NativeTabs.Trigger.Label>{t('tab_harvest')}</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="basket.fill" md="shopping_basket" />
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="plants" hidden={!simple}>
+          <NativeTabs.Trigger.Label>{t('tab_plants')}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf="tree.fill" md="park" />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="journal">
           <NativeTabs.Trigger.Label>{simple ? t('tab_diary') : 'Journal'}</NativeTabs.Trigger.Label>
