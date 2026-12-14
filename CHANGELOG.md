@@ -1,6 +1,7 @@
 # What changed
 
 ## Next
+- Desktop map: zoom in and every plant shows its name, or its kind and number (Mango #3), in 2D and 3D; **Names** turns them off.
 - Lite: Money, Work and Harvest can show any two dates (Dates › From, To), and 📊 Excel shares just those days.
 - Lite gets the full phone map: walk or tap your farm's boundary, plots, fences and pipes, save tanks and gates where you stand, search, and choose what shows. Lite and Advanced now share one map.
 - Map: tap kinds in the key (Trees, Climbers…) to see only those, one or several; Done sits at the top of “Show on the map”.

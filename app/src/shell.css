@@ -1967,7 +1967,8 @@ button.ghost[aria-busy="true"]::after { border-color: var(--brand); border-right
 .ml-area.ml-land b, .ml-area.ml-irrigation_zone b { font-weight: 500; font-style: italic; opacity: .8; }
 .ml-plant { pointer-events: none; font: 700 1rem var(--hand, 'Caveat', cursive); color: #8a4a12; white-space: nowrap;
   text-shadow: 0 0 3px #fff, 0 0 6px rgba(255,255,255,.9); }
-.fm-gl:not(.close) .ml-plant { display: none; }
+.ml-plant.ml-kind { font: 600 .75rem var(--ui); color: #14281c; text-shadow: 0 0 3px rgba(255,255,255,.95), 0 0 6px rgba(255,255,255,.8); }
+html[data-look="forest"] .ml-plant.ml-kind { color: #f4f1e6; text-shadow: 0 0 3px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.7); }
 html[data-look="forest"] .ml-area { color: #f4f1e6; text-shadow: 0 0 3px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.7); }
 html[data-look="forest"] .ml-plant { color: #ffd27a; text-shadow: 0 0 3px #000, 0 0 6px rgba(0,0,0,.8); }
 

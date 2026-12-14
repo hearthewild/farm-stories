@@ -164,7 +164,7 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
         <h4>Labels</h4>
         <Tick on={f.labelAreas} label="Names of areas" toggle={() => set({ ...f, labelAreas: !f.labelAreas })} />
         <Tick on={f.labelSizes} label="Their sizes" toggle={() => set({ ...f, labelSizes: !f.labelSizes })} />
-        <Tick on={f.labelPlants} label="Plants' names, up close" toggle={() => set({ ...f, labelPlants: !f.labelPlants })} />
+        <Tick on={f.labelPlants} label="Plants' names (zoom in to see them)" toggle={() => set({ ...f, labelPlants: !f.labelPlants })} />
       </section>
 
       <section>

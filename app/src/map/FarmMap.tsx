@@ -31,6 +31,10 @@ type Tool = 'look' | 'area' | 'line' | 'point' | 'plant' | 'move' | 'measure' | 
 // removed: undo puts it back, redo takes it off again.
 type UndoOp = { table: MapTable; uid: string; kind: 'changed' | 'created' | 'removed' }
 type Step = { label: string; ops: UndoOp[] }
+/** Plants' labels show from this zoom in (about 30 m across a laptop screen), and at most this many at once. */
+const PLANT_LABEL_ZOOM = 18
+const PLANT_LABELS_MAX = 400
+
 export type Pick = { item: string; summary: string; kind: string; count: number; area: string | null; candidates: string[]; chosen: string[] }
 
 const TOOL_HINT: Partial<Record<Tool, string>> = {
@@ -298,16 +302,6 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         if (b) fits.push({ div, w: div.offsetWidth || 60, h: div.offsetHeight || 30, at, b, m2: shape?.uid === p.uid ? Infinity : Number(p.area_m2) || 0 })
       }
     }
-    if (filters.labelPlants) {
-      for (const x of built.visible) {
-        const p = x.properties as P
-        if (!p.nickname) continue
-        const div = document.createElement('div')
-        div.className = 'ml-plant'
-        div.textContent = String(p.nickname)
-        marks.push(new maplibregl.Marker({ element: div, offset: [0, -14] }).setLngLat((x.geometry as GeoJSON.Point).coordinates as [number, number]).addTo(map))
-      }
-    }
     let frame = 0
     const zoomed = () => {
       cancelAnimationFrame(frame)
@@ -330,7 +324,68 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     map.on('pitch', zoomed)
     map.on('rotate', zoomed)
     return () => { cancelAnimationFrame(frame); marks.forEach((m) => m.remove()); map.off('zoom', zoomed); map.off('pitch', zoomed); map.off('rotate', zoomed) }
-  }, [map, built, filters.labelAreas, filters.labelSizes, filters.labelPlants, u.area, shape])
+  }, [map, built, filters.labelAreas, filters.labelSizes, u.area, shape])
+
+  // ---- plants' labels: every plant on screen, by its name or its kind and number ("Mango #3", "Pepper ×5"), as on
+  // the phone. Only the plants in view get a label (a farm can have thousands), close enough in to read them; a
+  // label that would cover another is left out, named plants first. In 3D they sit at each plant's foot.
+  useEffect(() => {
+    if (!map || !filters.labelPlants) return
+    const plants = built.visible.filter((x) => (x.properties as P).status !== 'gone' && x.geometry.type === 'Point')
+    const marks = new Map<string, { m: maplibregl.Marker; div: HTMLElement; named: boolean }>()
+    const textOf = (p: P) => {
+      if (p.nickname) return String(p.nickname)
+      const n = Number(p.count) || 1
+      return `${String(p.species || p.label || 'Plant')}${n > 1 ? ` \u00d7${n}` : p.number ? ` #${p.number}` : ''}`
+    }
+    let frame = 0
+    const place = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const want = new Set<string>()
+        if (map.getZoom() >= PLANT_LABEL_ZOOM) {
+          const c = map.getContainer(), w = c.clientWidth, h = c.clientHeight
+          const on: { uid: string; x: P; at: [number, number]; s: { x: number; y: number } }[] = []
+          for (const f of plants) {
+            const at = (f.geometry as GeoJSON.Point).coordinates as [number, number]
+            const s = map.project(at)
+            if (s.x < -40 || s.y < -20 || s.x > w + 40 || s.y > h + 20) continue
+            on.push({ uid: String((f.properties as P).uid), x: f.properties as P, at, s })
+            if (on.length >= PLANT_LABELS_MAX) break
+          }
+          // named plants' labels win a clash, then the ones nearer the bottom (nearer you in 3D)
+          on.sort((a, b) => Number(!!b.x.nickname) - Number(!!a.x.nickname) || b.s.y - a.s.y)
+          const kept: { x0: number; y0: number; x1: number; y1: number }[] = []
+          for (const o of on) {
+            let k = marks.get(o.uid)
+            if (!k) {
+              const div = document.createElement('div')
+              div.className = o.x.nickname ? 'ml-plant' : 'ml-plant ml-kind'
+              div.textContent = textOf(o.x)
+              k = { m: new maplibregl.Marker({ element: div, offset: [0, -14] }).setLngLat(o.at).addTo(map), div, named: !!o.x.nickname }
+              marks.set(o.uid, k)
+            }
+            const bw = k.div.offsetWidth || 60, bh = k.div.offsetHeight || 18
+            const r = { x0: o.s.x - bw / 2 - 3, y0: o.s.y - 14 - bh, x1: o.s.x + bw / 2 + 3, y1: o.s.y - 12 }
+            const ok = !kept.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0)
+            k.div.style.visibility = ok ? '' : 'hidden'
+            if (ok) kept.push(r)
+            want.add(o.uid)
+          }
+        }
+        for (const [uid, k] of marks) if (!want.has(uid)) { k.m.remove(); marks.delete(uid) }
+      })
+    }
+    place()
+    map.on('moveend', place)
+    map.on('zoom', place)
+    map.on('pitch', place)
+    map.on('rotate', place)
+    return () => {
+      cancelAnimationFrame(frame); marks.forEach((k) => k.m.remove())
+      map.off('moveend', place); map.off('zoom', place); map.off('pitch', place); map.off('rotate', place)
+    }
+  }, [map, built.visible, filters.labelPlants])
 
   // ---- watch it grow
   useEffect(() => {
@@ -798,6 +853,9 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           {!viewOnly && <><button onClick={() => doUndo(true)} disabled={!undo.length} title={undo.length ? `Undo: ${undo[undo.length - 1].label} (${KEY.mod}Z)` : 'Nothing to undo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg><span>Undo</span></button>
           <button onClick={() => doUndo(false)} disabled={!redo.length} title={redo.length ? `Redo: ${redo[redo.length - 1].label} (${KEY.shiftMod}Z)` : 'Nothing to redo'}><svg viewBox="0 0 24 24" aria-hidden><path d="M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3" /></svg><span>Redo</span></button>
           <span className="fm-sep" /></>}
+          <button className={filters.labelPlants ? 'on' : ''} onClick={() => setFilters({ ...filters, labelPlants: !filters.labelPlants })} aria-pressed={filters.labelPlants}
+            title={filters.labelPlants ? 'Hide the plants\' names' : 'Show each plant\'s name or kind when you zoom in'}>
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M3 12l8.6-8.6a2 2 0 011.4-.6H19a2 2 0 012 2v6a2 2 0 01-.6 1.4L12 21z" /><circle cx="16" cy="8" r="1.5" /></svg><span>Names</span></button>
           <button className={crowns ? 'on' : ''} onClick={() => setCrowns(!crowns)} disabled={threeD} aria-pressed={crowns}
             title={crowns ? 'Hide the circles: each plant\'s crown, drawn at about its real size' : 'Show each plant\'s crown, at about its real size'}>
             <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="11" r="7" /><path d="M12 18v3" /></svg><span>Crowns</span></button>

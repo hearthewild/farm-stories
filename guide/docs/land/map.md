@@ -11,6 +11,8 @@ plant to read its story.
 - **Show on the map** (left) turns plants on and off by **layer** (canopy, sub-canopy, understory, climber, ground
   cover) or by **kind**: tick Black Pepper to see only pepper.
 - **Colour by** (bottom) colours the plants by layer, kind, age or health.
+- Zoom in and every plant shows its name, or its kind and number (*Mango #3*, *Coffee ×10*), in 2D and 3D.
+  **Names** on the left edge (or **Show › Labels**) turns them off and on.
 - The size list (top right) shows areas in **acres + cents**, hectares, guntas or square metres.
 - **Areas and sizes** and **Table** at the bottom list every area and plant as a table.
 
