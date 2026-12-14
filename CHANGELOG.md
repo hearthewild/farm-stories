@@ -10,6 +10,9 @@
 - **The phone's sync pill speaks the app's language** ("1m ago", "Pair", "Syncing…" and what a screen reader
   says about it), and so does the Settings button.
 - **A worker's phone leaves out the diary and the week's logging** on Today, which workers don't need.
+- **The phone's map colours plants by form and points by kind, with a key.** Trees, palms, shrubs, climbers and
+  herbs each have a colour, gone plants are grey, and valves, tanks, sensors and the rest have their own; before,
+  every point that wasn't a plant was the same blue and looked like a kind of tree.
 - **The website's download cards have the platform icons** (Mac, Windows, Linux, Android).
 - **Farm Stories is in the Microsoft Store.** On Windows it installs with no warning and updates itself; the
   website, README, install guide and the user guide now send Windows users there first.

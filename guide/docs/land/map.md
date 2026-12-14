@@ -34,3 +34,7 @@ The tools down the left edge draw on the map. Press **Editing** first to unlock 
 !!! tip "Walk it with the phone"
     On the phone, walk round a boundary to draw it, or stand by a tree and add it where you are. It reaches the map
     at the next sync.
+
+    On the phone's map, plants are coloured by form (trees, palms, shrubs, climbers, herbs and grasses; grey when
+    gone) and valves, tanks, sensors and other points each have their own colour. The key at the foot of the map
+    names the ones your farm has.

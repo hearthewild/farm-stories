@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
 import { router, useLocalSearchParams } from 'expo-router'
-import { findPlants, plantName } from './lib/story'
+import { findPlants, plantName, plantings } from './lib/story'
 import { searchPlaces, type Place } from './lib/places'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
 import { farmMap, getSetting, localPlants, localShapes, saveShape, setSetting, uid, type Geo } from './db'
@@ -34,6 +34,18 @@ const SHOW: { tbl: 'areas' | 'lines' | 'spots'; title: string; kinds: [string, s
   { tbl: 'spots', title: 'Points', kinds: [['tank', 'Tanks'], ['borewell', 'Borewells and wells'], ['valve', 'Valves'], ['sensor', 'Sensors'], ['hive', 'Bee hives'], ['gate', 'Gates'], ['equipment', 'Equipment'], ['marker', 'Markers'], ['nest', 'Nests']] },
 ]
 const PLANTS = 'plants'
+// The map's dots: a plant by its form (from its kind of plant), a dead one grey, every other point by what it is.
+// Beta feedback: the valves were the same blue as anything else, and looked like a kind of tree. A key shows each.
+const FORMS: [string, string, string][] = [['tree', 'Trees', '#1b5e3a'], ['palm', 'Palms', '#d68c1e'], ['shrub', 'Shrubs', '#74c69d'],
+  ['climber', 'Climbers', '#9d4edd'], ['herb', 'Herbs and grasses', '#a7c957'], ['plant', 'Other plants', '#52796f'], ['dead', 'Gone', '#bcb8b1']]
+const POINTS: [string, string, string][] = [['valve', 'Valves', '#2f80ed'], ['tank', 'Tanks', '#0b4f8a'], ['borewell', 'Borewells', '#00a6c8'],
+  ['sensor', 'Sensors', '#e0457b'], ['switch', 'Switches', '#f26b1d'], ['hive', 'Bee hives', '#e6b400'], ['gate', 'Gates', '#7f5539'],
+  ['equipment', 'Equipment', '#6c757d'], ['material', 'Materials', '#a98467'], ['marker', 'Markers', '#343a40'], ['nest', 'Nests', '#bc6c25']]
+const OTHER_POINT = '#577590'
+const formOf = (g: string | null | undefined): string => {
+  const f = (g ?? '').toLowerCase()
+  return /palm/.test(f) ? 'palm' : /tree/.test(f) ? 'tree' : /shrub|bush/.test(f) ? 'shrub' : /climb|vine|creeper/.test(f) ? 'climber' : /herb|grass|bamboo/.test(f) ? 'herb' : 'plant'
+}
 /** The key a kind is hidden under: "areas:grove"; the plants are "plants". */
 const kindKey = (tbl: string, layer: string) => (tbl === 'spots' && (layer === 'plant_spot' || layer === '') ? PLANTS : `${tbl}:${layer}`)
 
@@ -156,7 +168,16 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
       if (tbl === 'spots') for (const p of plants) if (!p.synced) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { uid: p.spot_uid, layer: 'plant_spot', status: 'alive', species: p.species, planted_on: p.planted_on, mine: 1 } })
       return { type: 'FeatureCollection', features: f }
     }
-    return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots: add(farmMap<FC>('spots'), 'spots') }
+    // each plant's form; where a climber grows on a tree, the spot shows the tree
+    const pl = plantings(), form: Record<string, string> = {}
+    for (const p of Object.values(pl)) if (p.spot_uid) { const f = formOf(p.growth_form); if (!form[p.spot_uid] || form[p.spot_uid] === 'climber' || form[p.spot_uid] === 'plant') form[p.spot_uid] = f }
+    const spots = add(farmMap<FC>('spots'), 'spots')
+    spots.features = spots.features.map((x) => {
+      const pr = x.properties ?? {}
+      if (pr.layer !== 'plant_spot' && pr.layer) return x
+      return { ...x, properties: { ...pr, form: pr.status && pr.status !== 'alive' ? 'dead' : form[String(pr.uid)] ?? 'plant' } }
+    })
+    return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots }
   }, [tick])
 
   // What the map shows: some like only the plants, or only the pipes; kept on the phone
@@ -183,6 +204,16 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
     const keep = (fc: FC, tbl: string): FC => ({ ...fc, features: fc.features.filter((f) => !hide.has(kindKey(tbl, String(f.properties?.layer ?? '')))) })
     return { areas: keep(data.areas, 'areas'), lines: keep(data.lines, 'lines'), spots: keep(data.spots, 'spots') }
   }, [data, hide])
+
+  // the key at the foot of the map: only the kinds of dot this farm has, as they are shown now
+  const key = useMemo(() => {
+    const n: Record<string, number> = {}
+    for (const f of shownData.spots.features) { const pr = f.properties ?? {}; const k = pr.form ? `f:${pr.form}` : `p:${pr.layer}`; n[k] = (n[k] ?? 0) + 1 }
+    const known = new Set(POINTS.map(([k]) => `p:${k}`))
+    return [...FORMS.map(([k, l, col]) => [`f:${k}`, l, col]), ...POINTS.map(([k, l, col]) => [`p:${k}`, l, col]),
+      ...Object.keys(n).filter((k) => k.startsWith('p:') && !known.has(k)).map((k) => [k, k.slice(2).replace(/_/g, ' '), OTHER_POINT])]
+      .filter(([k]) => n[k]) as [string, string, string][]
+  }, [shownData])
 
   const bounds = useMemo(() => {
     const cs: number[][] = []
@@ -313,7 +344,8 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
         <GeoJSONSource id="spots" data={shownData.spots as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
           <Layer id="spots-dot" type="circle" paint={{
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 19, 7],
-            'circle-color': ['case', ['==', ['get', 'layer'], 'plant_spot'], ['case', ['==', ['get', 'status'], 'alive'], '#2d6a4f', '#bcb8b1'], '#4895ef'],
+            'circle-color': ['case', ['has', 'form'], ['match', ['get', 'form'], ...FORMS.flatMap(([k, , col]) => [k, col]), '#52796f'],
+              ['match', ['get', 'layer'], ...POINTS.flatMap(([k, , col]) => [k, col]), OTHER_POINT]] as any,
             'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#f4a261', '#ffffff'], 'circle-stroke-width': ['case', ['==', ['get', 'mine'], 1], 2.5, 1] }} />
         </GeoJSONSource>
         <GeoJSONSource id="found" data={foundFC as any}>
@@ -428,6 +460,17 @@ export function MapScreen({ onSaved }: { onSaved: () => void }) {
             <Pressable onPress={() => setShowPick(false)} accessibilityRole="button"><Text style={{ color: c.muted, fontSize: 14 }}>Done</Text></Pressable>
           </View>
         </View>
+      )}
+      {key.length > 0 && !tool && !showPick && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Key to the map's dots"
+          style={{ position: 'absolute', left: 48, right: 72, bottom: panelH + 18, maxHeight: 34 }}
+          contentContainerStyle={{ gap: 6, paddingRight: 6, alignItems: 'center' }}>
+          {key.map(([k, label, col]) => (
+            <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.card, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, elevation: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4 }}>
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: col, borderWidth: 1, borderColor: '#ffffff' }} />
+              <Text style={{ color: c.ink, fontSize: 12 }}>{label}</Text>
+            </View>))}
+        </ScrollView>
       )}
       <Pressable onPress={showMe} disabled={finding} accessibilityRole="button" accessibilityLabel="Show where I am"
         style={({ pressed }) => [s.meBtn, { bottom: panelH + 22, opacity: pressed || finding ? 0.6 : 1 }]}>
