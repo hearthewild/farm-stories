@@ -29,6 +29,7 @@ theme:
     # (no navigation.instant: the language switch keeps you on the same page only without it)
     - navigation.tracking
     - navigation.tabs           # Lite (phone) and Advanced (computer) each keep their own menu
+    - navigation.tabs.sticky    # and the tabs stay at the top while you scroll (owner, 14 Dec)
     - navigation.sections
     - navigation.top
     - navigation.footer
