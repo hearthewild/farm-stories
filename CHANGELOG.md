@@ -1,6 +1,6 @@
 # What changed
 
-## Next
+## 0.9.7 (beta)
 
 - **Simple mode: the farm on the phone, for the small farmer.** In English, Kannada, Tamil and Hindi, on Android and
   iPhone, with no internet, no account and nothing to pay: money in and out, workers' days and what each is owed (with
