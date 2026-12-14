@@ -369,10 +369,12 @@ async function syncFarm(base: string, code: string, farmName: string, onStep: (s
     const theirs = first ?? await fetchTheirs()
     take(db, theirs)
     setSetting('farm_pulled', theirs.stamp)
+    setSetting('farm_shared', 'yes')
     farmChanged()
   } catch (e) {
     const st = (e as { status?: number }).status
-    if (st === 404 || st === 403) return   // an older computer, or a worker's phone: nothing to share
+    // An older computer (404), or a worker's phone (403): nothing to share. Lite says which, not "start a farm".
+    if (st === 404 || st === 403) { setSetting('farm_shared', st === 403 ? 'worker' : 'old'); farmChanged(); return }
     throw e
   }
 }

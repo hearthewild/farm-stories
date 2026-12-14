@@ -5,7 +5,8 @@ import { Alert, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { today } from '../ui/formBits'
 import { LANGS, getLang, kg, money, monthName, setLang, useT } from '../i18n/index.ts'
-import { farmDb, hasFarm, startFarm } from '../farm/phone'
+import { farmDb, hasFarm, paired, setMode, startFarm } from '../farm/phone'
+import { getSetting } from '../db'
 import { meta } from '../farm/store.ts'
 import { WhereFarm } from './WhereFarm'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
@@ -45,6 +46,22 @@ function Welcome() {
       const m = String((e as Error).message)
       Alert.alert(t('not_restored'), m === 'WRONG_PASSPHRASE' ? t('wrong_passphrase') : m === 'NOT_BACKUP' ? t('not_a_backup') : m)
     } finally { setOpening(false) }
+  }
+  // A phone paired with a computer gets the farm from it at each sync. When the computer won't share (a worker's
+  // phone, or an older computer), say so, instead of offering to start a second farm.
+  const shared = paired() ? getSetting('farm_shared') : null
+  if (shared === 'worker' || shared === 'old') {
+    const w = shared === 'worker'
+    return (
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+        <Card c={c} tint={c.wash}>
+          <Title c={c}>{t(w ? 'worker_phone' : 'old_computer')}</Title>
+          <Text style={{ color: c.ink, fontSize: 16, lineHeight: 22 }}>{t(w ? 'worker_phone_hint' : 'old_computer_hint')}</Text>
+          <Button c={c} label={t('sync_again')} onPress={() => router.navigate('/sync')} />
+          <Button c={c} ghost label={t('use_advanced')} onPress={() => setMode('advanced')} />
+        </Card>
+      </ScrollView>
+    )
   }
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">

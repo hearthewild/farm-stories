@@ -2,6 +2,12 @@
 
 ## Next
 
+- **Lite on a worker's phone says so.** A phone the farm's computer treats as a worker's is never sent money, wages
+  or harvests, so Lite had nothing to show and offered to start a new farm. It now says "This is a worker's phone"
+  and how the owner changes it (Where is my farm › Who may see what). Found in beta testing.
+- **Syncing ends with "Sync completed" and a Done button** that goes back to writing. The first page's computer
+  button now reads **Sync Farm Stories from computer**.
+- **The website's download cards have the platform icons** (Mac, Windows, Linux, Android).
 - **Farm Stories is in the Microsoft Store.** On Windows it installs with no warning and updates itself; the
   website, README, install guide and the user guide now send Windows users there first.
 - **Simple mode is now called Lite.** Same mode, a clearer name, in all four languages.

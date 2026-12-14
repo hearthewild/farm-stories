@@ -294,7 +294,9 @@
   .os.mine { border-color: var(--lime); box-shadow: 0 0 0 3px rgba(181,223,106,.18), 0 24px 50px rgba(0,0,0,.35); }
   .os .tag { align-self: flex-start; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--on-lime); background: var(--lime); padding: 2px 10px; border-radius: 999px; visibility: hidden; }
   .os.mine .tag { visibility: visible; }
-  .os h3 { font-size: 1.45rem; margin-top: 6px; }
+  .os h3 { font-size: 1.45rem; margin-top: 2px; }
+  .os .osi { width: 38px; height: 38px; margin-top: 8px; color: var(--ink); opacity: .9; }
+  .os.mine .osi { color: var(--lime); opacity: 1; }
   .os small { color: var(--muted); min-height: 2.8em; }
   .os .btn { justify-content: center; margin-top: 10px; padding: 12px 18px; }
   .os:not(.mine) .btn.main { background: rgba(238,243,230,.08); color: var(--ink); box-shadow: none; border: 1px solid var(--rule); }
@@ -767,20 +769,20 @@
         <p class="try-line">New to it? Open the app and press <b>Try a demo farm</b> to look around first.</p>
       </div>
       <div class="dl">
-        <div class="os reveal" data-os="mac" style="--d:0.00s"><span class="tag">For this computer</span><h3>Mac</h3><small>macOS 15 or newer. Apple silicon (M1 and newer)</small>
+        <div class="os reveal" data-os="mac" style="--d:0.00s"><span class="tag">For this computer</span><svg class="osi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 7.6c-1.3 0-2.2.8-3.2.8-1 0-2-.8-3.2-.8C8 7.6 6 9.4 6 12.9c0 3.5 2.5 7.9 4.4 7.9 1 0 1.5-.6 2.8-.6 1.2 0 1.6.6 2.7.6 1.5 0 3-2.4 3.7-4.3-1.8-.7-2.7-2.3-2.7-4 0-1.6.9-2.9 2.2-3.6-.8-1-1.9-1.3-2.7-1.3z"/><path d="M15.7 3c.1 1.2-.4 2.3-1.1 3.1-.7.8-1.7 1.2-2.7 1.1-.1-1.1.4-2.3 1.1-3 .7-.8 1.8-1.2 2.7-1.2z"/></svg><h3>Mac</h3><small>macOS 15 or newer. Apple silicon (M1 and newer)</small>
           <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-mac.dmg">Download for Mac</a>
           <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-mac-intel.dmg">or for an Intel Mac</a></div>
-        <div class="os reveal" data-os="windows" style="--d:0.08s"><span class="tag">For this computer</span><h3>Windows</h3><small>Windows 10 or 11</small>
+        <div class="os reveal" data-os="windows" style="--d:0.08s"><span class="tag">For this computer</span><svg class="osi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.4l7.4-1v7.1H3zM11.4 4.3L21 3v8.5h-9.6zM3 12.5h7.4v7.1L3 18.6zM11.4 12.5H21V21l-9.6-1.3z"/></svg><h3>Windows</h3><small>Windows 10 or 11</small>
           <a class="btn main store-live" href="https://apps.microsoft.com/detail/9MWPJ9M0JM8R?mode=direct">Get it from the Microsoft Store</a>
           <span class="note store-live">Free. Windows trusts it straight away, and it updates itself.</span>
           <a class="btn main store-soon" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows-setup.exe">Download for Windows</a>
           <span class="note store-soon">Coming soon to the Microsoft Store, which will keep it up to date.</span>
           <a class="alt store-live" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows-setup.exe">or download the installer</a>
           <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-windows.msi">or the .msi installer</a></div>
-        <div class="os reveal" data-os="linux" style="--d:0.16s"><span class="tag">For this computer</span><h3>Linux</h3><small>Ubuntu 22.04, Debian 12, Fedora 36 or newer</small>
+        <div class="os reveal" data-os="linux" style="--d:0.16s"><span class="tag">For this computer</span><svg class="osi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.5c2.3 0 3.8 1.9 3.8 4.4 0 1 .3 1.8 1 2.8 1.3 1.8 2.2 3.8 2.2 6 0 3.3-3 5.3-7 5.3s-7-2-7-5.3c0-2.2.9-4.2 2.2-6 .7-1 1-1.8 1-2.8 0-2.5 1.5-4.4 3.8-4.4zM12 10.2c-2 0-3.4 2.5-3.4 5.2 0 2.3 1.4 3.6 3.4 3.6s3.4-1.3 3.4-3.6c0-2.7-1.4-5.2-3.4-5.2zM10.6 5.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zM13.4 5.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/><ellipse cx="7.6" cy="21" rx="2.8" ry="1.3"/><ellipse cx="16.4" cy="21" rx="2.8" ry="1.3"/></svg><h3>Linux</h3><small>Ubuntu 22.04, Debian 12, Fedora 36 or newer</small>
           <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-linux.AppImage">Download AppImage</a>
           <a class="alt" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-linux.deb">or the .deb for Debian and Ubuntu</a></div>
-        <div class="os reveal" data-os="android" style="--d:0.24s"><span class="tag">For this phone</span><h3>Android</h3><small>Android 8 or newer. The phone app, for the field. Pairs with your computer.</small>
+        <div class="os reveal" data-os="android" style="--d:0.24s"><span class="tag">For this phone</span><svg class="osi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g transform="translate(-2.4 -5) scale(1.2)"><path fill-rule="evenodd" d="M4 16.5a8 8 0 0 1 16 0zM8.6 12.4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM15.4 12.4a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/><path d="M6.9 9.4L5.3 6.7M17.1 9.4l1.6-2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></g></svg><h3>Android</h3><small>Android 8 or newer. The phone app, for the field. Pairs with your computer.</small>
           <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-android.apk">Download for Android</a>
           <a class="alt" href="https://groups.google.com/g/farm-stories-testers">or help test it on Google Play: 1. join the testers</a> <a class="alt" href="https://play.google.com/apps/testing/org.hearthewild.farmstories">2. become a tester on Play</a></div>
       </div>

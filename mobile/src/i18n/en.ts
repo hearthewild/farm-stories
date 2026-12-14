@@ -33,7 +33,11 @@ export const en = {
   welcome: 'Welcome to Farm Stories', welcome_hint: 'Keep your farm’s money, workers’ wages and harvests on this phone. It works with no internet and no account.',
   language: 'Language', farm_name: 'Your farm’s name', farm_name_placeholder: 'For example: Hill farm',
   say_farm_name: 'Type your farm’s name.', start_farm: 'Start my farm', stays_on_phone: 'Everything stays on this phone. Only you decide where a backup goes.',
-  open_backup: 'Open a backup', have_computer: 'I use Farm Stories on a computer', write_diary: 'Write in the diary',
+  open_backup: 'Open a backup', have_computer: 'Sync Farm Stories from computer',
+  worker_phone: 'This is a worker’s phone', worker_phone_hint: 'The farm’s computer keeps money, wages and harvests off workers’ phones, so there is nothing for Lite to show. The farm’s owner can change this on the computer: click the farm’s name, then Where is my farm › Who may see what. Then sync again.',
+  old_computer: 'The computer needs an update', old_computer_hint: 'Farm Stories on the computer is too old to share money, work and harvests with Lite. Update it, then sync again.',
+  use_advanced: 'Use Advanced', sync_again: 'Sync again',
+  sync_done: 'Sync completed', sync_done_hint: 'Everything on this phone is on the computer, and the farm’s news is here.', done_go: 'Done', write_diary: 'Write in the diary',
   // backups
   backups: 'Backups', backup_due: 'Time for a backup', backup_now: 'Back up now', backup_never: 'Never backed up yet.',
   backup_last: 'Last backup: {day}',
