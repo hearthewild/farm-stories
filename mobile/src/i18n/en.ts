@@ -34,6 +34,7 @@ export const en = {
   language: 'Language', farm_name: 'Your farm’s name', farm_name_placeholder: 'For example: Hill farm',
   say_farm_name: 'Type your farm’s name.', start_farm: 'Start my farm', stays_on_phone: 'Everything stays on this phone. Only you decide where a backup goes.',
   open_backup: 'Open a backup', have_computer: 'Sync Farm Stories from computer',
+  pass_share: 'Copy or share',
   pill_pair: 'Pair', pill_syncing: 'Syncing…', pill_not_synced: 'Not synced', pill_to_send: '{n} to send', ago_never: 'not yet', ago_now: 'just now', ago_m: '{n}m ago', ago_h: '{n}h ago', ago_d: '{n}d ago', reach_in: 'Your farm is in reach', reach_out: 'Your farm is out of reach', pill_say: '{reach}. Last sync {ago}. Tap to sync now.', settings_btn: 'Settings',
   worker_phone: 'This is a worker’s phone', worker_phone_hint: 'The farm’s computer keeps money, wages and harvests off workers’ phones, so there is nothing for Lite to show. The farm’s owner can change this on the computer: click the farm’s name, then Where is my farm › Who may see what. Then sync again.',
   old_computer: 'The computer needs an update', old_computer_hint: 'Farm Stories on the computer is too old to share money, work and harvests with Lite. Update it, then sync again.',

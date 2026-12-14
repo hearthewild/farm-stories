@@ -13,6 +13,8 @@
 - **The phone's map colours plants by form and points by kind, with a key.** Trees, palms, shrubs, climbers and
   herbs each have a colour, gone plants are grey, and valves, tanks, sensors and the rest have their own; before,
   every point that wasn't a plant was the same blue and looked like a kind of tree.
+- **The backup passphrase copies in one go.** It was five pieces, so a long press took only one group; it is one
+  piece now, and a **Copy or share** button sends it to a password manager, notes or the clipboard.
 - **The website's download cards have the platform icons** (Mac, Windows, Linux, Android).
 - **Farm Stories is in the Microsoft Store.** On Windows it installs with no warning and updates itself; the
   website, README, install guide and the user guide now send Windows users there first.
