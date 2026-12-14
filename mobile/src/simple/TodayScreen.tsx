@@ -10,7 +10,7 @@ import { meta } from '../farm/store.ts'
 import { WhereFarm } from './WhereFarm'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
 import { people, totals } from './data'
-import { backupDue, backupNow, lastBackup, makePassphrase, pickBackup, restore } from './backup'
+import { backupDue, backupNow, foundAuto, lastBackup, makePassphrase, pickBackup, restore } from './backup'
 import { MoneyForm } from './MoneyScreen'
 import { WorkForm } from './WorkScreen'
 import { HarvestForm } from './HarvestScreen'
@@ -27,13 +27,14 @@ function Welcome() {
   const [name, setName] = useState('')
   const [pass, setPass] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
+  const [auto] = useState(foundAuto)
   const start = () => {
     if (!name.trim()) { Alert.alert(t('say_farm_name')); return }
     try { startFarm(name.trim()); setPass(makePassphrase()) } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
-  const fromBackup = async () => {
+  const fromBackup = async (found?: Uint8Array) => {
     try {
-      const b = await pickBackup()
+      const b = found ?? await pickBackup()
       if (!b) return
       const p = await askPassphrase()
       if (!p) return
@@ -59,7 +60,14 @@ function Welcome() {
         <Button c={c} label={t('start_farm')} onPress={start} />
         <Text style={{ color: c.muted, fontSize: 14 }}>{t('stays_on_phone')}</Text>
       </Card>
-      <Button c={c} ghost label={opening ? t('working') : t('open_backup')} onPress={fromBackup} disabled={opening} />
+      {auto && (
+        <Card c={c} tint={c.wash}>
+          <Title c={c}>💾 {t('auto_found')}</Title>
+          <Text style={{ color: c.ink }}>{t('auto_found_hint')}</Text>
+          <Button c={c} label={opening ? t('working') : t('auto_open')} onPress={() => fromBackup(auto)} disabled={opening} />
+        </Card>
+      )}
+      <Button c={c} ghost label={opening ? t('working') : t('open_backup')} onPress={() => fromBackup()} disabled={opening} />
       <Button c={c} ghost label={t('have_computer')} onPress={() => router.navigate('/sync')} />
       <PassphraseSheet pass={pass} onClose={() => { setPass(null); farmChanged() }} />
     </ScrollView>

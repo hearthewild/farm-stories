@@ -11,6 +11,11 @@
   needs a computer; with one paired, money, work and harvests go both ways, and the phone carries on with all of them
   if the computer is put away. docs/SIMPLE.md; translators: docs/TRANSLATING.md.
 
+- **Automatic backups on the phone.** On by itself, off in Settings: once a day the farm is sealed with your passphrase
+  and your phone's own backup copies it (Google on Android, iCloud on an iPhone); a new phone with the same account
+  offers to open it. Android can also keep a copy with photos in a folder you choose. **Back up now, with photos**
+  still sends one anywhere. Settings also shows and changes **the farm's place**.
+
 - **"Where is the farm?" comes first.** The weather, the rain record, the sightings nearby and the season advice all
   start from the farm's place, so until it is saved the phone's Today asks for it (stand on the farm and tap, or type a
   GPS point) and the computer's Home asks too (paste a point or a map link, or confirm the map's middle).

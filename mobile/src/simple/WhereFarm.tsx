@@ -13,9 +13,12 @@ import { useT } from '../i18n/index.ts'
 import { Button, Card, Input, Title, farmChanged, useLook } from './bits'
 import { parseSpot, type Spot } from './spot.ts'
 
-export function phoneFarmHasPlace(): boolean {
-  try { return !!JSON.parse(meta(farmDb(), 'farm_location') ?? 'null')?.lat } catch { return false }
+type Place = { lat: number; lon: number; set_on?: string | null }
+function phonePlace(): Place | null {
+  try { const v = JSON.parse(meta(farmDb(), 'farm_location') ?? 'null'); return v?.lat != null ? v : null } catch { return null }
 }
+export const phoneFarmHasPlace = (): boolean => !!phonePlace()
+const showPlace = (p: Place) => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`
 
 function savePhoneFarm(p: Spot) {
   const v = JSON.stringify({ lat: Math.round(p.lat * 1e6) / 1e6, lon: Math.round(p.lon * 1e6) / 1e6, alt_m: p.alt_m ?? null, set_on: new Date().toISOString().slice(0, 10) })
@@ -23,10 +26,12 @@ function savePhoneFarm(p: Spot) {
   farmChanged()
 }
 
-export function WhereFarm({ advanced }: { advanced?: boolean }) {
+/** On Today: asks only while the place is missing. In Settings (`settings`): always there, showing the place saved. */
+export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings?: boolean }) {
   const { c } = useLook()
   const t = useT()
-  const [need, setNeed] = useState(() => !advanced && !phoneFarmHasPlace())
+  const [place, setPlace] = useState<Place | null>(() => (advanced ? null : phonePlace()))
+  const [need, setNeed] = useState(() => !advanced && !phonePlace())
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -35,10 +40,11 @@ export function WhereFarm({ advanced }: { advanced?: boolean }) {
     if (!advanced) return
     const p = pairing()
     if (!p) return
-    call<{ source: string | null }>(p.base, '/farm/location', p.code, {}, 5000).then((r) => setNeed(r.source !== 'typed')).catch(() => {})
+    call<{ source: string | null; lat: number | null; lon: number | null; typed?: { set_on?: string } | null }>(p.base, '/farm/location', p.code, {}, 5000)
+      .then((r) => { setNeed(r.source !== 'typed'); if (r.source === 'typed' && r.lat != null && r.lon != null) setPlace({ lat: r.lat, lon: r.lon, set_on: r.typed?.set_on }) }).catch(() => {})
   }, [advanced])
   useEffect(() => () => { stop.current = true }, [])
-  if (!need) return null
+  if (!need && !settings) return null
 
   const keep = async (p: Spot) => {
     if (advanced) {
@@ -46,7 +52,8 @@ export function WhereFarm({ advanced }: { advanced?: boolean }) {
       if (!pr) return
       await call(pr.base, '/farm/location', pr.code, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) })
     } else savePhoneFarm(p)
-    setNeed(false)
+    setNeed(false); setText(''); setMsg(settings ? t('saved') : '')
+    setPlace({ lat: p.lat, lon: p.lon, set_on: new Date().toISOString().slice(0, 10) })
   }
   const here = async () => {
     setBusy(true); setMsg(t('where_looking'))
@@ -63,9 +70,10 @@ export function WhereFarm({ advanced }: { advanced?: boolean }) {
     try { await keep(p) } catch (e) { setMsg(String((e as Error).message)) } finally { setBusy(false) }
   }
   return (
-    <Card c={c} tint={c.wash}>
-      <Title c={c}>📍 {t('where_title')}</Title>
-      <Text style={{ color: c.ink }}>{t(advanced ? 'where_hint_pc' : 'where_hint')}</Text>
+    <Card c={c} tint={settings ? undefined : c.wash}>
+      <Title c={c}>📍 {t(settings ? 'where_settings' : 'where_title')}</Title>
+      {settings && <Text style={{ color: place ? c.ink : c.warn, fontWeight: '700' }}>{place ? showPlace(place) + (place.set_on ? ` · ${place.set_on}` : '') : t('where_not_set')}</Text>}
+      <Text style={{ color: settings ? c.muted : c.ink }}>{t(advanced ? 'where_hint_pc' : 'where_hint')}</Text>
       <Button c={c} label={busy ? t('working') : t('where_here')} onPress={here} disabled={busy} />
       <Input c={c} value={text} onChangeText={setText} placeholder={t('where_type')} autoCorrect={false} keyboardType="numbers-and-punctuation" />
       {text.trim() !== '' && <Button c={c} ghost label={t('save')} onPress={typed} disabled={busy} />}

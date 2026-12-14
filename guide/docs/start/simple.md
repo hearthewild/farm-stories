@@ -32,9 +32,16 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
 
 ## Backups
 
-**Settings › Back up now** opens your phone's share menu: save the file to **Google Drive**, send it to yourself on
-**WhatsApp**, or keep it in **Files**. Today reminds you every week. On a new phone, **Open a backup** and type the
-passphrase from your paper.
+- **Automatic backup** (on by itself; **Settings › Backups** turns it off). Once a day the farm (money, work, harvests
+  and the diary, not the photos) is locked with your passphrase and kept on the phone, and the phone's own backup
+  copies it: **Google** on Android (Backup on in the phone's Settings › Google › Backup), **iCloud Backup** on an
+  iPhone. On a new phone with the same account, Farm Stories says **A backup is on this phone**: tap **Open it** and
+  type the passphrase.
+- **A copy in a folder, with photos** (Android): **Choose a folder** on the phone or a memory card, and each automatic
+  backup also puts a copy there, photos included.
+- **Back up now, with photos** opens your phone's share menu: save the file to **Google Drive**, send it to yourself on
+  **WhatsApp**, or keep it in **Files**. This is the one to use for the photos.
+- On a new phone, **Open a backup** and type the passphrase from your paper.
 
 ## A computer too?
 

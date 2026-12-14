@@ -28,7 +28,14 @@ nothing to pay.
   It holds the farm, the diary and its photos, sealed with AES-256-GCM under a key made from your passphrase (scrypt).
   The passphrase (five groups of four letters, like `K7QM-2XRT-9PLD-HV3C-W4NB`) is shown once when the farm starts,
   to write on paper; the phone keeps it so later backups need no typing. **Without the passphrase nobody can open a
-  backup, us included.** Today reminds you when a week has gone by. **Open a backup** on any phone brings the farm back.
+  backup, us included.** **Open a backup** on any phone brings the farm back.
+- **Automatic backups**, on unless turned off in Settings. Once a day (sooner after a change, half an hour after the
+  last one) the farm and diary, without photos, are sealed into `Documents/Backups/FarmStories-auto.farmbackup`, and
+  the phone's own backup takes it: Android's backup to the owner's Google account includes only that folder
+  (`mobile/plugins/withBackupRules.js`; not the settings, where the pairing code is), and iCloud Backup includes the
+  app's Documents on an iPhone. Google's limit is 25 MB per app, which is why photos stay out. When the phone's backup
+  brings the file back on a new phone, the welcome page offers **Open it**. On Android a folder the farmer picks also
+  gets each automatic backup with the photos. Today asks for a backup only when none of this has covered the farm.
 - **Voice, free.** Each form has a 🎙️. It uses the phone's own speech recognition (Android's, or the iPhone's Speech
   framework) in your language — on the phone itself when the phone has that language installed. What you say fills
   the form by simple rules, with no AI and no cost: "Ravi six hundred weeding", "ರವಿ 600 ಕಳೆ", "sold 120 kg coffee for

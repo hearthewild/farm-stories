@@ -14,7 +14,12 @@ export function PassphraseSheet({ pass, onClose }: { pass: string | null; onClos
         <Title c={c}>🔑 {t('pass_title')}</Title>
         <Text style={{ color: c.ink, fontSize: 16, lineHeight: 23 }}>{t('pass_hint')}</Text>
         <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 18, borderWidth: 2, borderColor: c.brand }}>
-          <Text selectable style={{ fontSize: 26, fontWeight: '800', letterSpacing: 2, color: c.ink, textAlign: 'center', fontVariant: ['tabular-nums'] }}>{pass}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {/* breaks only between the groups of four, so no group is split across lines on paper */}
+            {(pass ?? '').split('-').map((g, i, a) => (
+              <Text key={i} selectable style={{ fontSize: 26, fontWeight: '800', letterSpacing: 2, color: c.ink, fontVariant: ['tabular-nums'] }}>{g}{i < a.length - 1 ? '-' : ''}</Text>
+            ))}
+          </View>
         </View>
         <Text style={{ color: c.warn, fontSize: 15, lineHeight: 21 }}>{t('pass_warning')}</Text>
         <Button c={c} label={t('pass_written')} onPress={onClose} />

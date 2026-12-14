@@ -10,6 +10,7 @@ import { startLiveWatch } from '../lib/live'
 import { getSetting, setSetting } from '../db'
 import { startLang } from '../i18n/index.ts'
 import { PassphraseAsk } from '../simple/Passphrase'
+import { startAutoBackup } from '../simple/autoRun'
 
 SplashScreen.preventAutoHideAsync()
 startLook()
@@ -17,6 +18,7 @@ startLang({ get: getSetting, set: setSetting })
 
 export default function Layout() {
   useEffect(() => { SplashScreen.hide() }, [])
+  useEffect(() => startAutoBackup(), [])     // the farm on the phone, sealed once a day for the phone's own backup
   useEffect(() => startLiveWatch(), [])      // at home: the live dot, and a quiet sync when something waits
   return (
     <SafeAreaProvider>

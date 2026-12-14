@@ -1,13 +1,14 @@
 // Settings for Simple mode and the farm on the phone: the language, Simple or Advanced, backups (make, open, the
 // passphrase), the PGS-India record, and the computer this phone shares the farm with.
 import { useState } from 'react'
-import { Alert, Text, View } from 'react-native'
+import { Alert, Platform, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { LANGS, getLang, setLang, useT } from '../i18n/index.ts'
 import { hasFarm, mode, paired, setMode, type Mode } from '../farm/phone'
 import { getSetting, setSetting } from '../db'
 import { Button, Card, Chips, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
-import { backupNow, lastBackup, passphrase, pickBackup, restore } from './backup'
+import { autoBackup, autoOn, backupFolder, backupNow, canPickFolder, forgetFolder, lastAuto, lastBackup, passphrase, pickBackup, pickFolder, restore, setAuto } from './backup'
+import { WhereFarm } from './WhereFarm'
 import { askPassphrase, PassphraseAsk, PassphraseSheet } from './Passphrase'
 import { sharePgs } from './pgs'
 import { today } from '../ui/formBits'
@@ -61,13 +62,30 @@ export function SimpleSettings() {
         <Chips c={c} items={[['simple', t('mode_simple')], ['advanced', t('mode_advanced')]]} on={m} set={pick} />
         <Text style={{ color: c.muted }}>{m === 'simple' ? t('mode_simple_hint') : t('mode_advanced_hint')}</Text>
       </Card>
+      {(hasFarm() || m === 'advanced') && <WhereFarm settings advanced={m === 'advanced'} />}
       {hasFarm() && (
         <Card c={c}>
           <Title c={c}>💾 {t('backups')}</Title>
+          <Label c={c}>{t('auto_backup')}</Label>
+          <Chips c={c} items={[['on', t('on')], ['off', t('off')]]} on={autoOn() ? 'on' : 'off'}
+            set={(v) => { setAuto(v === 'on'); farmChanged(); if (v === 'on') run('auto', () => autoBackup(true)) }} />
+          <Text style={{ color: c.muted }}>{autoOn() ? t(Platform.OS === 'ios' ? 'auto_hint_ios' : 'auto_hint_android') : t('auto_off_hint')}</Text>
+          {autoOn() && <Text style={{ color: c.ink }}>{lastAuto() ? t('auto_last', { day: lastAuto()!.slice(0, 10) }) : t('auto_soon')}</Text>}
+          {autoOn() && getSetting('auto_backup_error') ? <Text style={{ color: c.warn }}>{t('auto_failed')} {getSetting('auto_backup_error')}</Text> : null}
+          {canPickFolder && (
+            <>
+              <Label c={c}>{t('folder_backup')}</Label>
+              <Text style={{ color: c.muted }}>{backupFolder() ? t('folder_on', { day: (getSetting('last_folder_backup') ?? '').slice(0, 10) }) : t('folder_hint')}</Text>
+              {backupFolder()
+                ? <Button c={c} ghost label={t('folder_stop')} onPress={() => { forgetFolder(); farmChanged() }} />
+                : <Button c={c} ghost label={busy === 'folder' ? t('working') : t('folder_pick')} disabled={!!busy} onPress={() => run('folder', () => pickFolder())} />}
+            </>
+          )}
+          <Label c={c}>{t('backup_send')}</Label>
           <Text style={{ color: c.muted }}>{lastBackup() ? t('backup_last', { day: lastBackup()!.slice(0, 10) }) : t('backup_never')}</Text>
-          <Button c={c} label={busy === 'backup' ? t('working') : t('backup_now')} disabled={!!busy} onPress={() => run('backup', () => backupNow())} />
-          <Button c={c} ghost label={t('show_passphrase')} onPress={() => setShow(passphrase())} />
+          <Button c={c} label={busy === 'backup' ? t('working') : t('backup_now_photos')} disabled={!!busy} onPress={() => run('backup', () => backupNow())} />
           <Text style={{ color: c.muted, fontSize: 13 }}>{t('backup_where')}</Text>
+          <Button c={c} ghost label={t('show_passphrase')} onPress={() => setShow(passphrase())} />
         </Card>
       )}
       <Card c={c}>

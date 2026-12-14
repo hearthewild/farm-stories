@@ -12,6 +12,8 @@ import { hasFarm } from '../farm/phone'
 // ---- the farm changed (a save, a sync, a restore): screens that show it draw again
 const watchers = new Set<() => void>()
 export const farmChanged = () => watchers.forEach((f) => f())
+/** Be told of every change to the phone's farm; returns the way to stop. */
+export const onFarmChange = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f) } }
 /** A Simple tab's page, drawn only once there is a farm on the phone (every tab is drawn when the app opens). */
 export function NeedsFarm({ children }: { children: ReactNode }) {
   useFarmTick()
