@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f2419">
 <title>Farm Stories: a free farm app for your phone, and open-source farm management software</title>
-<meta name="description" content="A free farm app for small farmers: money, workers’ wages and harvests on your phone, in English, Kannada, Tamil and Hindi, with no internet and no account. Grows into full, open-source farm management software on a computer.">
+<meta name="description" content="A free farm app for every farmer: money, workers’ wages and harvests on your phone, in English, Kannada, Tamil and Hindi, with no internet and no account. Grows into full, open-source farm management software on a computer.">
 <link rel="canonical" href="https://hearthewild.github.io/farm-stories/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Farm Stories">
@@ -320,8 +320,15 @@
   /* Simple and Advanced: two views of one page. Simple is shown first; ?view=advanced (or the tab) shows Advanced.
      Without JavaScript both are shown, one after the other. */
   html:not(.no-js) body[data-view="simple"] .adv-only, html:not(.no-js) body[data-view="advanced"] .simple-only { display: none !important; }
+  .langpick select { font: 600 .88rem var(--sans); color: var(--ink); background: rgba(238,243,230,.06); border: 1px solid var(--rule); border-radius: 999px; padding: 6px 10px; }
+  .langpick select option { color: #10241a; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .no-js .langpick { display: none; }
+  .en-only { text-align: center; margin: 14px auto 0; color: var(--ochre); font-size: .95rem; }
   .bar .brand, .bar nav a, .bar .btn, .views a { white-space: nowrap; }
-  .bar nav { gap: 18px; }
+  .bar nav { gap: 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .bar nav::-webkit-scrollbar { display: none; }
+  html:not([lang="en"]) .shero h1 .hand { font-family: var(--serif); font-size: .7em; }
   .views { display: inline-flex; padding: 4px; gap: 4px; border-radius: 999px; background: rgba(238,243,230,.06); border: 1px solid var(--rule); }
   .views a { text-decoration: none; color: var(--muted); font-weight: 600; font-size: .9rem; padding: 6px 14px; border-radius: 999px; line-height: 1.2; text-align: center; }
   .views a small { display: block; font-weight: 500; font-size: .7rem; opacity: .8; }
@@ -340,7 +347,8 @@
   .shero .ctas { display: flex; gap: 14px; flex-wrap: wrap; }
   .shero .tiny { margin-top: 18px; font-size: .9rem; color: var(--faint); max-width: 520px; }
   .langs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 22px; }
-  .langs span { border: 1px solid var(--rule); border-radius: 999px; padding: 3px 12px; font-size: .95rem; }
+  .langs a { border: 1px solid var(--rule); border-radius: 999px; padding: 3px 12px; font-size: .95rem; color: var(--ink); text-decoration: none; }
+  .langs a:hover, .langs a.on { border-color: var(--lime); color: var(--lime); }
   .pair { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; padding-top: 10px; }
   .pair img { width: min(48%, 250px); border-radius: 30px; box-shadow: 0 30px 70px rgba(0,0,0,.5), 0 0 0 1px var(--line); transform: rotate(-4deg); }
   .pair img + img { margin: 60px 0 0 -6%; transform: rotate(4deg); }
@@ -386,9 +394,12 @@
   <div class="wrap">
     <a class="brand" href="#top"><img src="favicon.svg" alt="">Farm Stories</a>
     <div class="views" role="tablist" aria-label="Show Farm Stories for">
-      <a href="?view=simple" role="tab" data-to="simple" aria-selected="true">Simple<small>on a phone</small></a>
+      <a href="?view=simple" role="tab" data-to="simple" aria-selected="true">Lite<small>on a phone</small></a>
       <a href="?view=advanced" role="tab" data-to="advanced" aria-selected="false">Advanced<small>phone + computer</small></a>
     </div>
+    <label class="langpick"><span class="sr">Language</span><select aria-label="Language">
+      <option value="en">English</option><option value="kn" lang="kn">ಕನ್ನಡ</option><option value="ta" lang="ta">தமிழ்</option><option value="hi" lang="hi">हिन्दी</option>
+    </select></label>
     <nav class="simple-only" aria-label="On this page">
       <a href="#how">How it works</a><a href="#safe">Your records stay safe</a><a class="guide" href="guide/start/simple/">How to use it</a><a href="#get">Download</a>
     </nav>
@@ -405,12 +416,12 @@
   <div class="shero">
     <div class="wrap">
       <div class="reveal from-left">
-        <a class="news" href="https://github.com/hearthewild/farm-stories/releases/latest"><b>New</b>Version 0.9.7: Simple mode, with automatic backups</a><br>
-        <span class="eyebrow">Free · for small farmers · <span class="beta">beta</span></span>
+        <a class="news" href="https://github.com/hearthewild/farm-stories/releases/latest"><b>New</b>Version 0.9.7: Lite mode, with automatic backups</a><br>
+        <span class="eyebrow">Free · for every farmer · <span class="beta">beta</span></span>
         <h1>Your farm&rsquo;s money, wages and harvests, on your phone.<span class="hand">No computer. No internet. No account.</span></h1>
         <p class="lead">Write down what you spent and what you earned, who worked today and what you picked. Farm Stories
           adds it up: what is left this month, and who is still to be paid. You can say it instead of typing.</p>
-        <div class="langs" aria-label="Languages"><span>English</span><span lang="kn">ಕನ್ನಡ</span><span lang="ta">தமிழ்</span><span lang="hi">हिन्दी</span></div>
+        <div class="langs" aria-label="Languages"><a href="?lang=en" data-lang="en">English</a><a href="?lang=kn" data-lang="kn" lang="kn">ಕನ್ನಡ</a><a href="?lang=ta" data-lang="ta" lang="ta">தமிழ்</a><a href="?lang=hi" data-lang="hi" lang="hi">हिन्दी</a></div>
         <div class="ctas">
           <a class="btn main" href="https://github.com/hearthewild/farm-stories/releases/latest/download/Farm-Stories-android.apk">Download for Android</a>
           <a class="btn soft" href="#how">See how it works</a>
@@ -419,9 +430,9 @@
           On an iPhone? See <a href="#get">below</a>.</p>
       </div>
       <div class="pair reveal from-right" style="--d:.15s">
-        <img src="images/simple-today.jpg" width="405" height="900" alt="Farm Stories in Simple mode: this month's money in and out, harvests, days worked, and who is still to be paid">
+        <img src="images/simple-today.jpg" width="405" height="900" alt="Farm Stories in Lite mode: this month's money in and out, harvests, days worked, and who is still to be paid">
         <img src="images/simple-today-kn.jpg" width="405" height="900" alt="The same page in Kannada">
-        <span class="tag">The same farm, in English and ಕನ್ನಡ</span>
+        <span class="tag">The same farm, in English, ಕನ್ನಡ and other languages</span>
       </div>
     </div>
   </div>
@@ -508,10 +519,11 @@
   </div>
 
   <div class="adv-only">
+  <p class="en-only" hidden></p>
   <div class="hero">
     <div class="wrap">
       <div class="reveal from-left">
-        <a class="news" href="https://github.com/hearthewild/farm-stories/releases/latest"><b>New</b>0.9.7: Simple mode on the phone, in four languages</a><br>
+        <a class="news" href="https://github.com/hearthewild/farm-stories/releases/latest"><b>New</b>0.9.7: Lite mode on the phone, in four languages</a><br>
         <span class="eyebrow">Free · open source · <span class="beta">beta</span></span>
         <h1>Every plant on your farm has a story.<span class="hand">Farm Stories helps you hear it.</span></h1>
         <p class="lead">Free, open-source farm management software for small, natural farms and plantations, kept like a
@@ -533,7 +545,7 @@
     </div>
   </div>
 
-  <div class="ticker" aria-hidden="true"><div class="track"><span>Every plant&rsquo;s story</span><span>The farm map in 3D</span><span>Watch it grow</span><span>The journal</span><span>Nature&rsquo;s invoice</span><span>Tree rings</span><span>The planner</span><span>Harvests</span><span>Work and wages</span><span>Weather from your station</span><span>Watering and pipes</span><span>Satellite pictures</span><span>Drone maps</span><span>Organic certification</span><span>Money and bills</span><span>Reports to print</span><span>A dashboard you arrange</span><span>Your own reports</span><span>Workers&rsquo; phones</span><span>Works offline</span><span>Your own file</span><span>Simple mode in four languages</span><span>Every plant&rsquo;s story</span><span>The farm map in 3D</span><span>Watch it grow</span><span>The journal</span><span>Nature&rsquo;s invoice</span><span>Tree rings</span><span>The planner</span><span>Harvests</span><span>Work and wages</span><span>Weather from your station</span><span>Watering and pipes</span><span>Satellite pictures</span><span>Drone maps</span><span>Organic certification</span><span>Money and bills</span><span>Reports to print</span><span>A dashboard you arrange</span><span>Your own reports</span><span>Workers&rsquo; phones</span><span>Works offline</span><span>Your own file</span></div></div>
+  <div class="ticker" aria-hidden="true"><div class="track"><span>Every plant&rsquo;s story</span><span>The farm map in 3D</span><span>Watch it grow</span><span>The journal</span><span>Nature&rsquo;s invoice</span><span>Tree rings</span><span>The planner</span><span>Harvests</span><span>Work and wages</span><span>Weather from your station</span><span>Watering and pipes</span><span>Satellite pictures</span><span>Drone maps</span><span>Organic certification</span><span>Money and bills</span><span>Reports to print</span><span>A dashboard you arrange</span><span>Your own reports</span><span>Workers&rsquo; phones</span><span>Works offline</span><span>Your own file</span><span>Lite mode in four languages</span><span>Every plant&rsquo;s story</span><span>The farm map in 3D</span><span>Watch it grow</span><span>The journal</span><span>Nature&rsquo;s invoice</span><span>Tree rings</span><span>The planner</span><span>Harvests</span><span>Work and wages</span><span>Weather from your station</span><span>Watering and pipes</span><span>Satellite pictures</span><span>Drone maps</span><span>Organic certification</span><span>Money and bills</span><span>Reports to print</span><span>A dashboard you arrange</span><span>Your own reports</span><span>Workers&rsquo; phones</span><span>Works offline</span><span>Your own file</span></div></div>
 
 
   <section class="demo" id="try">
@@ -712,16 +724,16 @@
   <section id="simple" class="simple">
     <div class="wrap">
       <div class="head reveal">
-        <span class="eyebrow">For the small farmer</span>
+        <span class="eyebrow">On the phone alone</span>
         <h2>The whole farm on one phone</h2>
-        <p>Simple mode keeps a small farm&rsquo;s money, workers&rsquo; wages and harvests on a phone, with no computer, no internet and no account. In English, ಕನ್ನಡ, தமிழ் and हिन्दी.</p>
+        <p>Lite mode keeps a farm&rsquo;s money, workers&rsquo; wages and harvests on a phone, with no computer, no internet and no account. In English, ಕನ್ನಡ, தமிழ் and हिन्दी.</p>
       </div>
       <div class="three">
         <div class="reveal"><span class="ico">₹</span><h3>Money and wages</h3><p>What came in, what went out, and who is still to be paid. A day&rsquo;s pay is worked out from the day wage; one tap settles what is owed.</p></div>
         <div class="reveal" style="--d:.1s"><span class="ico">🎙️</span><h3>Say it, don&rsquo;t type it</h3><p>&ldquo;Ravi six hundred weeding.&rdquo; The phone&rsquo;s own speech recognition fills the form, free, in your language.</p></div>
         <div class="reveal" style="--d:.2s"><span class="ico">🔑</span><h3>Backups only you can open</h3><p>One file to keep on Google Drive or send to yourself on WhatsApp, locked with a passphrase you write on paper. Plus a PGS-India record as a PDF.</p></div>
       </div>
-      <p class="reveal" style="text-align:center;margin-top:22px"><a href="?view=simple" data-to="simple">See Simple mode &rarr;</a> · <a href="guide/start/simple/">How it works, step by step</a></p>
+      <p class="reveal" style="text-align:center;margin-top:22px"><a href="?view=simple" data-to="simple">See Lite mode &rarr;</a> · <a href="guide/start/simple/">How it works, step by step</a></p>
     </div>
   </section>
 
@@ -813,6 +825,7 @@
   </div>
 </footer>
 
+<script src="lang.js"></script>
 <script>
   // Cards and pictures slide in as they come into view; the nature score counts up. Nothing is stored or sent.
   (function () {
@@ -840,7 +853,7 @@
       document.querySelectorAll('body[data-view] .reveal').forEach(function (e) { if (e.offsetParent) e.classList.add('in') })
     }
     var q = new URLSearchParams(location.search).get('view'), h = location.hash && document.getElementById(location.hash.slice(1))
-    set(q === 'advanced' || (h && h.closest('.adv-only')) ? 'advanced' : 'simple')
+    set(q === 'advanced' || q === 'full' || (h && h.closest('.adv-only')) ? 'advanced' : 'simple')
     if (h) { h.scrollIntoView(); window.addEventListener('load', function () { h.scrollIntoView() }) }
     document.addEventListener('click', function (e) {
       var a = e.target.closest('[data-to]'); if (!a) return
@@ -848,6 +861,25 @@
       var to = a.getAttribute('href').split('#')[1], el = to && document.getElementById(to)
       if (el) el.scrollIntoView(); else window.scrollTo(0, 0)
     })
+  })();
+  // The language: English unless ?lang=kn, ta or hi (or the picker) says otherwise. Pieces of the Lite view and the
+  // top bar whose English matches lang.js are swapped; Advanced stays in English and says so. Nothing is stored.
+  (function () {
+    var L = window.FS_LANG, pick = document.querySelector('.langpick select'); if (!L || !pick) return
+    var sel = '.views a, nav.simple-only a, .bar .btn.simple-only, .simple-only .news, .simple-only .eyebrow, .simple-only h1, .simple-only h2, .simple-only h3, .simple-only p, .simple-only figcaption, .simple-only li, .simple-only .btn, .simple-only .tag'
+    var els = [].filter.call(document.querySelectorAll(sel), function (e) { var p = e.parentElement.closest('p,figcaption,li,h1,h2,h3'); return !(p && p.closest('.simple-only,.bar')) })
+    var en = els.map(function (e) { return e.innerHTML.replace(/\s+/g, ' ').trim() })
+    var set = function (lang, push) {
+      var t = lang !== 'en' && lang !== 'note' && L[lang], note = document.querySelector('.en-only')
+      els.forEach(function (e, i) { var k = L.en.indexOf(en[i]); e.innerHTML = t && k >= 0 ? t[k] : en[i]; e.classList.add('in') })
+      document.documentElement.lang = t ? lang : 'en'; pick.value = t ? lang : 'en'
+      document.querySelectorAll('.langs a').forEach(function (a) { a.classList.toggle('on', a.dataset.lang === pick.value) })
+      note.hidden = !t; note.textContent = (L.note || {})[lang] || ''
+      if (push) { var u = new URL(location.href); if (t) u.searchParams.set('lang', lang); else u.searchParams.delete('lang'); history.replaceState(null, '', u) }
+    }
+    set(new URLSearchParams(location.search).get('lang') || 'en')
+    pick.addEventListener('change', function () { set(pick.value, true) })
+    document.querySelectorAll('.langs a').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); set(a.dataset.lang, true) }) })
   })();
   // Highlight the download for the visitor's own computer or phone. Nothing is stored or sent.
   (function () {

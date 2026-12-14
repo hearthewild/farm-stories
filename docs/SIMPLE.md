@@ -1,6 +1,8 @@
-# Simple mode: the farm on the phone
+# Lite mode: the farm on the phone
 
-Farm Stories began with permaculture farms and a computer at the centre. Simple mode is for the small and medium
+(Called Simple until 0.9.7; the code and this file's name still say `simple`.)
+
+Farm Stories began with permaculture farms and a computer at the centre. Lite mode is for the small and medium
 farmer (2–10 acres) with only a phone: the farm's **money**, **work and wages**, **harvests and sales**, the **diary**
 and **backups**, in **English, Kannada, Tamil and Hindi**, on Android and iPhone, with no internet, no account and
 nothing to pay.
@@ -12,12 +14,12 @@ nothing to pay.
   is the day wage agreed on that day × the days, a work day with a pay is also a Labour line in the money, harvests get
   their lot codes (H2026-001). A computer opens a phone's farm like any other.
 - **The farm's place first.** Until it is saved, Today asks "Where is your farm?" (`src/simple/WhereFarm.tsx`): the
-  phone's GPS from the farm, or a typed point. Simple mode keeps it in the farm file's `farm_location`, the same key the
+  phone's GPS from the farm, or a typed point. Lite mode keeps it in the farm file's `farm_location`, the same key the
   engine uses; Advanced saves it on the computer (`PUT /farm/location`). The computer's Home asks too, until it is typed
   in or the map's middle is confirmed.
-- **Simple and Advanced.** One app. Simple shows Today, Money, Work, Harvest and Diary. Advanced shows everything else
+- **Lite and Advanced.** One app. Lite shows Today, Money, Work, Harvest and Diary. Advanced shows everything else
   (the map, plants, water, sensors) and needs a computer: on a phone with no computer, Advanced asks you to pair one
-  first. Switch in **Settings › Simple or Advanced**, either way, at any time. Nothing is deleted when you switch.
+  first. Switch in **Settings › Lite or Advanced**, either way, at any time. Nothing is deleted when you switch.
 - **Computers come and go.** Pair a computer and the phone's money, work and harvests go to it and the computer's come
   to the phone, at every sync; the newer change of a record wins, and a removal travels too. The phone always keeps
   all of them, so **Settings › Stop using the computer** (or a computer that is gone for good) leaves the phone carrying
@@ -47,12 +49,12 @@ nothing to pay.
 ## What stays with the computer
 
 The phone never holds the whole Advanced farm: the map, plants, years of sensor readings, every photo at full size.
-Phone-only means the Simple farm and the diary.
+Phone-only means the Lite farm and the diary.
 
 ## For developers
 
 - `engine/farmstories/phonefarm.py`: the empty farm's SQL (`python -m farmstories phone-schema` writes
-  `mobile/src/farm/schema.gen.ts`), the Simple sums, and the both-ways routes `GET /phone/farm?since=` and
+  `mobile/src/farm/schema.gen.ts`), the Lite sums, and the both-ways routes `GET /phone/farm?since=` and
   `POST /phone/farm` (workers, work_days, harvest_lots, expenses; newer `updated_at` wins).
 - `mobile/src/farm/`: the farm file on the phone (`store.ts`), writes with the engine's rules (`records.ts`), the sums
   (`totals.ts`), both ways (`both.ts`), sealed backups (`sealed.ts`). Plain TypeScript over a small `FarmDb` shape, so

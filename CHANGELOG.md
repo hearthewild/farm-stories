@@ -1,5 +1,10 @@
 # What changed
 
+## Next
+
+- **Simple mode is now called Lite.** Same mode, a clearer name, in all four languages.
+- **The website in English, ಕನ್ನಡ, தமிழ் and हिन्दी**, with Lite shown first and free for every farmer.
+
 ## 0.9.7 (beta)
 
 - **Simple mode: the farm on the phone, for the small farmer.** In English, Kannada, Tamil and Hindi, on Android and

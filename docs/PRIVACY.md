@@ -8,7 +8,7 @@ Farm Stories keeps your farm on your own computer, or on a server you set up you
   - to the phones and computers you pair with it;
   - to your farm's own server, if you set one up;
   - to the email address you choose for reports;
-  - in the backups, exports and reports you make. A phone's backup (Simple mode) is sealed with your own passphrase
+  - in the backups, exports and reports you make. A phone's backup (Lite mode) is sealed with your own passphrase
     before it leaves the phone, wherever you send it (Google Drive, WhatsApp, Files): nobody can open it without the
     passphrase, Hear The Wild included. Its automatic daily backup (on unless you turn it off) is sealed the same way
     and is taken by your phone's own backup: Google's backup to your Google account on Android (only that file), and

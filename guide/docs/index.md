@@ -13,14 +13,14 @@ demo farm you can open yourself and try things on.
 
 ![Home on the demo farm](img/home.jpg){ .shot }
 
-!!! tip "Only a phone, and a small farm?"
-    **[Simple mode](start/simple.md)** keeps the money, workers' wages and harvests on your phone, in English,
+!!! tip "Only a phone?"
+    **[Lite mode](start/simple.md)** keeps the money, workers' wages and harvests on your phone, in English,
     ಕನ್ನಡ, தமிழ் or हिन्दी, with no computer and no internet. It's how the phone app starts. Everything below is
     the computer, for when you want the whole farm.
 
 <div class="grid cards" markdown>
 
--   :material-cellphone: **[Simple mode: the farm on your phone](start/simple.md)**
+-   :material-cellphone: **[Lite mode: the farm on your phone](start/simple.md)**
 
     Money, wages and harvests, with automatic backups. No computer needed.
 

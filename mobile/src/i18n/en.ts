@@ -45,14 +45,14 @@ export const en = {
   not_a_backup: 'This file is not a Farm Stories backup.', restore: 'Replace', restore_q: 'Replace the farm on this phone?',
   restore_replace: 'The farm on this phone will be replaced by the one in the backup. Diary entries are added, not replaced.',
   // settings
-  mode: 'Simple or Advanced', mode_simple: 'Simple', mode_advanced: 'Advanced',
+  mode: 'Lite or Advanced', mode_simple: 'Lite', mode_advanced: 'Advanced',
   mode_simple_hint: 'Money, work and wages, harvests and the diary, on this phone.',
   mode_advanced_hint: 'Everything: the farm map, plants, water and sensors, with your computer.',
-  advanced_needs_computer: 'Advanced needs a computer', advanced_needs_computer_hint: 'The map, plants, water and sensors live on a computer. Pair one first, then switch to Advanced. Nothing in Simple is lost.',
+  advanced_needs_computer: 'Advanced needs a computer', advanced_needs_computer_hint: 'The map, plants, water and sensors live on a computer. Pair one first, then switch to Advanced. Nothing in Lite is lost.',
   pair_computer: 'Pair a computer', computer: 'Computer', computer_none: 'No computer', computer_none_hint: 'This phone keeps the whole farm. A computer is only needed for Advanced.',
   computer_paired: 'Shared with {where}', computer_paired_hint: 'Money, work and harvests are on both. If you stop using the computer, this phone carries on with all of them.',
   stop_computer: 'Stop using the computer', stop_computer_q: 'Stop using the computer?',
-  stop_computer_hint: 'This phone keeps everything and carries on in Simple. The computer keeps its copy until you remove it there.',
+  stop_computer_hint: 'This phone keeps everything and carries on in Lite. The computer keeps its copy until you remove it there.',
   // PGS-India
   pgs_make: 'PGS-India record for {year} (PDF)', pgs_title: 'Farm record for PGS-India', pgs_year: 'Year',
   pgs_about: 'Kept by the farmer on the Farm Stories app, from the day-to-day records of the farm.',

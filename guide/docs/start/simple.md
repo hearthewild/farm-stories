@@ -1,15 +1,15 @@
-# Simple mode: your farm on your phone
+# Lite mode: your farm on your phone
 
 For a farm kept on a phone alone: the money that comes in and goes out, workers' days and wages, harvests and sales,
 and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्दी**. No internet, no account, nothing to pay.
 
-![Today in Simple mode, on a made-up farm](../img/simple/simple-today.jpg){ .phone }
+![Today in Lite mode, on a made-up farm](../img/simple/simple-today.jpg){ .phone }
 
 ## Start
 
 <div class="steps" markdown>
 
-1. Install Farm Stories on your phone and open it. It starts in **Simple**.
+1. Install Farm Stories on your phone and open it. It starts in **Lite**.
 2. Choose your **language**, type your **farm's name**, and press **Start my farm**.
 3. The phone shows your **backup passphrase**. **Write it on paper** and keep it away from the phone. It is the only
    way to open your backups if the phone is lost.
@@ -39,7 +39,7 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
 
 ## Backups
 
-![Settings: language, Simple or Advanced, the farm's place and backups](../img/simple/simple-settings.jpg){ .phone }
+![Settings: language, Lite or Advanced, the farm's place and backups](../img/simple/simple-settings.jpg){ .phone }
 
 - **Automatic backup** (on by itself; **Settings › Backups** turns it off). Once a day the farm (money, work, harvests
   and the diary, not the photos) is locked with your passphrase and kept on the phone, and the phone's own backup
@@ -55,7 +55,7 @@ and a diary. In **English, ಕನ್ನಡ, தமிழ் or हिन्द�
 ## A computer too?
 
 Farm Stories also runs on a computer, with the farm map, plants, water and sensors: that is **Advanced**. Pair the
-phone with the computer (see [Your phone and your computer](phone.md)) and switch in **Settings › Simple or Advanced**.
+phone with the computer (see [Your phone and your computer](phone.md)) and switch in **Settings › Lite or Advanced**.
 Money, work and harvests are then on both. If you stop using the computer, **Settings › Stop using the computer** and
 the phone carries on with everything.
 
