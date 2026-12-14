@@ -7,7 +7,7 @@ import { appStyles } from '../ui/styles'
 import { DayCalendar } from '../ui/DayCalendar'
 import { useKeyboardHeight } from '../ui/keyboard'
 import { shiftDay, today } from '../ui/formBits'
-import { dayName, getLang, useT } from '../i18n/index.ts'
+import { dateIn, dayName, getLang, useT } from '../i18n/index.ts'
 import { hasFarm } from '../farm/phone'
 
 // ---- the farm changed (a save, a sync, a restore): screens that show it draw again
@@ -148,7 +148,7 @@ export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (
     const d = new Date(`${month}-15T12:00:00`); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7)
   }
   const label = kind === 'all' ? t('all_time') : kind === 'year' ? month
-    : new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    : dateIn(month, { month: 'long', year: 'numeric' })
   const latest = kind === 'all' || (kind === 'year' ? month >= thisYear : month >= now)
   const [from, to] = kind === 'dates' ? month.split('~') : monthSpan(month)
   const setDay = (which: 'from' | 'to', d: string) => { const a = which === 'from' ? d : from, b = which === 'to' ? d : to; set(a <= b ? `${a}~${b}` : `${b}~${a}`) }
@@ -215,7 +215,7 @@ export function YearMonths({ c, year, say, pick }: { c: Palette; year: string; s
     <Card c={c}>
       <Title c={c}>{t('month_by_month')}</Title>
       {rows.map(({ m, r }) => (
-        <Line key={m} c={c} title={new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' })} sub={r!.sub} right={r!.right} onPress={() => pick(m)} />
+        <Line key={m} c={c} title={dateIn(m, { month: 'long' })} sub={r!.sub} right={r!.right} onPress={() => pick(m)} />
       ))}
     </Card>
   )

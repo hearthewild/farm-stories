@@ -2,6 +2,8 @@
 
 ## Next
 
+- Lite in Kannada, Tamil and Hindi: Settings, the Diary (its calendar too) and the month names on Money and Work are now in the phone's language. Found while recording the promo video.
+
 ## 0.9.8 (beta)
 
 - Lite: a phone with its own farm that pairs with a computer keeping another now asks first: use the computer's farm (yours is kept on the phone), add yours to it, or keep them apart. Nothing is merged without asking.

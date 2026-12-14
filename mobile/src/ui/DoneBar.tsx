@@ -4,6 +4,7 @@
 // inputAccessoryViewID={DONE}.
 import { InputAccessoryView, Keyboard, Platform, Pressable, Text, View } from 'react-native'
 import { usePalette } from '../theme'
+import { t } from '../i18n/index.ts'
 
 export const DONE = 'farmstories-done'
 
@@ -15,7 +16,7 @@ export function DoneBar() {
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: c.wash, borderTopWidth: 0.5, borderTopColor: c.rule, paddingHorizontal: 8 }}>
         <Pressable onPress={() => Keyboard.dismiss()} accessibilityRole="button" accessibilityLabel="Hide the keyboard"
           hitSlop={8} style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 10, opacity: pressed ? 0.5 : 1 })}>
-          <Text style={{ color: c.brand, fontSize: 17, fontWeight: '600' }}>Done</Text>
+          <Text style={{ color: c.brand, fontSize: 17, fontWeight: '600' }}>{t('done')}</Text>
         </Pressable>
       </View>
     </InputAccessoryView>

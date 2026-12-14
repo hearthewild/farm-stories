@@ -1,5 +1,6 @@
 // Settings: the look (light, dark or auto, as on the desktop), the farm this phone syncs with, what is on the phone,
 // and about the app.
+import { t } from '../i18n/index.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -39,9 +40,9 @@ export function SettingsScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <View style={[s.top, { justifyContent: 'space-between' }]}>
-        <Text style={s.h1} accessibilityRole="header">Settings</Text>
+        <Text style={s.h1} accessibilityRole="header">{t('settings_title')}</Text>
         <Pressable onPress={() => { if (nav.canGoBack()) nav.goBack(); else router.replace('/') }} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close settings"
-          style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>Done</Text></Pressable>
+          style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>{t('done')}</Text></Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
         <SimpleSettings />

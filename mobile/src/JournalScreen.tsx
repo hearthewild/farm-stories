@@ -1,6 +1,7 @@
 // The journal on the phone: the farm's diary, read and written offline. Entries go to the computer at the next sync,
 // and the computer's recent entries (the farm's own days too) come back, so the diary reads in the field. Write for any
 // day up to today, add photos, star, change or delete; Markdown and #tags as on the computer.
+import { dateIn, t } from './i18n/index.ts'
 import { DONE, DoneBar } from './ui/DoneBar'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -24,10 +25,12 @@ const PROMPTS: [string, string][] = [
   ['🚶 A walk round', '# A walk round the farm\n\n- \n- \n\n**To do next:**\n- [ ] '],
   ['🐞 Trouble spotted', '# Trouble spotted\n\n**Where:** \n**What it looks like:** \n#pests'],
 ]
+// Mon..Sun as one or two letters in the farmer's language (14 Dec 2026 was a Monday)
+const WEEK = () => Array.from({ length: 7 }, (_, i) => dateIn(`2026-12-${14 + i}`, { weekday: 'narrow' }))
 const monthOf = (d: string) => d.slice(0, 7)
 const addMonths = (m: string, n: number) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return dayString(d).slice(0, 7) }
 const addDays = (d: string, n: number) => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return dayString(t) }
-const nice = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, o)
+const nice = (d: string, o: Intl.DateTimeFormatOptions) => dateIn(d, o)
 const timeOf = (at: string) => { const t = new Date(at); return isNaN(t.getTime()) ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }
 const plain = (s: string) => s.replace(/^#{1,3}\s+/, '').replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s*)?/, '').replace(/^>\s?/, '')
   .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/(\*\*|__|~~|==|`)/g, '')
@@ -135,11 +138,11 @@ function Month({ month, days, day, today, onDay, onMonth, c }: {
     <View style={s.card}>
       <View style={s.rowBetween}>
         <Pressable onPress={() => onMonth(addMonths(month, -1))} hitSlop={12}><Text style={s.nav}>‹</Text></Pressable>
-        <Text style={s.cardTitle}>{first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Text>
+        <Text style={s.cardTitle}>{dateIn(first, { month: 'long', year: 'numeric' })}</Text>
         <Pressable onPress={() => onMonth(addMonths(month, 1))} hitSlop={12} disabled={month >= monthOf(today)}><Text style={[s.nav, month >= monthOf(today) && { opacity: 0.3 }]}>›</Text></Pressable>
       </View>
       <View style={s.grid}>
-        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w, i) => <Text key={i} style={[s.cell, s.wd]}>{w}</Text>)}
+        {WEEK().map((w, i) => <Text key={i} style={[s.cell, s.wd]}>{w}</Text>)}
         {cells.map((d, i) => {
           if (!d) return <View key={i} style={s.cell} />
           const x = days[d]
@@ -252,7 +255,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
         </View>
       )}
       <TextInput inputAccessoryViewID={DONE} style={s.write} value={text} onChangeText={setText} multiline autoFocus={!entry} textAlignVertical="top"
-        onSelectionChange={(e) => setSel(e.nativeEvent.selection)} placeholder="What happened on the farm?" placeholderTextColor={c.faint} />
+        onSelectionChange={(e) => setSel(e.nativeEvent.selection)} placeholder={t('diary_placeholder')} placeholderTextColor={c.faint} />
       {(kept.length > 0 || shots.length > 0 || !!entry?.remote?.media.length) && (
         <ScrollView horizontal contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
           {[...kept, ...shots].map((p) => (
@@ -337,17 +340,17 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
         <View style={{ gap: 12, marginBottom: 4 }}>
           <View style={s.hero}>
             <Text style={s.eyebrow}>{nice(today, { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase()}</Text>
-            <Text style={s.heroTitle}>The farm’s diary</Text>
-            {streak > 0 && <Text style={s.streak}>🔥 {streak} {streak === 1 ? 'day' : 'days'} in a row</Text>}
+            <Text style={s.heroTitle}>{t('diary_title')}</Text>
+            {streak > 0 && <Text style={s.streak}>{t('diary_streak', { n: streak })}</Text>}
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable style={({ pressed }) => [s.save, { flex: 1 }, pressed && s.pressed]} onPress={() => setEdit({ entry: null, day: today })}><Text style={s.saveText}>＋ Write today</Text></Pressable>
+              <Pressable style={({ pressed }) => [s.save, { flex: 1 }, pressed && s.pressed]} onPress={() => setEdit({ entry: null, day: today })}><Text style={s.saveText}>{t('diary_write_today')}</Text></Pressable>
               {day && day !== today && (
-                <Pressable style={({ pressed }) => [s.btn, pressed && s.pressed]} onPress={() => setEdit({ entry: null, day })}><Text style={s.btnText}>For {nice(day, { day: 'numeric', month: 'short' })}</Text></Pressable>
+                <Pressable style={({ pressed }) => [s.btn, pressed && s.pressed]} onPress={() => setEdit({ entry: null, day })}><Text style={s.btnText}>{t('diary_for', { day: nice(day, { day: 'numeric', month: 'short' }) })}</Text></Pressable>
               )}
             </View>
           </View>
           <Month month={month} days={days} day={day} today={today} c={c} onDay={(d) => setDay(d === day ? null : d)} onMonth={(m) => { setMonth(m); setDay(null) }} />
-          {day && <Pressable onPress={() => setDay(null)}><Text style={s.link}>Showing {nice(day, { weekday: 'long', day: 'numeric', month: 'long' })} · show the whole month</Text></Pressable>}
+          {day && <Pressable onPress={() => setDay(null)}><Text style={s.link}>{t('diary_showing', { day: nice(day, { weekday: 'long', day: 'numeric', month: 'long' }) })}</Text></Pressable>}
         </View>
       }
       renderItem={({ item: e, index }) => {
@@ -362,7 +365,7 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
             <Pressable style={({ pressed }) => [s.entry, e.kind === 'farm' && s.entryFarm, e.starred && s.entryStar, pressed && s.pressedCard]} onPress={() => setOpen(e.uid)}>
               {e.kind === 'farm' ? (
                 <>
-                  <Text style={s.kicker}>🌿 The farm’s day{e.remote?.partial ? ' · so far' : ''}</Text>
+                  <Text style={s.kicker}>{t('diary_farm_day')}{e.remote?.partial ? t('diary_so_far') : ''}</Text>
                   <FarmDay e={e} c={c} />
                 </>
               ) : (
@@ -373,10 +376,10 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
                 </>
               )}
               <View style={s.foot}>
-                <Text style={s.faintSmall}>{e.kind === 'farm' ? 'From the records' : timeOf(e.at)}</Text>
+                <Text style={s.faintSmall}>{e.kind === 'farm' ? t('diary_from_records') : timeOf(e.at)}</Text>
                 {tags.slice(0, 3).map((t) => <Text key={t} style={s.tag}>#{t}</Text>)}
-                {e.pending && <Text style={[s.badge, { color: c.warn }]}>on this phone</Text>}
-                {!!e.remote?.questions && <Text style={s.badge}>a question</Text>}
+                {e.pending && <Text style={[s.badge, { color: c.warn }]}>{t('diary_on_phone')}</Text>}
+                {!!e.remote?.questions && <Text style={s.badge}>{t('diary_question')}</Text>}
                 <View style={{ flex: 1 }} />
                 <Pressable onPress={() => { starDiary(e.uid, !e.starred); bump() }} hitSlop={10}><Text style={[s.star, e.starred && s.starOn]}>★</Text></Pressable>
               </View>
@@ -386,9 +389,9 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
       }}
       ListEmptyComponent={
         <View style={[s.card, { alignItems: 'center' }]}>
-          <Text style={s.small}>{day ? `Nothing for ${nice(day, { weekday: 'long', day: 'numeric', month: 'long' })} yet.` : 'Nothing this month on this phone yet.'}</Text>
-          {day && day <= today && <Pressable onPress={() => setEdit({ entry: null, day })}><Text style={s.link}>Write for this day</Text></Pressable>}
-          {!day && <Text style={[s.faintSmall, { textAlign: 'center' }]}>Sync with the computer to bring the journal here, the farm’s own days too.</Text>}
+          <Text style={s.small}>{day ? t('diary_nothing_day', { day: nice(day, { weekday: 'long', day: 'numeric', month: 'long' }) }) : t('diary_nothing_month')}</Text>
+          {day && day <= today && <Pressable onPress={() => setEdit({ entry: null, day })}><Text style={s.link}>{t('diary_write_day')}</Text></Pressable>}
+          {!day && <Text style={[s.faintSmall, { textAlign: 'center' }]}>{t('diary_sync_hint')}</Text>}
         </View>
       }
     />

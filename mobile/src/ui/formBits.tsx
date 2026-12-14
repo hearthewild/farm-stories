@@ -1,4 +1,5 @@
 // Small pieces the map's sheets share: a labelled box, a chip, a button, the day stepper, and the GPS and day helpers.
+import { dateIn } from '../i18n/index.ts'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
 import type { Palette } from '../theme'
@@ -9,7 +10,7 @@ export type Fix = { lon: number; lat: number; acc: number }
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const today = () => dayOf(new Date())   // the phone's own day, not UTC's (before 5:30 in India that is still yesterday)
 export const shiftDay = (day: string, n: number) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return dayOf(d) }
-export const sayDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+export const sayDay = (day: string) => dateIn(day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
 export function metres(a: [number, number], b: [number, number]): number {
   const kx = 111320 * Math.cos((a[1] * Math.PI) / 180)

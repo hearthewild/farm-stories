@@ -3,13 +3,13 @@
 import { useState } from 'react'
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import type { Palette } from '../theme'
+import { dateIn, t } from '../i18n/index.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const WEEK = () => Array.from({ length: 7 }, (_, i) => dateIn(`2026-12-${14 + i}`, { weekday: 'short' }))   // Mon first
 
 /** day and max: YYYY-MM-DD. Days after max can't be chosen. */
-export function DayCalendar({ c, open, day, max, onPick, onClose, title = 'Choose the day' }: {
+export function DayCalendar({ c, open, day, max, onPick, onClose, title }: {
   c: Palette; open: boolean; day: string; max?: string; onPick: (day: string) => void; onClose: () => void; title?: string
 }) {
   const [y0, m0] = day.split('-').map(Number)
@@ -29,13 +29,13 @@ export function DayCalendar({ c, open, day, max, onPick, onClose, title = 'Choos
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} onShow={() => { setYm([y0, m0]); setYears(false) }}>
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 20 }} onPress={onClose}>
         <Pressable style={{ backgroundColor: c.card, borderRadius: 16, padding: 16, gap: 10 }} onPress={() => {}}>
-          <Text style={{ color: c.ink, fontSize: 18, fontWeight: '600' }}>{title}</Text>
+          <Text style={{ color: c.ink, fontSize: 18, fontWeight: '600' }}>{title ?? t('choose_day')}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Pressable onPress={() => step(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Month before" style={{ padding: 8 }}>
               <Text style={{ color: c.ink, fontSize: 22 }}>‹</Text>
             </Pressable>
             <Pressable onPress={() => setYears((v) => !v)} accessibilityRole="button" accessibilityLabel="Choose the year" style={{ flex: 1, alignItems: 'center' }}>
-              <Text style={{ color: c.ink, fontSize: 17 }}>{MONTHS[m - 1]} <Text style={{ color: c.brand, fontWeight: '600' }}>{y} ▾</Text></Text>
+              <Text style={{ color: c.ink, fontSize: 17 }}>{dateIn(`${y}-${pad(m)}`, { month: 'long' })} <Text style={{ color: c.brand, fontWeight: '600' }}>{y} ▾</Text></Text>
             </Pressable>
             <Pressable onPress={() => step(1)} disabled={laterOff} hitSlop={10} accessibilityRole="button" accessibilityLabel="Month after" style={{ padding: 8, opacity: laterOff ? 0.3 : 1 }}>
               <Text style={{ color: c.ink, fontSize: 22 }}>›</Text>
@@ -52,7 +52,7 @@ export function DayCalendar({ c, open, day, max, onPick, onClose, title = 'Choos
           ) : (
             <View>
               <View style={{ flexDirection: 'row' }}>
-                {WEEK.map((w) => <Text key={w} style={{ flex: 1, textAlign: 'center', color: c.muted, fontSize: 12 }}>{w}</Text>)}
+                {WEEK().map((w, i) => <Text key={i} style={{ flex: 1, textAlign: 'center', color: c.muted, fontSize: 12 }}>{w}</Text>)}
               </View>
               {Array.from({ length: cells.length / 7 }, (_, r) => (
                 <View key={r} style={{ flexDirection: 'row' }}>

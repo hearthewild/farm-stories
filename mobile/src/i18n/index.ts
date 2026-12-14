@@ -76,4 +76,9 @@ export function dayName(day: string): string {
   const d = new Date(`${day}T12:00:00`)
   try { return d.toLocaleDateString(LOCALES[lang], { weekday: 'short', day: 'numeric', month: 'short' }) } catch { return day }
 }
+/** A date in the farmer's language, with toLocaleDateString's options. */
+export function dateIn(d: Date | string, o: Intl.DateTimeFormatOptions): string {
+  const x = typeof d === 'string' ? new Date(d.length === 7 ? `${d}-15T12:00:00` : `${d}T12:00:00`) : d
+  try { return x.toLocaleDateString(LOCALES[lang], o) } catch { return x.toDateString() }
+}
 const LOCALES: Record<Lang, string> = { en: 'en-IN', kn: 'kn-IN', ta: 'ta-IN', hi: 'hi-IN' }
