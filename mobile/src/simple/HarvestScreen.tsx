@@ -1,11 +1,12 @@
 // Harvest and sales, Simple mode: what was picked, by crop, and — when some was sold — what it fetched, which goes into
 // Money as a sale. The same harvest lots (H2026-001…) the computer keeps.
+import { ExcelButton } from './ExcelButton'
 import { useState } from 'react'
 import { Alert, Modal, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, kg, money, useT } from '../i18n/index.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll } from './bits'
 import { addHarvest, crops, dropLot, lots, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -23,6 +24,7 @@ export function HarvestScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <MonthPick c={c} month={month} set={setMonth} />
+      <ExcelButton period={month} />
       <Card c={c}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Big c={c} label={t('picked')} value={kg(h.kg)} />
@@ -35,6 +37,10 @@ export function HarvestScreen() {
           </View>
         ))}
       </Card>
+      {month.length === 4 && <YearMonths c={c} year={month} pick={setMonth} say={(a, b) => {
+        const x = totals(a, b)
+        return x.harvest.kg || x.money.sold ? { right: kg(x.harvest.kg), sub: x.money.sold ? `${t('money_in')} ${money(x.money.sold)}` : undefined } : null
+      }} />}
       <Button c={c} label={`+ ${t('harvest')}`} onPress={() => setForm(true)} />
       <Card c={c}>
         <Title c={c}>{t('harvests')}</Title>
@@ -82,7 +88,7 @@ function HarvestFormBody({ onClose }: { onClose: () => void }) {
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+        <SheetScroll>
           <Title c={c}>{t('add_harvest')}</Title>
           <VoiceButton c={c} onHeard={heard} />
           <Label c={c}>{t('crop')}</Label>
@@ -103,7 +109,7 @@ function HarvestFormBody({ onClose }: { onClose: () => void }) {
             <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
             <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
           </View>
-        </ScrollView>
+        </SheetScroll>
       </SafeAreaView>
     </Modal>
   )

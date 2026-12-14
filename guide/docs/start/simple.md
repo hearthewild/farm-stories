@@ -32,10 +32,15 @@ what is planted, and a diary. In **English, ಕನ್ನಡ, தமிழ் or 
 
 - **Harvest**: what was picked, by crop. Tick **Sold some** to put the sale in Money at the same time.
 - **Plants**: what is growing, by kind, with how many. **+ Plant** (also on Today) saves what you planted, how many, the
-  day and the plot; one plant or a whole group, like 200 coffee. Stand by a tree and tap **I'm standing by it** to save its
-  spot too. Open a plant to add a note (height, flowers, pests), or to say it **died** or was **taken out**, and why.
+  day and the plot; one plant or a whole group, like 200 coffee. Stand by a tree and tap **📍 Save this spot** to save its
+  spot too; a box says it is taking your location, and **Cancel** stops it. Open a plant to add a note (height, flowers, pests), or to say it **died** or was **taken out**, and why.
   When the phone syncs with a computer, the plants go both ways: the computer's plants show here, and yours show on
-  its map.
+  its map. Tap **Map** to see the plants on the farm's map, each with its name, with the plots, pipes, tanks and
+  valves drawn on the computer; **☰** chooses what shows, and tapping a plant opens it.
+- **Month, Year, All time**: Money, Work and Harvest show a month, a whole year (tap the year to pick any year;
+  a year also lists each month) or everything.
+- **📊 Excel**: on Money, Work, Harvest and Plants, shares the time shown as one Excel file (a sheet each for money,
+  work, harvests and plants) to WhatsApp, email or Drive. It opens in Excel and Google Sheets.
 - **Diary**: write the day, with photos.
 
 !!! tip "Say it instead of typing"

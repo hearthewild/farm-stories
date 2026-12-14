@@ -1,10 +1,11 @@
 // The pieces Simple mode's screens share: big clear numbers, chips to pick from, a money field, a day picker, and a
 // hook that redraws a screen whenever the farm on the phone changes.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { usePalette, TITLE, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { DayCalendar } from '../ui/DayCalendar'
+import { useKeyboardHeight } from '../ui/keyboard'
 import { shiftDay, today } from '../ui/formBits'
 import { dayName, getLang, useT } from '../i18n/index.ts'
 import { hasFarm } from '../farm/phone'
@@ -132,25 +133,86 @@ export function Line({ c, title, sub, right, rightTone, onPress }: { c: Palette;
   )
 }
 
-/** This month, last month, …: the month the page shows. */
+/** The time the page shows: a month ("2026-12"), a whole year ("2026"), or all time ("all"). Chips choose which;
+ *  the arrows step a month or a year; tapping a year opens every year to pick from. Beta feedback: a farmer wanted the
+ *  year's money, work and harvest, any year, not only month by month. */
 export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (m: string) => void }) {
   const t = useT()
-  const shift = (n: number) => { const d = new Date(`${month}-15T12:00:00`); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7) }
-  const now = today().slice(0, 7)
-  const label = month === 'all' ? t('all_time') : new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const [years, setYears] = useState(false)
+  const now = today().slice(0, 7), thisYear = now.slice(0, 4)
+  const kind: 'month' | 'year' | 'all' = month === 'all' ? 'all' : month.length === 4 ? 'year' : 'month'
+  const shift = (n: number) => {
+    if (kind === 'year') return String(Number(month) + n)
+    const d = new Date(`${month}-15T12:00:00`); d.setMonth(d.getMonth() + n); return d.toISOString().slice(0, 7)
+  }
+  const label = kind === 'all' ? t('all_time') : kind === 'year' ? month
+    : new Date(`${month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const latest = kind === 'all' || (kind === 'year' ? month >= thisYear : month >= now)
+  const choose = (k: string) => set(k === 'all' ? 'all' : k === 'year' ? (kind === 'month' ? month.slice(0, 4) : thisYear) : (kind === 'year' && month !== thisYear ? `${month}-12` : now))
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-      <Pressable onPress={() => set(month === 'all' ? now : shift(-1))} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('earlier')}>
-        <Text style={{ fontSize: 26, color: c.brand, paddingHorizontal: 8 }}>‹</Text>
-      </Pressable>
-      <Pressable onPress={() => set(month === 'all' ? now : 'all')} accessibilityRole="button">
-        <Text style={{ fontSize: 17, fontWeight: '700', color: c.ink }}>{label}</Text>
-      </Pressable>
-      <Pressable onPress={() => month !== 'all' && month < now && set(shift(1))} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('later')}
-        disabled={month === 'all' || month >= now}>
-        <Text style={{ fontSize: 26, color: month === 'all' || month >= now ? c.faint : c.brand, paddingHorizontal: 8 }}>›</Text>
-      </Pressable>
+    <View style={{ gap: 8 }}>
+      <Chips c={c} items={[['month', t('by_month')], ['year', t('by_year')], ['all', t('all_time')]]} on={kind} set={choose} />
+      {kind !== 'all' && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Pressable onPress={() => set(shift(-1))} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('earlier')}>
+            <Text style={{ fontSize: 26, color: c.brand, paddingHorizontal: 8 }}>‹</Text>
+          </Pressable>
+          <Pressable onPress={() => setYears(true)} accessibilityRole="button" accessibilityHint={t('pick_year')}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: c.ink }}>{label} ▾</Text>
+          </Pressable>
+          <Pressable onPress={() => !latest && set(shift(1))} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('later')} disabled={latest}>
+            <Text style={{ fontSize: 26, color: latest ? c.faint : c.brand, paddingHorizontal: 8 }}>›</Text>
+          </Pressable>
+        </View>
+      )}
+      {years && (
+        <Modal transparent animationType="fade" onRequestClose={() => setYears(false)}>
+          <Pressable onPress={() => setYears(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 32 }}>
+            <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 16, maxHeight: 460 }}>
+              <Title c={c}>{t('pick_year')}</Title>
+              <ScrollView>
+                {Array.from({ length: 30 }, (_, i) => String(Number(thisYear) - i)).map((y) => (
+                  <Pressable key={y} onPress={() => { set(kind === 'month' ? (y === thisYear ? now : `${y}-12`) : y); setYears(false) }}
+                    style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line }} accessibilityRole="button">
+                    <Text style={{ fontSize: 17, color: y === month.slice(0, 4) ? c.brand : c.ink, fontWeight: y === month.slice(0, 4) ? '700' : '400' }}>{y}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          </Pressable>
+        </Modal>
+      )}
     </View>
   )
 }
-export const monthSpan = (m: string): [string, string] => (m === 'all' ? ['', '9999'] : [`${m}-01`, `${m}-31`])
+export const monthSpan = (m: string): [string, string] => (m === 'all' ? ['', '9999'] : m.length === 4 ? [`${m}-01-01`, `${m}-12-31`] : [`${m}-01`, `${m}-31`])
+
+/** In a year's view: the year month by month, one line each (what `say` gives for that month's span), newest first;
+ *  tapping a month shows it. Months with nothing in them are left out. */
+export function YearMonths({ c, year, say, pick }: { c: Palette; year: string; say: (first: string, last: string) => { right: string; sub?: string } | null; pick: (m: string) => void }) {
+  const t = useT()
+  const now = today().slice(0, 7)
+  const rows = Array.from({ length: 12 }, (_, i) => `${year}-${String(12 - i).padStart(2, '0')}`).filter((m) => m <= now)
+    .map((m) => ({ m, r: say(`${m}-01`, `${m}-31`) })).filter((x) => x.r)
+  if (!rows.length) return null
+  return (
+    <Card c={c}>
+      <Title c={c}>{t('month_by_month')}</Title>
+      {rows.map(({ m, r }) => (
+        <Line key={m} c={c} title={new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' })} sub={r!.sub} right={r!.right} onPress={() => pick(m)} />
+      ))}
+    </Card>
+  )
+}
+
+/** A form sheet's scrolling body. The app is drawn edge to edge, so the keyboard covers the bottom of a sheet: this
+ *  adds the keyboard's height at the foot, so every box and button can be scrolled above it (beta feedback: the
+ *  plant form's spot button and Save were stuck under the keyboard). */
+export function SheetScroll({ children, gap = 10 }: { children: ReactNode; gap?: number }) {
+  const kb = useKeyboardHeight()
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap, paddingBottom: 60 + kb }} keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollView>
+  )
+}

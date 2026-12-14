@@ -5,9 +5,10 @@ import { Alert, Modal, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, money, useT } from '../i18n/index.ts'
+import { ExcelButton } from './ExcelButton'
 import { catName } from '../i18n/names'
 import { EXPENSE_CATEGORIES, SALE_CATEGORIES } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll } from './bits'
 import { addMoney, dropMoney, moneyLines, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -27,6 +28,7 @@ export function MoneyScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <MonthPick c={c} month={month} set={setMonth} />
+      <ExcelButton period={month} />
       <Card c={c}>
         <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
           <Big c={c} label={t('money_in')} value={money(tot.sold)} tone="good" />
@@ -38,6 +40,10 @@ export function MoneyScreen() {
         <View style={{ flex: 1 }}><Button c={c} label={`− ${t('spent')}`} onPress={() => setAdding('expense')} /></View>
         <View style={{ flex: 1 }}><Button c={c} label={`+ ${t('earned')}`} onPress={() => setAdding('sale')} /></View>
       </View>
+      {month.length === 4 && <YearMonths c={c} year={month} pick={setMonth} say={(a, b) => {
+        const m = totals(a, b).money
+        return m.sold || m.spent ? { right: money(m.net, true), sub: `${t('money_in')} ${money(m.sold)} · ${t('money_out')} ${money(m.spent)}` } : null
+      }} />}
       {tot.by_category.length > 0 && (
         <Card c={c}>
           <Title c={c}>{t('where_it_went')}</Title>
@@ -102,7 +108,7 @@ function MoneyFormBody({ kind, onClose }: { kind: 'expense' | 'sale'; onClose: (
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+        <SheetScroll>
           <Title c={c}>{sale ? t('add_earned') : t('add_spent')}</Title>
           <Chips c={c} items={[['expense', t('spent')], ['sale', t('earned')]]} on={sale ? 'sale' : 'expense'} set={(v) => { setSale(v === 'sale'); setCat(null) }} />
           <VoiceButton c={c} onHeard={heard} />
@@ -119,7 +125,7 @@ function MoneyFormBody({ kind, onClose }: { kind: 'expense' | 'sale'; onClose: (
             <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
             <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
           </View>
-        </ScrollView>
+        </SheetScroll>
       </SafeAreaView>
     </Modal>
   )

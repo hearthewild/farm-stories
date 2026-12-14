@@ -115,7 +115,7 @@ class PhoneFarm(unittest.TestCase):
         g = gpkg.blob_to_geojson(pc.execute("SELECT geom FROM spots WHERE uid='sp-1'").fetchone()[0])
         self.assertEqual([round(x, 2) for x in g["coordinates"][:2]], [77.59, 12.97])
         back = phonefarm.changed_since(pc, "")
-        self.assertNotIn("valve-1", json.dumps(back))
+        self.assertIn("valve-1", json.dumps(back))           # sent for Lite's map, to look at
         self.assertNotIn("wx-2026-12-14", json.dumps(back))
         bad = {"tables": {"spots": {"cols": ["uid", "layer", "updated_at", "created_at"], "rows": [["v-2", "valve", t0, t0]]}}}
         self.assertEqual(phonefarm.take(phone, bad)["added"], 0)   # a phone can't add a valve this way

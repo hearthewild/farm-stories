@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createFarm } from '../src/farm/store.ts'
-import { addNote, addPlant, addPlot, gone, kindFor, kinds, notes, plant, plants, plots } from '../src/farm/plants.ts'
+import { addNote, addPlant, addPlot, gone, kindFor, kinds, mapData, notes, plant, plants, plots } from '../src/farm/plants.ts'
 import { changedSince, take } from '../src/farm/both.ts'
 import { geoToHex, hexToGeo } from '../src/farm/geom.ts'
 import { nodeDb } from './nodedb.ts'
@@ -43,7 +43,25 @@ test('plants, plots, notes and a death', () => {
   assert.equal(plants(db).length, 2)
 })
 
-test('plants travel to a computer and back with their point; valves and weather days stay', () => {
+test('Lite map: plant points with their names and form, a dead one grey, the computer\u2019s pipes and valves', () => {
+  const db = farm()
+  const teak = kindFor(db, 'Teak', 'tree', 'phone-test'), coffee = kindFor(db, 'Coffee', 'shrub', 'phone-test')
+  const t1 = addPlant(db, { kind: teak, count: 1, day: '2026-12-14', at: [77.59, 12.97] }, 'phone-test')
+  addPlant(db, { kind: coffee, count: 20, day: '2026-12-14', at: [77.591, 12.971] }, 'phone-test')
+  addPlant(db, { kind: coffee, count: 5, day: '2026-12-14' }, 'phone-test')            // no spot: not on the map
+  const now = '2026-12-14T10:00:00Z'
+  db.run(`INSERT INTO spots (uid, layer, name, attrs, geom, created_at, updated_at) VALUES ('v1', 'valve', 'Valve 1', '{}', unhex(?), ?, ?)`, [geoToHex({ type: 'Point', coordinates: [77.592, 12.972] }), now, now])
+  db.run(`INSERT INTO lines (uid, layer, name, attrs, geom, created_at, updated_at) VALUES ('l1', 'irrigation_line', 'Main', '{}', unhex(?), ?, ?)`, [geoToHex({ type: 'LineString', coordinates: [[77.59, 12.97], [77.6, 12.98]] }), now, now])
+  let m = mapData(db)
+  assert.deepEqual(m.spots.map((f) => [f.properties.layer, f.properties.label, f.properties.form ?? null]).sort(),
+    [['plant_spot', 'Coffee ×20', 'shrub'], ['plant_spot', 'Teak #1', 'tree'], ['valve', 'Valve 1', null]])
+  assert.equal(m.lines[0].geometry.type, 'LineString')
+  gone(db, t1, '2026-12-20', 'termites', false, 'phone-test')
+  m = mapData(db)
+  assert.equal(m.spots.find((f) => f.properties.label === 'Teak #1')!.properties.form, 'dead')
+})
+
+test('plants travel to a computer and back with their point; the computer\u2019s valves come for the map, never back', () => {
   const phone = farm(), pc = farm()
   const lower = addPlot(phone, 'Lower', 'phone-test')
   const t1 = addPlant(phone, { kind: kindFor(phone, 'Teak', 'tree', 'phone-test'), count: 1, day: '2026-12-14', plot: lower, at: [77.59, 12.97] }, 'phone-test')
@@ -57,8 +75,13 @@ test('plants travel to a computer and back with their point; valves and weather 
   // the computer's own valve and weather day are not for the phone
   pc.run("INSERT INTO spots (uid, layer, attrs, created_at, updated_at) VALUES ('valve-1', 'valve', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
   pc.run("INSERT INTO events (uid, at, kind, subject_type, attrs, created_at, updated_at) VALUES ('wx-2026-12-14', '2026-12-14', 'weather', 'farm', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
-  const back = JSON.stringify(changedSince(pc, ''))
-  assert.ok(!back.includes('valve-1')); assert.ok(!back.includes('wx-2026-12-14'))
-  const bad = { since: '', stamp: '', tables: { spots: { cols: ['uid', 'layer', 'attrs', 'created_at', 'updated_at'], rows: [['v-2', 'valve', '{}', 'x', 'x']] } } }
-  assert.equal(take(phone, bad).added, 0)
+  // a phone sends only its plants: a valve it was given for the map is not sent back, nor a weather day
+  phone.run("INSERT INTO spots (uid, layer, attrs, created_at, updated_at) VALUES ('valve-1', 'valve', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
+  phone.run("INSERT INTO lines (uid, layer, attrs, created_at, updated_at) VALUES ('pipe-1', 'irrigation_line', '{}', '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z')")
+  const back = JSON.stringify(changedSince(phone, ''))
+  assert.ok(!back.includes('valve-1')); assert.ok(!back.includes('pipe-1')); assert.ok(!back.includes('wx-2026-12-14'))
+  // the computer's valve and pipe come to the phone for its map
+  const fresh = farm()
+  take(fresh, JSON.parse(JSON.stringify({ since: '', stamp: '', tables: { spots: { cols: ['uid', 'layer', 'attrs', 'created_at', 'updated_at'], rows: [['v-2', 'valve', '{}', 'x', 'x']] } } })))
+  assert.equal(fresh.get<{ n: number }>("SELECT count(*) AS n FROM spots WHERE uid = 'v-2'")!.n, 1)
 })

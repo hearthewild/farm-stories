@@ -2,7 +2,7 @@
 // death, written into the farm file's own tables (species, plantings, areas, spots, events) the way the computer
 // keeps them, so a computer opens them as its own and the two share them at each sync (farm/both.ts).
 import { newId, now, type FarmDb, type Val } from './store.ts'
-import { geoToHex } from './geom.ts'
+import { geoToHex, hexToGeo } from './geom.ts'
 
 export type Form = 'tree' | 'palm' | 'shrub' | 'climber' | 'herb' | 'plant'
 /** The engine's growth_form for each of Lite's forms (the computer's list of plant kinds uses these words). */
@@ -108,4 +108,33 @@ export function gone(db: FarmDb, plantUid: string, day: string, why: string, rem
     insert(db, 'events', { ...stamp(device), at: day, kind: removed ? 'note' : 'died', subject_type: 'planting', subject_uid: plantUid,
       notes: removed ? `Taken out${why.trim() ? ': ' + why.trim() : ''}` : why.trim() || null, origin: 'manual', attrs: '{}' })
   })
+}
+
+// ---- Lite's map: what the farm file has with a place, as GeoJSON
+export type MapFeature = { type: 'Feature'; geometry: { type: string; coordinates: unknown }; properties: Record<string, string | number | null> }
+export type FarmMapData = { areas: MapFeature[]; lines: MapFeature[]; spots: MapFeature[] }
+/** Areas, lines and points with a shape; a plant point carries its plant's name, form, count and planting. */
+export function mapData(db: FarmDb): FarmMapData {
+  const read = (t: 'areas' | 'lines' | 'spots') => db.all<{ uid: string; layer: string; name: string | null; g: string }>(
+    `SELECT uid, layer, name, hex(geom) AS g FROM "${t}" WHERE deleted_at IS NULL AND geom IS NOT NULL`)
+  const feat = (r: { uid: string; layer: string; name: string | null; g: string }, extra: Record<string, string | number | null> = {}): MapFeature | null => {
+    const geometry = hexToGeo(r.g)
+    return geometry ? { type: 'Feature', geometry, properties: { uid: r.uid, layer: r.layer, name: r.name ?? '', ...extra } } : null
+  }
+  // the newest planting on each plant point: what grows there now (a dead one keeps its spot, shown grey)
+  const onSpot = new Map<string, { uid: string; name: string; form: Form; status: string; count: number; number: number | null }>()
+  for (const p of db.all<{ uid: string; spot_uid: string; name: string | null; growth_form: string | null; status: string; count: number | null; number: number | null }>(
+    `SELECT p.uid, p.spot_uid, COALESCE(NULLIF(TRIM(s.common_name), ''), s.scientific_name, p.label) AS name, s.growth_form, p.status, p.count, p.number
+     FROM plantings p LEFT JOIN species s ON s.uid = p.species_uid
+     WHERE p.deleted_at IS NULL AND p.spot_uid IS NOT NULL ORDER BY p.status = 'alive', p.planted_on, p.created_at`))
+    onSpot.set(p.spot_uid, { uid: p.uid, name: p.name ?? '', form: formOf(p.growth_form), status: p.status, count: p.count ?? 1, number: p.number })
+  const spots: MapFeature[] = []
+  for (const r of read('spots')) {
+    const p = r.layer === 'plant_spot' ? onSpot.get(r.uid) : undefined
+    const f = p ? feat(r, { planting: p.uid, form: p.status === 'alive' ? p.form : 'dead',
+      label: `${p.name}${p.count > 1 ? ` ×${p.count}` : p.number ? ` #${p.number}` : ''}` }) : feat(r, r.layer === 'plant_spot' ? { form: 'plant', label: '' } : { label: r.name ?? '' })
+    if (f) spots.push(f)
+  }
+  const keep = (x: MapFeature | null): x is MapFeature => !!x
+  return { areas: read('areas').map((r) => feat(r)).filter(keep), lines: read('lines').map((r) => feat(r)).filter(keep), spots }
 }

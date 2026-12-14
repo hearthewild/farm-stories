@@ -107,10 +107,13 @@ def apply(con: sqlite3.Connection, ops: List[Dict[str, Any]]) -> None:
 # the phone when a computer is switched off for good.
 SIMPLE_TABLES = ("workers", "work_days", "harvest_lots", "expenses")
 # Lite's plants (docs/studies/LITE-PLANTS.md): the kinds of plant, the plantings, the plots and places they are in, the
-# plant points and each planting's notes (a death, a height, a note). Only these rows of the shared tables travel: the
-# valves, tanks and the weather's daily events stay the computer's. Geometry travels as GeoJSON, never as bytes.
-PLANT_TABLES = ("species", "areas", "spots", "plantings", "events")
-ONLY = {"spots": "layer = 'plant_spot'", "events": "subject_type = 'planting'"}
+# plant points and each planting's notes (a death, a height, a note). Geometry travels as GeoJSON, never as bytes.
+# For Lite's map the computer also sends its lines (fences, pipes) and other points (valves, tanks), to be looked at:
+# a phone sends back only plant points and plant notes, and nothing else of those tables is taken from it.
+PLANT_TABLES = ("species", "areas", "spots", "plantings", "events", "lines")
+SEND_ONLY = {"events": "subject_type = 'planting'"}           # the weather's daily events stay the computer's
+TAKE = {"spots": lambda r: r.get("layer") == "plant_spot", "events": lambda r: r.get("subject_type") == "planting",
+        "lines": lambda r: False}
 TABLES = SIMPLE_TABLES + PLANT_TABLES
 
 
@@ -122,14 +125,14 @@ def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
         cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % t) if r[1] != "fid"]
         if not cols:
             continue
-        only = (" AND " + ONLY[t]) if t in ONLY else ""
+        only = (" AND " + SEND_ONLY[t]) if t in SEND_ONLY else ""
         rows = con.execute('SELECT %s FROM "%s" WHERE updated_at >= ?%s ORDER BY updated_at' % (",".join('"%s"' % c for c in cols), t, only),
                            (since or "",)).fetchall()
         if rows:
             g = cols.index("geom") if "geom" in cols else -1
             out[t] = {"cols": cols, "rows": [[_gpkg.blob_to_geojson(v) if i == g and v is not None else v for i, v in enumerate(r)] for r in rows]}
             stamp = max(stamp, max(r[cols.index("updated_at")] for r in rows))
-    return {"since": since, "stamp": stamp, "tables": out, "plants": 1}   # plants: this computer shares Lite's plants
+    return {"since": since, "stamp": stamp, "tables": out, "plants": 2}   # plants: 1 shares Lite's plants, 2 also sends lines and points for its map
 
 
 def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
@@ -148,8 +151,8 @@ def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
             rec = dict(zip(cols, vals))
             if not isinstance(rec["uid"], str) or not _book.CLIENT_UID.match(rec["uid"]):
                 continue
-            if t == "spots" and rec.get("layer") != "plant_spot" or t == "events" and rec.get("subject_type") != "planting":
-                continue   # only plant points and plant notes come this way
+            if t in TAKE and not TAKE[t](rec):
+                continue   # from a phone only plant points and plant notes come this way
             if "geom" in rec:
                 try:
                     rec["geom"] = _gpkg.make_blob(_gpkg.geojson_to_wkb(rec["geom"])) if isinstance(rec["geom"], dict) else None

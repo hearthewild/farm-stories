@@ -2,6 +2,16 @@
 
 ## Next
 
+- **Lite: a map of the plants.** On **Plants**, tap **Map**: each plant on the farm's map with its name (and how
+  many), the plots, pipes, tanks and valves drawn on the computer, a key, and **☰** to choose what shows. Tap a plant
+  to open it. The phone only looks at the computer's lines and points; it never sends them back.
+- **Lite: by year, any year.** Money, Work and Harvest have **Month**, **Year** and **All time**; tap the year to pick
+  any year, and a year lists each month (tap one to open it).
+- **Lite: Excel.** **📊 Excel** on Money, Work, Harvest and Plants shares the time shown as one .xlsx file, a sheet
+  each for money, work, harvests and plants, headings in the phone's language. Opens in Excel and Google Sheets.
+- **Lite: saving a plant's spot.** The button is now **📍 Save this spot**; the keyboard closes and a box says
+  "Taking your location…" with the seconds and a Cancel. Lite's forms now scroll above the keyboard, so the spot
+  button and Save are no longer hidden under it.
 - **Plants in Lite.** A new **Plants** tab, and **+ Plant** on Today: what was planted, how many (one tree or a
   group like 200 coffee), the day, the plot, and if wanted the spot where you stand. Open a plant to add a note, or
   say it died or was taken out, and why. A phone that syncs with a computer shares its plants both ways: the

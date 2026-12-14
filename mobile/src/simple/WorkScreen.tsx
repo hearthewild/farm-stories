@@ -1,5 +1,6 @@
 // Work and wages, Simple mode: the people who work, what each is owed, a tap to pay them, and the days worked. A day's
 // pay is their day wage × the days unless typed, the wage agreed on that day (a late entry pays right), as on the computer.
+import { ExcelButton } from './ExcelButton'
 import { useState } from 'react'
 import { Alert, Modal, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -7,7 +8,7 @@ import { today } from '../ui/formBits'
 import { dayName, money, useT } from '../i18n/index.ts'
 import { taskName } from '../i18n/names'
 import { WORK_TASKS } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll } from './bits'
 import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, workDays, type Person } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -47,6 +48,11 @@ export function WorkScreen() {
         ))}
       </Card>
       <MonthPick c={c} month={month} set={setMonth} />
+      <ExcelButton period={month} />
+      {month.length === 4 && <YearMonths c={c} year={month} pick={setMonth} say={(a, b) => {
+        const x = totals(a, b).work
+        return x.days ? { right: money(x.pay), sub: `${t('days_worked')}: ${x.days}` } : null
+      }} />}
       <Card c={c}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Big c={c} label={t('days_worked')} value={String(w.days)} />
@@ -74,7 +80,7 @@ function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void
   return (
     <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+        <SheetScroll>{children}</SheetScroll>
       </SafeAreaView>
     </Modal>
   )

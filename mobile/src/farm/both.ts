@@ -4,9 +4,10 @@ import type { FarmDb, Val } from './store.ts'
 import { geoToHex, hexToGeo } from './geom.ts'
 
 export const SIMPLE_TABLES = ['workers', 'work_days', 'harvest_lots', 'expenses'] as const
-// Lite's plants (docs/studies/LITE-PLANTS.md): only plant points and plant notes of the shared tables travel
-export const PLANT_TABLES = ['species', 'areas', 'spots', 'plantings', 'events'] as const
-const ONLY: Record<string, string> = { spots: "layer = 'plant_spot'", events: "subject_type = 'planting'" }
+// Lite's plants (docs/studies/LITE-PLANTS.md). The phone sends only plant points and plant notes of the shared tables;
+// it takes the computer's lines and other points too (valves, tanks), only to show on Lite's map.
+export const PLANT_TABLES = ['species', 'areas', 'spots', 'plantings', 'events', 'lines'] as const
+const ONLY: Record<string, string> = { spots: "layer = 'plant_spot'", events: "subject_type = 'planting'", lines: '0' }
 const TABLES: readonly string[] = [...SIMPLE_TABLES, ...PLANT_TABLES]
 export type Batch = { since: string; stamp: string; tables: Record<string, { cols: string[]; rows: Val[][] }> }
 
@@ -40,7 +41,7 @@ export function take(db: FarmDb, got: Batch): { added: number; changed: number; 
         const vals = idx.map((i) => row[i] ?? null)
         const rec = Object.fromEntries(cols.map((c, i) => [c, vals[i]]))
         if (typeof rec.uid !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(rec.uid)) continue
-        if ((t === 'spots' && rec.layer !== 'plant_spot') || (t === 'events' && rec.subject_type !== 'planting')) continue
+        if (t === 'events' && rec.subject_type !== 'planting') continue
         const g = cols.indexOf('geom')
         if (g >= 0) {
           const geo = vals[g] as unknown

@@ -356,10 +356,10 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
 async function syncFarm(base: string, code: string, farmName: string, onStep: (s: string) => void): Promise<void> {
   onStep('Sharing money, work, harvests and plants…')
-  // Until a computer has said it shares plants, each sync sends and takes everything: a computer
+  // Until a computer has said it shares plants and its map (plants: 2), each sync sends and takes everything: a computer
   // updated later then gets this phone's plants, and this phone gets the plants the computer already had.
   // Both sides keep what they have and take only newer changes, so sending all again changes nothing else.
-  const whole = getSetting('farm_plants') !== 'yes'
+  const whole = getSetting('farm_plants') !== '2'
   const fetchTheirs = () => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(whole ? '' : getSetting('farm_pulled') ?? '')}`, code, {}, 60000)
   try {
     // A phone with no farm yet asks first, so an older computer or a worker's phone never gets an empty farm.
@@ -373,7 +373,7 @@ async function syncFarm(base: string, code: string, farmName: string, onStep: (s
     const theirs = first ?? await fetchTheirs()
     take(db, theirs)
     setSetting('farm_pulled', theirs.stamp)
-    if (theirs.plants) setSetting('farm_plants', 'yes')
+    if (theirs.plants) setSetting('farm_plants', String(theirs.plants))
     setSetting('farm_shared', 'yes')
     farmChanged()
   } catch (e) {
