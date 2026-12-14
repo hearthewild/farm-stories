@@ -2,6 +2,10 @@
 
 ## Next
 
+- **WhatsApp setup checks itself.** Saving the token (or turning on answering) links the WhatsApp account to your Meta
+  app if Meta left it out, and says so under Save. When Meta refuses an answer (an unverified business, a number not
+  added as a recipient, an expired token) or the farm can't answer a message, WhatsApp's settings show it under
+  **What went wrong lately**, with what to do. Before, both were invisible.
 - Privacy policy: lists the farm assistant's services (Claude, Sarvam, Meta for WhatsApp). WhatsApp setup steps rewritten
   from a real run through Meta's current dashboard, including publishing the Meta app.
 

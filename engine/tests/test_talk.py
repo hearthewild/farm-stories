@@ -185,6 +185,101 @@ class WhatsAppTest(unittest.TestCase):
         ms = whatsapp.messages(json.loads(json.dumps(payload)))
         self.assertEqual([(m["from"], m["_name"]) for m in ms], [("919876543210", "Ravi K")])
 
+    def graph(self, subscribed, post_ok=True):
+        """A fake Graph API: the token manages WABA 555000111 holding phone 123456789; app 777000222 is ours."""
+        calls = []
+
+        def send(url, headers, body):
+            calls.append(("POST" if body is not None else "GET", url.split("/v27.0/", 1)[1]))
+            assert headers["Authorization"] == "Bearer EAAG" + "x" * 40
+            if url.split("?")[0].endswith("/debug_token"):
+                return 200, {"data": {"app_id": "777000222", "is_valid": True, "granular_scopes": [
+                    {"scope": "whatsapp_business_messaging", "target_ids": ["999000333", "555000111"]}]}}
+            if "/999000333/phone_numbers" in url:
+                return 200, {"data": [{"id": "1111111111"}]}
+            if "/555000111/phone_numbers" in url:
+                return 200, {"data": [{"id": "123456789"}]}
+            if url.endswith("/555000111/subscribed_apps") and body is None:
+                return 200, {"data": [{"whatsapp_business_api_data": {"id": i, "name": "x"}} for i in subscribed]}
+            if url.endswith("/555000111/subscribed_apps"):
+                return (200, {"success": True}) if post_ok else (400, {"error": {"code": 200, "message": "Permissions error"}})
+            raise AssertionError(url)
+        return send, calls
+
+    def test_linking_the_account_when_meta_left_it_out(self):
+        send, calls = self.graph(subscribed=["111222333"])       # only Meta's own "WA DevX" app
+        s = whatsapp.check_link(self.con, send)
+        self.assertTrue(s["link"]["ok"])
+        self.assertIn("just linked", s["link"]["text"])
+        self.assertIn(("POST", "555000111/subscribed_apps"), calls)
+        self.assertNotIn("555000111", json.dumps(s))               # Meta's ids aren't shown
+
+    def test_not_linking_again_when_already_linked(self):
+        send, calls = self.graph(subscribed=["111222333", "777000222"])
+        s = whatsapp.check_link(self.con, send)
+        self.assertEqual(s["link"]["text"], "Linked to your Meta app.")
+        self.assertFalse([c for c in calls if c[0] == "POST"])
+
+    def test_the_waba_the_owner_gave_and_a_refused_link(self):
+        whatsapp.save_settings(self.con, {"waba_id": "555000111"})
+        send, calls = self.graph(subscribed=[], post_ok=False)
+        s = whatsapp.check_link(self.con, send)
+        self.assertFalse(s["link"]["ok"])
+        self.assertIn("Permissions error", s["link"]["text"])
+        self.assertFalse([c for c in calls if "phone_numbers" in c[1]])   # no need to look for it
+        self.assertTrue(whatsapp.wants_link({"on": True}) and not whatsapp.wants_link({"on": False}))
+
+    def test_a_failed_status_is_kept_and_shown(self):
+        payload = {"entry": [{"changes": [{"value": {"statuses": [
+            {"id": "wamid.9", "status": "sent", "recipient_id": "919876543210"},
+            {"id": "wamid.9", "status": "failed", "timestamp": "1797220800", "recipient_id": "919876543210",
+             "errors": [{"code": 131031, "title": "Business Account locked", "message": "Business Account locked"}]}]}}]}]}
+        self.assertEqual(whatsapp.note_failures(self.con, payload), 1)
+        p = whatsapp.settings(self.con)["problems"]
+        self.assertEqual([(x["code"], x["title"]) for x in p], [(131031, "Business Account locked")])
+        self.assertIn("Security Center", p[0]["hint"])
+        self.assertTrue(p[0]["at"].startswith("2026-12-14"))
+        raw = self.con.execute("SELECT value FROM farm_meta WHERE key='whatsapp'").fetchone()[0]
+        self.assertNotIn("98765", raw.split('"problems"')[1])     # never the number
+        for i in range(7):
+            whatsapp.problem(self.con, "engine", "Farm Stories couldn't answer: ring 919876543210 (%d)" % i)
+        p = whatsapp.settings(self.con)["problems"]
+        self.assertEqual(len(p), whatsapp.KEEP)
+        self.assertEqual(p[0]["title"], "Farm Stories couldn't answer: ring … (6)")   # newest first, number taken out
+        self.assertEqual(whatsapp.save_settings(self.con, {"forget_problems": True})["problems"], [])
+
+    def test_the_webhook_keeps_failures_even_when_not_answering(self):
+        import threading
+        path = self.con.execute("PRAGMA database_list").fetchone()[2]
+        whatsapp.save_settings(self.con, {"on": False})
+
+        class Sync:
+            lock = threading.Lock()
+            def _con(self):  # noqa: E301
+                return sqlite3.connect(path)
+            def write(self, fn, *a):  # noqa: E301
+                c = self._con()
+                try:
+                    return fn(c, *a)
+                finally:
+                    c.close()
+        raw = json.dumps({"entry": [{"changes": [{"value": {"statuses": [{"status": "failed", "errors": [
+            {"code": 131030, "title": "Recipient phone number not in allowed list"}]}]}}]}]}).encode()
+        sig = "sha256=" + hmac.new(b"ab" * 16, raw, hashlib.sha256).hexdigest()
+        self.assertEqual(whatsapp.receive(Sync(), raw, "sha256=" + "0" * 64), 401)
+        self.assertEqual(whatsapp.settings(self.con)["problems"], [])
+        self.assertEqual(whatsapp.receive(Sync(), raw, sig), 200)
+        self.assertEqual([p["code"] for p in whatsapp.settings(self.con)["problems"]], [131030])
+
+    def test_a_refused_send_is_noted(self):
+        noted = []
+        m = whatsapp.Meta(self.con, send=lambda u, h, b: (400, {"error": {"code": 131030, "message": "(#131030) Recipient phone number not in allowed list"}}),
+                          note=lambda code, title: noted.append((code, title)))
+        m.text("919876543210", "hello")
+        self.assertEqual(noted, [(131030, "(#131030) Recipient phone number not in allowed list")])
+        whatsapp.problem(self.con, *noted[0])
+        self.assertIn("API Setup", whatsapp.settings(self.con)["problems"][0]["hint"])
+
 
 
 

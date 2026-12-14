@@ -58,15 +58,22 @@ You need, from Meta (developers.facebook.com, your own account; checked 14 Dec 2
    subscribed already.
 7. **Publish** the app (the Publish page). Until it is published, Meta delivers only the dashboard's test webhooks,
    not real messages, not even yours. Publishing doesn't list the app anywhere; it lets messages through.
-8. **Link the WhatsApp account to your app.** The dashboard may link the test account only to Meta's own
-   "WA DevX Webhook Events" app, and then no message reaches you. Check and link with your token:
-   `GET` then `POST https://graph.facebook.com/v27.0/<Messaging account ID>/subscribed_apps` (or Graph API Explorer).
+8. **Link the WhatsApp account to your app: Farm Stories does this itself.** The dashboard may link the test account
+   only to Meta's own "WA DevX Webhook Events" app, and then no message reaches you. Each time you save a token (or
+   tick **Answer WhatsApp messages**), Farm Stories finds the WhatsApp Business account behind the phone number id,
+   checks that your app is in its `subscribed_apps`, links it if not, and says so under Save: **✅ Linked to your Meta
+   app**, or what Meta said. If it can't find the account, paste the **WhatsApp Business account id** (API Setup,
+   above the phone number id) into **Messaging account id** and Save again.
 9. **Verify the business** (Security Center). A new, unverified business portfolio is "Account Restricted": messages
-   arrive, but Meta refuses the answers ("Business Account locked", error 131031), even on the test number.
+   arrive, but Meta refuses the answers ("Business Account locked", error 131031), even on the test number. Farm
+   Stories shows each refusal under **What went wrong lately** in its WhatsApp settings, with what to do (131031:
+   verify the business; 131030: add the number as a recipient in API Setup; 190: the token expired).
 
 In Farm Stories: **Farm › Farm assistant**, press **Turn on the farm assistant**, then the small **Settings** link
 under the message box. In its **WhatsApp** part paste the phone number id, token and app secret, choose a verify
-token (any phrase, no spaces), Save, then tick **Answer WhatsApp messages**. Add each person who may message the farm, with their number:
+token (any phrase, no spaces), Save, then tick **Answer WhatsApp messages**. Under Save you see whether the WhatsApp
+account is linked to your Meta app; below it, **What went wrong lately**: Meta's refusals and the farm's own errors
+(a code, what it means and when; never the message or the number). Add each person who may message the farm, with their number:
 - **Worker**: tells the farm what happened (work, bills, harvests); isn't told about the farm's money; can't switch.
   When the owner has turned on **Workers' entries wait for my OK** (docs/ROLES.md), a worker's **Save** sends the bill,
   work day or harvest to the owner instead, and WhatsApp answers "⏳ Sent to the owner for their OK". Tick **trusted**
@@ -81,7 +88,8 @@ Not yet: photos of bills (coming), spoken replies, morning reminders.
 ## For developers
 
 `engine/farmstories/talk.py` (the assistant: `records()`, `say()`, `save()`), `speech.py` (Sarvam, Whisper),
-`whatsapp.py` (webhook check and signature, Graph API media and replies). Routes: `GET /talk`, `POST /talk` `{text}`,
+`whatsapp.py` (webhook check and signature, Graph API media and replies, `check_link()` for subscribed_apps,
+failed statuses and errors kept in farm_meta `whatsapp.problems`). Routes: `GET /talk`, `POST /talk` `{text}`,
 `POST /talk/voice` (raw audio, its type in Content-Type), `POST /talk/save` `{msg, which?, drop?}`,
 `POST /talk/forget`, `POST /talk/settings`, `GET|POST /whatsapp/settings`, `POST /whatsapp/people`, and
 `GET|POST /whatsapp/webhook` (Meta's; no pairing code: the verify token and the app secret's signature are the check).

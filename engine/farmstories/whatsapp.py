@@ -11,13 +11,19 @@ A message (text, or a voice note heard by speech.py) goes to the assistant (talk
 WhatsApp, with "Save" and "Don't save" buttons when entries were drafted. Typing yes/1 or no/2 works too. Messages
 are between the farm, Meta and the services the farm chose; Farm Stories itself keeps nothing elsewhere.
 
-farm_meta 'whatsapp': {"phone_id", "token": <sealed>, "secret": <sealed>, "verify", "on",
-                       "people": {"919876543210": {"name": "Ravi", "can": "work" | "all"}}}
+farm_meta 'whatsapp': {"phone_id", "token": <sealed>, "secret": <sealed>, "verify", "on", "waba_id" (optional),
+                       "people": {"919876543210": {"name": "Ravi", "can": "work" | "all"}},
+                       "link": {"ok", "text", "at"}, "problems": [{"code", "title", "at"}]}
+"link" is the last check that Meta sends this WhatsApp account's messages to the farm's own app (check_link(), run
+when the token is saved or answering is turned on). "problems" are the last few things that went wrong: Meta's
+refusals (a failed status in the webhook, or an error when sending) and the engine's own errors, which used to be
+printed where nobody could read them. Never message text, numbers or Meta's ids: a code, a title, when.
 A "work" person can tell the farm what happened and send bills; only "all" may ask about money and switches.
 """
 from __future__ import annotations
 
 import contextlib
+import datetime as _dt
 import hashlib
 import hmac
 import json
@@ -25,6 +31,7 @@ import re
 import sqlite3
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -34,6 +41,21 @@ GRAPH = "https://graph.facebook.com/v27.0"
 YES = re.compile(r"^\s*(1|y|yes|ok|okay|save|haan|ha|aam|aama|sari|howdu|houdu|ஆம்|சரி|ಹೌದು)\s*[.!]*\s*$", re.I)
 NO = re.compile(r"^\s*(2|n|no|don'?t|dont|drop|cancel|illa|venda|beda|வேண்டாம்|ಬೇಡ)\s*[.!]*\s*$", re.I)
 Send = Callable[[str, Dict[str, str], Optional[bytes]], Tuple[int, Any]]
+KEEP = 5      # problems kept
+# Meta's error codes the owner can do something about, in plain words.
+HINTS = {
+    131031: "Meta has locked the business account: verify your business in Meta's Security Center "
+            "(Business settings › Security Center). Until then Meta refuses every answer, even on the test number.",
+    131030: "That number isn't allowed yet: add it as a recipient in Meta's API Setup (the test number only "
+            "answers numbers added there).",
+    131047: "More than 24 hours since that person last wrote: WhatsApp lets the farm answer only within a day of "
+            "their message.",
+    131026: "WhatsApp couldn't deliver to that number (not on WhatsApp, or an old app).",
+    190: "The access token has expired or was revoked: make a new one in Meta (a system user's token doesn't "
+         "expire) and paste it here.",
+    "link": "Meta isn't sending this WhatsApp account's messages to your app. Save a new token, or add the "
+            "Messaging account id below, and Farm Stories links it again.",
+}
 
 
 def _meta(con: sqlite3.Connection) -> Dict[str, Any]:
@@ -49,6 +71,49 @@ def _put(con: sqlite3.Connection, v: Dict[str, Any]) -> None:
     con.commit()
 
 
+def _now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _plain(text: Any) -> str:
+    """A title safe to keep: long digit runs (phone numbers, Meta's ids) are taken out, and it's kept short."""
+    return re.sub(r"\+?\d[\d ]{5,}\d", "…", str(text or "")).strip()[:200]
+
+
+def problem(con: sqlite3.Connection, code: Any, title: str, at: Optional[str] = None) -> None:
+    """Keep one thing that went wrong (the last KEEP), for WhatsApp's settings."""
+    s = _meta(con)
+    ps = [p for p in (s.get("problems") or []) if isinstance(p, dict)]
+    ps.append({"code": code if isinstance(code, int) else _plain(code)[:40], "title": _plain(title), "at": at or _now()})
+    s["problems"] = ps[-KEEP:]
+    _put(con, s)
+
+
+def failures(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Meta's refusals in a webhook call: statuses 'failed', with their errors' code and title (nothing else)."""
+    out = []
+    for e in payload.get("entry") or []:
+        for ch in e.get("changes") or []:
+            for st in (ch.get("value") or {}).get("statuses") or []:
+                if st.get("status") != "failed":
+                    continue
+                try:
+                    at = _dt.datetime.fromtimestamp(int(st.get("timestamp")), _dt.timezone.utc).isoformat().replace("+00:00", "Z")
+                except (TypeError, ValueError, OverflowError):
+                    at = _now()
+                for err in st.get("errors") or [{}]:
+                    out.append({"code": err.get("code") if isinstance(err.get("code"), int) else "?",
+                                "title": err.get("title") or err.get("message") or "Meta didn't deliver an answer", "at": at})
+    return out
+
+
+def note_failures(con: sqlite3.Connection, payload: Dict[str, Any]) -> int:
+    fs = failures(payload)
+    for f in fs:
+        problem(con, f["code"], f["title"], f["at"])
+    return len(fs)
+
+
 def _digits(n: str) -> str:
     d = re.sub(r"\D", "", str(n or ""))
     if not 8 <= len(d) <= 15:
@@ -60,6 +125,8 @@ def settings(con: sqlite3.Connection) -> Dict[str, Any]:
     s = _meta(con)
     return {"phone_id": s.get("phone_id") or "", "has_token": bool(s.get("token")), "has_secret": bool(s.get("secret")),
             "verify": s.get("verify") or "", "on": bool(s.get("on") and s.get("token") and s.get("secret")),
+            "has_waba": bool(s.get("waba_id")), "link": s.get("link") or None,
+            "problems": [{**p, "hint": HINTS.get(p.get("code"), "")} for p in reversed(s.get("problems") or [])],
             "people": [{"number": "+" + k, **v} for k, v in sorted((s.get("people") or {}).items())]}
 
 
@@ -85,10 +152,22 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, An
         if v and not re.match(r"^[\w.-]{8,80}$", v):
             raise ValueError("the verify token is 8 or more letters and numbers you choose")
         s["verify"] = v
+    if "waba_id" in body:
+        w = str(body.get("waba_id") or "").strip()
+        if w and not re.match(r"^\d{6,30}$", w):
+            raise ValueError("the WhatsApp Business account id is the long number under API Setup (Messaging account)")
+        s["waba_id"] = w
     if "on" in body:
         s["on"] = body.get("on") is True
+    if body.get("forget_problems"):
+        s["problems"] = []
     _put(con, s)
     return settings(con)
+
+
+def wants_link(body: Dict[str, Any]) -> bool:
+    """Saving these checks the link to Meta (check_link) afterwards."""
+    return bool(body.get("token") or body.get("waba_id") or body.get("on") is True)
 
 
 def add_person(con: sqlite3.Connection, number: str, name: str, can: str = "work", trusted: bool = False) -> Dict[str, Any]:
@@ -139,18 +218,79 @@ def _http(method: str, url: str, headers: Dict[str, str], body: Optional[bytes])
             if "json" in (r.headers.get("Content-Type") or ""):
                 return r.status, json.loads(raw)
             return r.status, raw
-    except urllib.error.HTTPError as ex:
-        return ex.code, None
+    except urllib.error.HTTPError as ex:      # Meta says why in a JSON body: {"error": {"code", "message"}}
+        try:
+            return ex.code, json.loads(ex.read() or b"null")
+        except ValueError:
+            return ex.code, None
+    except (urllib.error.URLError, OSError) as ex:
+        return 0, {"error": {"code": "network", "message": "couldn't reach Meta (%s)" % getattr(ex, "reason", ex)}}
+
+
+def _error(st: int, body: Any) -> Tuple[Any, str]:
+    e = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+    return (e.get("code") if e.get("code") is not None else st), (e.get("message") or "Meta answered %s" % st)
 
 
 class Meta:
     """Talking to the Graph API with the farm's token."""
 
-    def __init__(self, con: sqlite3.Connection, send: Optional[Send] = None):
+    def __init__(self, con: sqlite3.Connection, send: Optional[Send] = None,
+                 note: Optional[Callable[[Any, str], None]] = None):
         s = _meta(con)
         self.phone_id = s.get("phone_id") or ""
+        self.waba_id = s.get("waba_id") or ""
         self.token = _controls._unseal(s["token"]) if s.get("token") else ""
         self.send = send or (lambda url, h, b: _http("POST" if b is not None else "GET", url, h, b))
+        self.note = note           # told when Meta refuses a message we send (code, title)
+
+    def _message(self, body: Dict[str, Any]) -> None:
+        st, r = self.send("%s/%s/messages" % (GRAPH, self.phone_id), self._h(), json.dumps(body).encode())
+        if st != 200 and self.note:
+            self.note(*_error(st, r))
+
+    def link(self) -> Dict[str, Any]:
+        """Make sure Meta sends this WhatsApp account's messages to the farm's own app.
+
+        The WhatsApp Business account (WABA) is the one the owner gave, or the one the token may manage that holds
+        the phone number id (debug_token, then <waba>/phone_numbers). Its subscribed_apps must list our app (the
+        token's); if not, POST subscribes it. Meta's dashboard sometimes links a new test account only to its own
+        "WA DevX Webhook Events" app, and then no real message ever arrives. Returns {"ok", "text"}.
+        """
+        if not self.token or not self.phone_id:
+            return {"ok": False, "text": "Save the phone number id and an access token first."}
+        get = lambda path: self.send("%s/%s" % (GRAPH, path), self._h(False), None)   # noqa: E731
+        st, dbg = get("debug_token?input_token=" + urllib.parse.quote(self.token))
+        info = dbg.get("data") if st == 200 and isinstance(dbg, dict) and isinstance(dbg.get("data"), dict) else {}
+        if info and info.get("is_valid") is False:
+            return {"ok": False, "code": 190, "text": "Meta says the access token isn't valid (expired?)."}
+        app_id = str(info.get("app_id") or "")
+        waba = self.waba_id
+        if not waba:
+            ids = []
+            for g in info.get("granular_scopes") or []:
+                if str(g.get("scope") or "").startswith("whatsapp_business_"):
+                    ids += [str(i) for i in g.get("target_ids") or [] if str(i) not in ids]
+            for w in ids:
+                st, nums = get("%s/phone_numbers?fields=id" % w)
+                if st == 200 and isinstance(nums, dict) and any(str(n.get("id")) == self.phone_id for n in nums.get("data") or []):
+                    waba = w
+                    break
+            if not waba:
+                return {"ok": False, "code": "link", "text": "Couldn't find the WhatsApp Business account for this "
+                        "phone number id with this token: add the Messaging account id (API Setup) below."}
+        st, subs = get("%s/subscribed_apps" % waba)
+        if st != 200:
+            code, title = _error(st, subs)
+            return {"ok": False, "code": code, "text": "Couldn't check the link to your Meta app: %s" % _plain(title)}
+        apps = [str((a.get("whatsapp_business_api_data") or a).get("id") or "") for a in (subs or {}).get("data") or []]
+        if app_id and app_id in apps:
+            return {"ok": True, "text": "Linked to your Meta app."}
+        st, r = self.send("%s/%s/subscribed_apps" % (GRAPH, waba), self._h(), b"{}")
+        if st == 200 and isinstance(r, dict) and r.get("success") is True:
+            return {"ok": True, "text": "Linked to your Meta app (Farm Stories just linked it)."}
+        code, title = _error(st, r)
+        return {"ok": False, "code": code, "text": "Couldn't link the WhatsApp account to your Meta app: %s" % _plain(title)}
 
     def _h(self, json_body: bool = True) -> Dict[str, str]:
         h = {"Authorization": "Bearer " + self.token}
@@ -168,15 +308,28 @@ class Meta:
         return bytes(data), info.get("mime_type") or "audio/ogg"
 
     def text(self, to: str, body: str) -> None:
-        self.send("%s/%s/messages" % (GRAPH, self.phone_id), self._h(), json.dumps({
+        self._message({
             "messaging_product": "whatsapp", "recipient_type": "individual", "to": to, "type": "text",
-            "text": {"preview_url": False, "body": body[:4096]}}).encode())
+            "text": {"preview_url": False, "body": body[:4096]}})
 
     def buttons(self, to: str, body: str, buttons: List[Tuple[str, str]]) -> None:
-        self.send("%s/%s/messages" % (GRAPH, self.phone_id), self._h(), json.dumps({
+        self._message({
             "messaging_product": "whatsapp", "recipient_type": "individual", "to": to, "type": "interactive",
             "interactive": {"type": "button", "body": {"text": body[:1024]}, "action": {"buttons": [
-                {"type": "reply", "reply": {"id": i[:256], "title": t[:20]}} for i, t in buttons[:3]]}}}).encode())
+                {"type": "reply", "reply": {"id": i[:256], "title": t[:20]}} for i, t in buttons[:3]]}}})
+
+
+def record_link(con: sqlite3.Connection, r: Dict[str, Any]) -> Dict[str, Any]:
+    s = _meta(con)
+    s["link"] = {"ok": bool(r.get("ok")), "text": _plain(r.get("text")), "at": _now(),
+                 **({"hint": HINTS[r["code"]]} if not r.get("ok") and r.get("code") in HINTS else {})}
+    _put(con, s)
+    return settings(con)
+
+
+def check_link(con: sqlite3.Connection, send: Optional[Send] = None) -> Dict[str, Any]:
+    """Check (and make) the link to Meta, and keep the result: settings() after."""
+    return record_link(con, Meta(con, send).link())
 
 
 # ------------------------------------------------------------------ a message arrives
@@ -293,23 +446,31 @@ def receive(sync: Any, raw: bytes, signature: str) -> int:
         on = settings(con)["on"]
     finally:
         con.close()
-    if not on:
-        return 200
     try:
         payload = json.loads(raw)
     except ValueError:
         return 400
+    if failures(payload):           # Meta refused an answer: kept for WhatsApp's settings
+        sync.write(note_failures, payload)
+    if not on:
+        return 200
+
+    def note(code: Any, title: str) -> None:
+        try:
+            sync.write(problem, code, title)
+        except Exception as ex:  # noqa: BLE001 - noting a problem never stops the answer
+            print("whatsapp: %s" % ex)
 
     def work() -> None:
         for m in messages(payload):
             try:
                 c = sync._con()
                 try:
-                    handle(c, m, Meta(c), lock=sync.lock)   # the AI is asked without holding the farm's lock
+                    handle(c, m, Meta(c, note=note), lock=sync.lock)   # the AI is asked without holding the farm's lock
                 finally:
                     c.close()
             except Exception as ex:  # noqa: BLE001 - one bad message never stops the others
-                print("whatsapp: %s" % ex)
+                note("engine", "Farm Stories couldn't answer a message: %s" % ex)
     threading.Thread(target=work, daemon=True).start()
     return 200
 
@@ -365,7 +526,15 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
         return True
     try:
         if path == "/whatsapp/settings":
-            h._send(200, sync.write(save_settings, body))
+            out = sync.write(save_settings, body)
+            if wants_link(body) and out["has_token"]:     # Meta is asked without holding the farm's lock
+                c = sync._con()
+                try:
+                    meta = Meta(c)
+                finally:
+                    c.close()
+                out = sync.write(record_link, meta.link())
+            h._send(200, out)
         elif body.get("remove"):
             h._send(200, sync.write(remove_person, str(body.get("number") or "")))
         else:

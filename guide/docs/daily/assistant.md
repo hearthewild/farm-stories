@@ -32,5 +32,9 @@ worker can tell the farm what happened; only the owner or a partner can ask abou
 it up needs a WhatsApp Business number from Meta: the steps are in
 [the assistant's notes](https://github.com/hearthewild/farm-stories/blob/main/docs/ASSISTANT.md).
 
+When you save the WhatsApp settings, Farm Stories checks with Meta that the number's messages come to your app (and
+links them if not), and says so under **Save**. If Meta refuses an answer, for example because the business isn't
+verified yet or a number isn't added as a recipient, it shows under **What went wrong lately** with what to do.
+
 !!! note "Workers' entries can wait for you"
     If you have turned on [approvals](../people/approvals.md), a worker's **Save** sends the entry to you first.

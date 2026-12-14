@@ -35,6 +35,11 @@ const STYLE = `
 .tk-set { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
 .tk-set label { display: block; margin: 8px 0; }
 .tk-set input, .tk-set select { width: 100%; max-width: 460px; }
+.tk-link { padding: 8px 10px; border-radius: 10px; background: var(--brand-wash); margin: 8px 0; }
+.tk-link.bad, .tk-probs li { background: var(--warn-wash); color: var(--warn-ink); }
+.tk-probs { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tk-probs li { padding: 8px 10px; border-radius: 10px; }
+.tk-probs small { display: block; opacity: .8; }
 .tk-people li { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
 `
 
@@ -66,11 +71,12 @@ function Bubble({ m, i, busy, act }: { m: TalkMessage; i: number; busy: boolean;
 
 function WhatsAppSetup({ settings }: { settings: Settings }) {
   const [w, setW] = useState<WhatsAppSettings | null>(null)
-  const [f, setF] = useState({ phone_id: '', token: '', secret: '', verify: '' })
+  const [f, setF] = useState({ phone_id: '', token: '', secret: '', verify: '', waba_id: '' })
   const [p, setP] = useState({ number: '', name: '', can: 'work' })
   const [err, setErr] = useState('')
   useEffect(() => { getWhatsApp(settings).then((x) => { setW(x); setF((o) => ({ ...o, phone_id: x.phone_id, verify: x.verify })) }).catch((e: Error) => setErr(e.message)) }, [settings])
-  const run = (fn: () => Promise<WhatsAppSettings>) => { setErr(''); fn().then((x) => { setW(x); setF((o) => ({ ...o, token: '', secret: '' })) }).catch((e: Error) => setErr(e.message)) }
+  const [busy, setBusy] = useState(false)
+  const run = (fn: () => Promise<WhatsAppSettings>) => { setErr(''); setBusy(true); fn().then((x) => { setW(x); setF((o) => ({ ...o, token: '', secret: '', waba_id: '' })) }).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false)) }
   if (!w) return err ? <p className="err">{err}</p> : null
   return (
     <section className="tk-set">
@@ -81,10 +87,28 @@ function WhatsAppSetup({ settings }: { settings: Settings }) {
       <label>Access token<input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} placeholder={w.has_token ? 'Saved (paste a new one to change it)' : 'From Meta'} /></label>
       <label>App secret<input type="password" autoComplete="off" value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} placeholder={w.has_secret ? 'Saved (paste a new one to change it)' : 'App settings › Basic › App secret'} /></label>
       <label>Verify token (you choose it)<input value={f.verify} onChange={(e) => setF({ ...f, verify: e.target.value })} placeholder="any 8+ letters and numbers" /></label>
+      <label>Messaging account id (only if Farm Stories can't find it)<input value={f.waba_id} onChange={(e) => setF({ ...f, waba_id: e.target.value })} placeholder={w.has_waba ? 'Saved (paste another to change it)' : "API Setup › WhatsApp Business account id"} /></label>
       <div className="tk-row">
-        <button className="solid" onClick={() => run(() => saveWhatsApp(settings, { phone_id: f.phone_id, verify: f.verify, ...(f.token ? { token: f.token } : {}), ...(f.secret ? { secret: f.secret } : {}) }))}>Save</button>
-        <label style={{ margin: 0 }}><input type="checkbox" style={{ width: 'auto' }} checked={w.on} disabled={!w.has_token || !w.has_secret} onChange={(e) => run(() => saveWhatsApp(settings, { on: e.target.checked }))} /> Answer WhatsApp messages</label>
+        <button className="solid" disabled={busy} onClick={() => run(() => saveWhatsApp(settings, { phone_id: f.phone_id, verify: f.verify, ...(f.token ? { token: f.token } : {}), ...(f.secret ? { secret: f.secret } : {}), ...(f.waba_id ? { waba_id: f.waba_id } : {}) }))}>Save</button>
+        <label style={{ margin: 0 }}><input type="checkbox" style={{ width: 'auto' }} checked={w.on} disabled={busy || !w.has_token || !w.has_secret} onChange={(e) => run(() => saveWhatsApp(settings, { on: e.target.checked }))} /> Answer WhatsApp messages</label>
+        {busy && <span className="hint">Checking with Meta…</span>}
       </div>
+      {w.link && (
+        <p className={`tk-link${w.link.ok ? '' : ' bad'}`} role="status">{w.link.ok ? '✅ ' : '⚠️ '}{w.link.text}{w.link.hint ? <><br /><small>{w.link.hint}</small></> : null}
+          <small className="hint"> · checked {new Date(w.link.at).toLocaleString()}</small></p>
+      )}
+      {w.problems.length > 0 && (
+        <>
+          <h4>What went wrong lately</h4>
+          <ul className="tk-probs">
+            {w.problems.map((x, i) => (
+              <li key={i}><b>{x.title}</b>{typeof x.code === 'number' ? ` (Meta's error ${x.code})` : ''}
+                <small>{new Date(x.at).toLocaleString()}</small>{x.hint && <small>{x.hint}</small>}</li>
+            ))}
+          </ul>
+          <button className="link" onClick={() => run(() => saveWhatsApp(settings, { forget_problems: true }))}>Clear this list</button>
+        </>
+      )}
       <h4>Who may message the farm</h4>
       <ul className="tk-people">
         {w.people.map((x) => (

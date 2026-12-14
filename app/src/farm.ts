@@ -806,7 +806,8 @@ export type TalkDraft = { kind: 'note' | 'expense' | 'work' | 'harvest' | 'done'
 export type TalkMessage = { role: 'person' | 'assistant'; text: string; at: string; by?: string; heard?: { lang: string | null; by: string }; drafts?: TalkDraft[]; model?: string }
 export type SpeechState = { sarvam: boolean; last4: string; local: boolean; chosen: 'auto' | 'sarvam' | 'local'; uses: 'sarvam' | 'local' | null }
 export type TalkState = { on: boolean; speech: SpeechState; messages: TalkMessage[] }
-export type WhatsAppSettings = { phone_id: string; has_token: boolean; has_secret: boolean; verify: string; on: boolean; people: { number: string; name: string; can: 'work' | 'all'; trusted?: boolean }[] }
+export type WhatsAppProblem = { code: number | string; title: string; at: string; hint: string }
+export type WhatsAppSettings = { phone_id: string; has_token: boolean; has_secret: boolean; verify: string; on: boolean; has_waba: boolean; link: { ok: boolean; text: string; at: string; hint?: string } | null; problems: WhatsAppProblem[]; people: { number: string; name: string; can: 'work' | 'all'; trusted?: boolean }[] }
 const talkPost = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Name': 'This computer' }, body: JSON.stringify(body) })
 export const getTalk = (s: Settings) => call<TalkState>(s, '/talk')
 export const talkSay = (s: Settings, text: string) => call<{ messages: TalkMessage[] }>(s, '/talk', talkPost({ text }))
@@ -816,7 +817,7 @@ export const talkSave = (s: Settings, msg: number, drop = false) => call<{ messa
 export const talkForget = (s: Settings) => call<{ messages: TalkMessage[] }>(s, '/talk/forget', talkPost({}))
 export const talkSettings = (s: Settings, body: { on?: boolean; speech?: string; sarvam_key?: string; forget_sarvam?: boolean }) => call<TalkState>(s, '/talk/settings', talkPost(body))
 export const getWhatsApp = (s: Settings) => call<WhatsAppSettings>(s, '/whatsapp/settings')
-export const saveWhatsApp = (s: Settings, body: Partial<{ phone_id: string; token: string; secret: string; verify: string; on: boolean }>) => call<WhatsAppSettings>(s, '/whatsapp/settings', talkPost(body))
+export const saveWhatsApp = (s: Settings, body: Partial<{ phone_id: string; token: string; secret: string; verify: string; waba_id: string; on: boolean; forget_problems: boolean }>) => call<WhatsAppSettings>(s, '/whatsapp/settings', talkPost(body))
 export const whatsAppPerson = (s: Settings, body: { number: string; name?: string; can?: string; trusted?: boolean; remove?: boolean }) => call<WhatsAppSettings>(s, '/whatsapp/people', talkPost(body))
 
 // ---------------------------------------------------------------- dashboards and reports you arrange (series.py, boards.py)
