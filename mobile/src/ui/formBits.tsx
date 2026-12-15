@@ -1,5 +1,5 @@
 // Small pieces the map's sheets share: a labelled box, a chip, a button, the day stepper, and the GPS and day helpers.
-import { dateIn } from '../i18n/index.ts'
+import { dateIn, t } from '../i18n/index.ts'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
 import type { Palette } from '../theme'
@@ -62,13 +62,13 @@ export async function quickFix(maxAgeSeconds: number, o: FixWait = {}): Promise<
 /** Why there is no fix, in plain words: location not allowed, switched off, or the satellites not found yet. */
 export async function noFixWhy(): Promise<[string, string]> {
   const perm = await Location.getForegroundPermissionsAsync().catch(() => null)
-  if (!perm?.granted) return ['Location is off for Farm Stories', 'Allow it in the phone\'s Settings › Apps › Farm Stories › Location (or Permissions).']
-  if (!(await Location.hasServicesEnabledAsync().catch(() => true))) return ['Location is switched off', 'Turn on Location in the phone\'s quick settings, then try again.']
-  return ['No GPS fix yet', 'The phone is still looking for satellites. Stand in the open with the app on screen and try again: the first fix can take a few minutes on a phone without a SIM or mobile data; after that it is quick.']
+  if (!perm?.granted) return [t('gps_off_t'), t('gps_off_why')]
+  if (!(await Location.hasServicesEnabledAsync().catch(() => true))) return [t('gps_switched_t'), t('gps_switched_why')]
+  return [t('gps_nofix_t'), t('gps_nofix_why')]
 }
 
 /** The words while waiting for the satellites. */
-export const waitingWords = (s: number) => `Looking for satellites… ${s} s. Stay in the open; the first fix can take a minute or two.`
+export const waitingWords = (s: number) => t('gps_waiting', { s })
 
 export function Field({ c, label, ...p }: { c: Palette; label: string } & React.ComponentProps<typeof TextInput>) {
   return (

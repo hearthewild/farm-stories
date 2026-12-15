@@ -31,13 +31,13 @@ export function DayCalendar({ c, open, day, max, onPick, onClose, title }: {
         <Pressable style={{ backgroundColor: c.card, borderRadius: 16, padding: 16, gap: 10 }} onPress={() => {}}>
           <Text style={{ color: c.ink, fontSize: 18, fontWeight: '600' }}>{title ?? t('choose_day')}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Pressable onPress={() => step(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Month before" style={{ padding: 8 }}>
+            <Pressable onPress={() => step(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('month_before')} style={{ padding: 8 }}>
               <Text style={{ color: c.ink, fontSize: 22 }}>‹</Text>
             </Pressable>
-            <Pressable onPress={() => setYears((v) => !v)} accessibilityRole="button" accessibilityLabel="Choose the year" style={{ flex: 1, alignItems: 'center' }}>
+            <Pressable onPress={() => setYears((v) => !v)} accessibilityRole="button" accessibilityLabel={t('choose_year')} style={{ flex: 1, alignItems: 'center' }}>
               <Text style={{ color: c.ink, fontSize: 17 }}>{dateIn(`${y}-${pad(m)}`, { month: 'long' })} <Text style={{ color: c.brand, fontWeight: '600' }}>{y} ▾</Text></Text>
             </Pressable>
-            <Pressable onPress={() => step(1)} disabled={laterOff} hitSlop={10} accessibilityRole="button" accessibilityLabel="Month after" style={{ padding: 8, opacity: laterOff ? 0.3 : 1 }}>
+            <Pressable onPress={() => step(1)} disabled={laterOff} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('month_after')} style={{ padding: 8, opacity: laterOff ? 0.3 : 1 }}>
               <Text style={{ color: c.ink, fontSize: 22 }}>›</Text>
             </Pressable>
           </View>

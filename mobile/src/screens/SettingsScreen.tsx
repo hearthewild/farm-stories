@@ -15,7 +15,7 @@ import { savedLook, setLook, type Look } from '../ui/lookSetting'
 import { SimpleSettings } from '../simple/SimpleSettings'
 import { useMode } from '../simple/useMode'
 
-const LOOKS: [Look, string, string][] = [['auto', '◐', 'Auto'], ['light', '☀︎', 'Light'], ['dark', '☾', 'Dark']]
+const LOOKS: [Look, string, 'look_auto' | 'look_light' | 'look_dark'][] = [['auto', '◐', 'look_auto'], ['light', '☀︎', 'look_light'], ['dark', '☾', 'look_dark']]
 
 function Row({ s, k, v }: { s: ReturnType<typeof appStyles>; k: string; v: string }) {
   return <View style={s.setRow}><Text style={s.setKey}>{k}</Text><Text style={s.setVal} numberOfLines={2}>{v}</Text></View>
@@ -41,21 +41,21 @@ export function SettingsScreen() {
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <View style={[s.top, { justifyContent: 'space-between' }]}>
         <Text style={s.h1} accessibilityRole="header">{t('settings_title')}</Text>
-        <Pressable onPress={() => { if (nav.canGoBack()) nav.goBack(); else router.replace('/') }} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close settings"
+        <Pressable onPress={() => { if (nav.canGoBack()) nav.goBack(); else router.replace('/') }} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('close_settings')}
           style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>{t('done')}</Text></Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
         <SimpleSettings />
         <Rise style={s.card}>
           <Badge icon="🎨" c={c} />
-          <Text style={s.cardTitle}>Look</Text>
-          <Text style={s.hint}>Auto follows the phone, light in the day and dark at night if the phone does so.</Text>
+          <Text style={s.cardTitle}>{t('look_title')}</Text>
+          <Text style={s.hint}>{t('look_hint')}</Text>
           <View style={s.seg}>
             {LOOKS.map(([l, icon, label]) => (
               <Pressable key={l} onPress={() => pick(l)} accessibilityRole="button" accessibilityState={{ selected: look === l }}
                 style={({ pressed }) => [s.segBtn, look === l && s.segOn, pressed && { transform: [{ scale: 0.96 }] }]}>
                 <Text style={[s.segIcon, look === l && s.segTextOn]}>{icon}</Text>
-                <Text style={[s.segText, look === l && s.segTextOn]}>{label}</Text>
+                <Text style={[s.segText, look === l && s.segTextOn]}>{t(label)}</Text>
               </Pressable>
             ))}
           </View>
@@ -85,11 +85,11 @@ export function SettingsScreen() {
             <Text style={[s.markText, { fontSize: 30, color: c.dark ? c.brand : '#f0c674' }]}>❦</Text>
           </View>
           <Text style={{ fontFamily: TITLE, fontSize: 22, color: c.ink, fontWeight: '600' }}>Farm Stories</Text>
-          <Text style={s.hint}>Version {Constants.expoConfig?.version ?? '?'} {PROJECT.stage} · free software (AGPL-3.0)</Text>
+          <Text style={s.hint}>{t('about_version', { v: Constants.expoConfig?.version ?? '?', stage: PROJECT.stage })}</Text>
           <Pressable accessibilityRole="link" onPress={() => Linking.openURL(PROJECT.feedback)} hitSlop={8}>
-            <Text style={[s.hint, { color: c.brand, textDecorationLine: 'underline' }]}>Report a problem or share an idea</Text>
+            <Text style={[s.hint, { color: c.brand, textDecorationLine: 'underline' }]}>{t('report_problem')}</Text>
           </Pressable>
-          <Text style={[s.hint, { textAlign: 'center' }]}>Every plant on your farm has a story.</Text>
+          <Text style={[s.hint, { textAlign: 'center' }]}>{t('tagline')}</Text>
         </Rise>
       </ScrollView>
     </SafeAreaView>

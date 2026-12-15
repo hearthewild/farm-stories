@@ -14,7 +14,7 @@ export function DoneBar() {
   return (
     <InputAccessoryView nativeID={DONE}>
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: c.wash, borderTopWidth: 0.5, borderTopColor: c.rule, paddingHorizontal: 8 }}>
-        <Pressable onPress={() => Keyboard.dismiss()} accessibilityRole="button" accessibilityLabel="Hide the keyboard"
+        <Pressable onPress={() => Keyboard.dismiss()} accessibilityRole="button" accessibilityLabel={t('hide_keyboard')}
           hitSlop={8} style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 10, opacity: pressed ? 0.5 : 1 })}>
           <Text style={{ color: c.brand, fontSize: 17, fontWeight: '600' }}>{t('done')}</Text>
         </Pressable>

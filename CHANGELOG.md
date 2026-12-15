@@ -5,6 +5,8 @@
 - The guide: Lite has its own tab (Lite, on your phone) with five short pages — start here, money/work/harvests, plants and the map (with pictures), diary and backups, and with a computer — in all four languages. Advanced has its own tab, so a Lite reader's menu no longer leads into the computer's pages.
 
 - Lite in Kannada, Tamil and Hindi: Settings, the Diary (its calendar too) and the month names on Money and Work are now in the phone's language. Found while recording the promo video.
+- Lite in Kannada, Tamil and Hindi, the rest: the Diary's writing page (its buttons, starting pages and questions) and the page that reads an entry, the GPS messages ("Location is off", "Looking for satellites…"), the photo messages, and Settings' Look and About parts. Screen readers hear the calendar's buttons in the phone's language too.
+- Diary: today's date no longer disappears from the calendar once you have written that day; the tool row (Photo, Gallery…) keeps its own height; Kannada, Tamil and Hindi letters are no longer pulled apart by wide spacing.
 
 ## 0.9.8 (beta)
 

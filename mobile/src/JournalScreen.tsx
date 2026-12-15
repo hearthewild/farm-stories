@@ -1,7 +1,7 @@
 // The journal on the phone: the farm's diary, read and written offline. Entries go to the computer at the next sync,
 // and the computer's recent entries (the farm's own days too) come back, so the diary reads in the field. Write for any
 // day up to today, add photos, star, change or delete; Markdown and #tags as on the computer.
-import { dateIn, t } from './i18n/index.ts'
+import { dateIn, getLang, t, timeIn } from './i18n/index.ts'
 import { DONE, DoneBar } from './ui/DoneBar'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -20,10 +20,11 @@ const dir = new Directory(Paths.document, 'journal')
 const ICON: Record<string, string> = {
   Weather: '🌦', Heard: '🎧', Seen: '👁', Planted: '🌱', Lost: '🍂', Work: '🛠', Watered: '💧', Harvest: '🧺', Done: '✅', Biodiversity: '🦋',
 }
-const PROMPTS: [string, string][] = [
-  ['🌤 Today on the farm', '# Today on the farm\n\n**Weather:** \n\n**What we did:** \n\n**What we saw:** \n'],
-  ['🚶 A walk round', '# A walk round the farm\n\n- \n- \n\n**To do next:**\n- [ ] '],
-  ['🐞 Trouble spotted', '# Trouble spotted\n\n**Where:** \n**What it looks like:** \n#pests'],
+// a page to start from, in the farmer's language
+const PROMPTS = (): [string, string][] => [
+  [t('diary_p1'), t('diary_p1_body')],
+  [t('diary_p2'), t('diary_p2_body')],
+  [t('diary_p3'), t('diary_p3_body')],
 ]
 // Mon..Sun as one or two letters in the farmer's language (14 Dec 2026 was a Monday)
 const WEEK = () => Array.from({ length: 7 }, (_, i) => dateIn(`2026-12-${14 + i}`, { weekday: 'narrow' }))
@@ -31,7 +32,7 @@ const monthOf = (d: string) => d.slice(0, 7)
 const addMonths = (m: string, n: number) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return dayString(d).slice(0, 7) }
 const addDays = (d: string, n: number) => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return dayString(t) }
 const nice = (d: string, o: Intl.DateTimeFormatOptions) => dateIn(d, o)
-const timeOf = (at: string) => { const t = new Date(at); return isNaN(t.getTime()) ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }
+const timeOf = (at: string) => timeIn(at)
 const plain = (s: string) => s.replace(/^#{1,3}\s+/, '').replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s*)?/, '').replace(/^>\s?/, '')
   .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/(\*\*|__|~~|==|`)/g, '')
 function titleAndRest(text: string): [string, string] {
@@ -118,7 +119,7 @@ function Photos({ e, computer, big, c }: { e: DiaryEntry; computer: { base: stri
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
       {local.map((p) => <Image key={p.uid} source={{ uri: p.path }} style={size} />)}
       {remote.map((m) => computer
-        ? <Image key={m.uid} source={{ uri: `${computer.base}/farm/media/${encodeURIComponent(m.name)}`, headers: { 'X-Farm-Code': computer.code } }} style={size} accessibilityLabel={m.caption ?? 'Photo'} />
+        ? <Image key={m.uid} source={{ uri: `${computer.base}/farm/media/${encodeURIComponent(m.name)}`, headers: { 'X-Farm-Code': computer.code } }} style={size} accessibilityLabel={m.caption ?? t('photo')} />
         : <View key={m.uid} style={[size, s.photoAway]}><Text style={s.faintSmall}>📷 on the computer</Text></View>)}
     </ScrollView>
   )
@@ -148,8 +149,8 @@ function Month({ month, days, day, today, onDay, onMonth, c }: {
           const x = days[d]
           return (
             <Pressable key={d} style={[s.cell, d === day && s.cellOn]} onPress={() => onDay(d)} disabled={d > today}
-              accessibilityLabel={`${nice(d, { weekday: 'long', day: 'numeric', month: 'long' })}${x ? `: ${x.written} written${x.farm ? ", the farm's day" : ''}` : ''}`}>
-              <Text style={[s.cellN, d === today && s.cellToday, !!x?.written && { color: c.brand, fontWeight: '700' }, d > today && { opacity: 0.35 }]}>{+d.slice(8)}</Text>
+              accessibilityLabel={`${nice(d, { weekday: 'long', day: 'numeric', month: 'long' })}${x ? `: ${t('diary_cell_written', { n: x.written })}${x.farm ? t('diary_cell_farm') : ''}` : ''}`}>
+              <Text style={[s.cellN, !!x?.written && { color: c.brand, fontWeight: '700' }, d === today && s.cellToday, d > today && { opacity: 0.35 }]}>{+d.slice(8)}</Text>
               <View style={s.dots}>
                 {!!x?.written && <View style={[s.dot, { backgroundColor: c.brand }]} />}
                 {!!x?.farm && <View style={[s.dot, { borderWidth: 1.2, borderColor: c.dark ? '#b5df6a' : '#3d7a3a' }]} />}
@@ -187,7 +188,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
   }
   const camera = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync()
-    if (!perm.granted) return Alert.alert('Camera permission is needed to take photos.')
+    if (!perm.granted) return Alert.alert(t('camera_needed'))
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
     if (!r.canceled) keep(r.assets[0].uri, false)
   }
@@ -196,7 +197,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
     if (r.canceled) return
     const no = r.assets.map(cannotSend).filter(Boolean)
     for (const a of r.assets) if (!cannotSend(a)) keep(a.uri, a.type === 'video')
-    if (no.length) Alert.alert('Not added', [...new Set(no)].join('\n'))
+    if (no.length) Alert.alert(t('not_added'), [...new Set(no)].join('\n'))
   }
   // a mark around what is chosen, or a line start ("- ", "- [ ] ") where the cursor is
   const wrap = (m: string) => {
@@ -211,7 +212,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
   const empty = !text.trim() && !shots.length && !kept.length && !(entry?.remote?.media.length)
 
   const save = () => {
-    if (empty) return Alert.alert('Write something, or add a photo.')
+    if (empty) return Alert.alert(t('diary_need_text'))
     const keepTime = entry && entry.day === day ? new Date(entry.at) : null
     const when = keepTime && !isNaN(keepTime.getTime()) ? keepTime
       : day === today ? new Date() : new Date(`${day}T20:00:00`)
@@ -221,53 +222,53 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
   }
   const cancel = () => {
     if (text === (entry?.text ?? '') && !shots.length && !drop.length) return onDone(null)
-    Alert.alert('Leave without saving?', undefined, [
-      { text: 'Keep writing', style: 'cancel' },
-      { text: 'Leave', style: 'destructive', onPress: () => { shots.forEach((x) => { try { new File(x.path).delete() } catch { /* gone */ } }); onDone(null) } },
+    Alert.alert(t('diary_leave_q'), undefined, [
+      { text: t('keep_writing'), style: 'cancel' },
+      { text: t('leave'), style: 'destructive', onPress: () => { shots.forEach((x) => { try { new File(x.path).delete() } catch { /* gone */ } }); onDone(null) } },
     ])
   }
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, paddingBottom: Platform.OS === 'android' ? kbH : 0 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[s.rowBetween, s.edHead]}>
-        <Pressable onPress={cancel} hitSlop={10}><Text style={s.link}>Cancel</Text></Pressable>
+        <Pressable onPress={cancel} hitSlop={10}><Text style={s.link}>{t('cancel')}</Text></Pressable>
         <View style={s.dayStep}>
           <Pressable onPress={() => setDay(addDays(day, -1))} hitSlop={10}><Text style={s.nav}>‹</Text></Pressable>
-          <Text style={s.dayText}>{day === today ? 'Today' : nice(day, { weekday: 'short', day: 'numeric', month: 'short' })}</Text>
+          <Text style={s.dayText}>{day === today ? t('today') : nice(day, { weekday: 'short', day: 'numeric', month: 'short' })}</Text>
           <Pressable onPress={() => setDay(addDays(day, 1))} disabled={day >= today} hitSlop={10}><Text style={[s.nav, day >= today && { opacity: 0.3 }]}>›</Text></Pressable>
         </View>
-        <Pressable onPress={save} style={({ pressed }) => [s.saveSmall, pressed && s.pressed]}><Text style={s.saveText}>Save</Text></Pressable>
+        <Pressable onPress={save} style={({ pressed }) => [s.saveSmall, pressed && s.pressed]}><Text style={s.saveText}>{t('save')}</Text></Pressable>
       </View>
-      {day !== today && <Text style={[s.faintSmall, { paddingHorizontal: 16 }]}>Written up later, for {nice(day, { weekday: 'long', day: 'numeric', month: 'long' })}.</Text>}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tools} keyboardShouldPersistTaps="always">
-        <Pressable style={s.tool} onPress={camera}><Text style={s.toolText}>📷 Photo</Text></Pressable>
-        <Pressable style={s.tool} onPress={gallery}><Text style={s.toolText}>🖼 Gallery</Text></Pressable>
+      {day !== today && <Text style={[s.faintSmall, { paddingHorizontal: 16 }]}>{t('diary_written_for', { day: nice(day, { weekday: 'long', day: 'numeric', month: 'long' }) })}</Text>}
+      <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false} contentContainerStyle={s.tools} keyboardShouldPersistTaps="always">
+        <Pressable style={s.tool} onPress={camera}><Text style={s.toolText}>{t('diary_photo')}</Text></Pressable>
+        <Pressable style={s.tool} onPress={gallery}><Text style={s.toolText}>{t('diary_gallery')}</Text></Pressable>
         <Pressable style={s.tool} onPress={() => setStarred(!starred)} accessibilityState={{ selected: starred }}><Text style={[s.toolText, starred && { color: '#e5a823' }]}>★</Text></Pressable>
         <Pressable style={s.tool} onPress={() => wrap('**')}><Text style={[s.toolText, { fontWeight: '800' }]}>B</Text></Pressable>
         <Pressable style={s.tool} onPress={() => wrap('*')}><Text style={[s.toolText, { fontStyle: 'italic' }]}>I</Text></Pressable>
-        <Pressable style={s.tool} onPress={() => line('- ')}><Text style={s.toolText}>• List</Text></Pressable>
-        <Pressable style={s.tool} onPress={() => line('- [ ] ')}><Text style={s.toolText}>☐ To do</Text></Pressable>
-        <Pressable style={s.tool} onPress={() => setText(text + (text.endsWith(' ') || !text ? '#' : ' #'))}><Text style={s.toolText}># Tag</Text></Pressable>
+        <Pressable style={s.tool} onPress={() => line('- ')}><Text style={s.toolText}>{t('diary_list')}</Text></Pressable>
+        <Pressable style={s.tool} onPress={() => line('- [ ] ')}><Text style={s.toolText}>{t('diary_todo')}</Text></Pressable>
+        <Pressable style={s.tool} onPress={() => setText(text + (text.endsWith(' ') || !text ? '#' : ' #'))}><Text style={s.toolText}>{t('diary_tag')}</Text></Pressable>
       </ScrollView>
       {!entry && !text && (
         <View style={s.prompts}>
-          {PROMPTS.map(([t, body]) => <Pressable key={t} style={s.chip} onPress={() => setText(body)}><Text style={s.chipText}>{t}</Text></Pressable>)}
+          {PROMPTS().map(([head, body]) => <Pressable key={head} style={s.chip} onPress={() => setText(body)}><Text style={s.chipText}>{head}</Text></Pressable>)}
         </View>
       )}
       <TextInput inputAccessoryViewID={DONE} style={s.write} value={text} onChangeText={setText} multiline autoFocus={!entry} textAlignVertical="top"
         onSelectionChange={(e) => setSel(e.nativeEvent.selection)} placeholder={t('diary_placeholder')} placeholderTextColor={c.faint} />
       {(kept.length > 0 || shots.length > 0 || !!entry?.remote?.media.length) && (
-        <ScrollView horizontal contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
+        <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
           {[...kept, ...shots].map((p) => (
             <View key={p.uid}>
               {p.kind === 'photo' ? <Image source={{ uri: p.path }} style={s.photo} /> : <View style={[s.photo, s.photoAway]}><Text style={s.faintSmall}>🎬</Text></View>}
-              <Pressable style={s.x} hitSlop={8} accessibilityLabel="Take this photo out"
+              <Pressable style={s.x} hitSlop={8} accessibilityLabel={t('photo_out')}
                 onPress={() => (shots.some((x) => x.uid === p.uid) ? setShots(shots.filter((x) => x.uid !== p.uid)) : setDrop([...drop, p.uid]))}>
                 <Text style={{ color: '#fff', fontSize: 12 }}>✕</Text>
               </Pressable>
             </View>
           ))}
-          {!!entry?.remote?.media.length && <Text style={[s.faintSmall, { alignSelf: 'center' }]}>{entry.remote.media.length} on the computer (take them out there)</Text>}
+          {!!entry?.remote?.media.length && <Text style={[s.faintSmall, { alignSelf: 'center' }]}>{t('diary_on_computer', { n: entry.remote.media.length })}</Text>}
         </ScrollView>
       )}
     </KeyboardAvoidingView>
@@ -277,20 +278,20 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
 // ------------------------------------------------------------------ reading one
 function Reader({ e, computer, onBack, onEdit, onChanged, c }: { e: DiaryEntry; computer: { base: string; code: string } | null; onBack: () => void; onEdit: () => void; onChanged: () => void; c: Palette }) {
   const s = useMemo(() => styles(c), [c])
-  const del = () => Alert.alert(`Delete this ${e.kind === 'farm' ? "farm's day" : 'entry'}?`,
-    e.pending === 'new' ? 'It was never sent to the computer, so it goes for good.' : 'It is deleted on the computer at the next sync. What the AI filed from it goes too; the farm file keeps it marked deleted, not erased.',
-    [{ text: 'Keep it', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => {
+  const del = () => Alert.alert(t(e.kind === 'farm' ? 'diary_del_farm_q' : 'diary_del_q'),
+    t(e.pending === 'new' ? 'diary_del_new' : 'diary_del_sync'),
+    [{ text: t('keep_it'), style: 'cancel' }, { text: t('delete'), style: 'destructive', onPress: () => {
       for (const p of dropDiary(e.uid)) { try { new File(p).delete() } catch { /* gone */ } }
       onChanged(); onBack()
     } }])
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
       <View style={s.rowBetween}>
-        <Pressable onPress={onBack} hitSlop={10}><Text style={s.link}>‹ Journal</Text></Pressable>
+        <Pressable onPress={onBack} hitSlop={10}><Text style={s.link}>{t('back')}</Text></Pressable>
         <View style={{ flexDirection: 'row', gap: 18 }}>
           <Pressable onPress={() => { starDiary(e.uid, !e.starred); onChanged() }} hitSlop={10}><Text style={[s.star, e.starred && s.starOn]}>★</Text></Pressable>
-          <Pressable onPress={onEdit} hitSlop={10}><Text style={s.link}>Change</Text></Pressable>
-          <Pressable onPress={del} hitSlop={10}><Text style={[s.link, { color: c.warn }]}>Delete</Text></Pressable>
+          <Pressable onPress={onEdit} hitSlop={10}><Text style={s.link}>{t('change')}</Text></Pressable>
+          <Pressable onPress={del} hitSlop={10}><Text style={[s.link, { color: c.warn }]}>{t('delete')}</Text></Pressable>
         </View>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -300,11 +301,11 @@ function Reader({ e, computer, onBack, onEdit, onChanged, c }: { e: DiaryEntry; 
           <Text style={s.faintSmall}>{nice(e.day, { month: 'long', year: 'numeric' })}{e.kind === 'written' ? ` · ${timeOf(e.at)}` : ''}</Text>
         </View>
       </View>
-      {e.kind === 'farm' && <Text style={s.kicker}>🌿 The farm’s day{e.remote?.partial ? ', so far' : ''}. From the farm’s records, not by AI.</Text>}
+      {e.kind === 'farm' && <Text style={s.kicker}>{t('diary_farm_day')}{e.remote?.partial ? t('diary_so_far') : ''}. {t('diary_not_ai')}</Text>}
       <Photos e={e} computer={computer} big c={c} />
       {e.kind === 'farm' ? <FarmDay e={e} c={c} /> : <Markdown text={e.text} c={c} />}
-      {e.pending && <Text style={[s.small, { color: c.warn }]}>On this phone; it goes to the computer at the next sync.</Text>}
-      {!!e.remote?.questions && <Text style={s.small}>The AI has {e.remote.questions === 1 ? 'a question' : `${e.remote.questions} questions`} about this entry: answer on the computer’s Journal page.</Text>}
+      {e.pending && <Text style={[s.small, { color: c.warn }]}>{t('diary_pending_note')}</Text>}
+      {!!e.remote?.questions && <Text style={s.small}>{e.remote.questions === 1 ? t('diary_ai_q1') : t('diary_ai_qn', { n: e.remote.questions })}</Text>}
     </ScrollView>
   )
 }
@@ -360,7 +361,7 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
         return (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={s.dateCol}>
-              {first && <><Text style={s.dateN}>{+e.day.slice(8)}</Text><Text style={s.dateW}>{nice(e.day, { weekday: 'short' }).toUpperCase()}</Text></>}
+              {first && <><Text style={s.dateN}>{+e.day.slice(8)}</Text><Text style={s.dateW} numberOfLines={1} adjustsFontSizeToFit>{nice(e.day, { weekday: 'short' }).toUpperCase()}</Text></>}
             </View>
             <Pressable style={({ pressed }) => [s.entry, e.kind === 'farm' && s.entryFarm, e.starred && s.entryStar, pressed && s.pressedCard]} onPress={() => setOpen(e.uid)}>
               {e.kind === 'farm' ? (
@@ -399,9 +400,11 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
   )
 }
 
+// letter-spacing suits English capitals; in Kannada, Tamil and Hindi it pulls a letter's parts apart
+const spaced = (n: number) => (getLang() === 'en' ? n : 0)
 const styles = (c: Palette) => StyleSheet.create({
   hero: { backgroundColor: c.card, borderRadius: 22, padding: 18, gap: 10 },
-  eyebrow: { color: c.faint, fontSize: 12, letterSpacing: 1.2 },
+  eyebrow: { color: c.faint, fontSize: 12, letterSpacing: spaced(1.2) },
   heroTitle: { color: c.ink, fontSize: 30, fontFamily: TITLE, fontStyle: 'italic', fontWeight: '700' },
   streak: { color: c.dark ? '#f2c27a' : '#8a4a12', fontSize: 14, fontWeight: '600' },
   card: { backgroundColor: c.card, borderRadius: 18, padding: 14, gap: 8 },
@@ -418,7 +421,7 @@ const styles = (c: Palette) => StyleSheet.create({
   dot: { width: 5, height: 5, borderRadius: 3 },
   dateCol: { width: 38, alignItems: 'center', paddingTop: 8 },
   dateN: { color: c.ink, fontSize: 24, fontFamily: TITLE, fontWeight: '700' },
-  dateW: { color: c.brand, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  dateW: { color: c.brand, fontSize: 10, fontWeight: '800', letterSpacing: spaced(1) },
   entry: { flex: 1, backgroundColor: c.card, borderRadius: 18, padding: 14, gap: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line },
   entryFarm: { borderStyle: 'dashed', borderColor: c.rule, backgroundColor: c.dark ? 'rgba(181,223,106,0.06)' : '#f5f9f0' },
   entryStar: { borderLeftWidth: 4, borderLeftColor: '#e5a823' },
@@ -454,7 +457,7 @@ const styles = (c: Palette) => StyleSheet.create({
   write: { flex: 1, color: c.ink, fontSize: 18, lineHeight: 27, fontFamily: TITLE, paddingHorizontal: 18, paddingTop: 12 },
   x: { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   bigDay: { color: c.ink, fontSize: 44, fontFamily: TITLE, fontWeight: '700' },
-  weekday: { color: c.brand, fontSize: 13, fontWeight: '800', letterSpacing: 1 },
+  weekday: { color: c.brand, fontSize: 13, fontWeight: '800', letterSpacing: spaced(1) },
   md: { color: c.ink, fontSize: 17, lineHeight: 26, fontFamily: TITLE },
   mdH: { color: c.ink, fontSize: 22, fontFamily: TITLE, fontWeight: '700' },
   mdQuote: { color: c.muted, fontSize: 17, lineHeight: 26, fontStyle: 'italic', borderLeftWidth: 3, borderLeftColor: c.brand, paddingLeft: 10 },

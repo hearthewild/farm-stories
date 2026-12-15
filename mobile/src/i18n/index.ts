@@ -81,4 +81,10 @@ export function dateIn(d: Date | string, o: Intl.DateTimeFormatOptions): string 
   const x = typeof d === 'string' ? new Date(d.length === 7 ? `${d}-15T12:00:00` : `${d}T12:00:00`) : d
   try { return x.toLocaleDateString(LOCALES[lang], o) } catch { return x.toDateString() }
 }
+/** The time of day the way the farmer's language says it ("10:42 AM", "ಬೆಳಿಗ್ಗೆ 10:42"); '' if it isn't a time. */
+export function timeIn(at: string | Date): string {
+  const x = typeof at === 'string' ? new Date(at) : at
+  if (isNaN(x.getTime())) return ''
+  try { return x.toLocaleTimeString(LOCALES[lang], { hour: 'numeric', minute: '2-digit' }) } catch { return x.toTimeString().slice(0, 5) }
+}
 const LOCALES: Record<Lang, string> = { en: 'en-IN', kn: 'kn-IN', ta: 'ta-IN', hi: 'hi-IN' }
