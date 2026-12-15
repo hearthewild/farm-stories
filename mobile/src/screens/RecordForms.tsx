@@ -259,4 +259,4 @@ export function MoneyForm({ onSaved }: { onSaved: () => void }) {
   )
 }
 
-export const RECORD_NAMES: Record<RecordKind, [string, string]> = { harvest_lots: ['🧺', 'Harvest'], work_days: ['👷', 'Work day'], expenses: ['₹', 'Money'] }
+export const RECORD_NAMES: Record<RecordKind, [string, string]> = { harvest_lots: ['🧺', 'Harvest'], work_days: ['👷', 'Work day'], expenses: ['₹', 'Money'], plant_edit: ['✏️', 'Plant'] }

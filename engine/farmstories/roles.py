@@ -38,6 +38,7 @@ WORKER_OK = [
     ("GET", r"/farm/weather"), ("GET", r"/farm/about"), ("GET", r"/boards"), ("GET", r"/series"),
     ("GET", r"/series/data"), ("GET", r"/work/harvests"), ("GET", r"/work/places"), ("GET", r"/tasks"),
     ("GET", r"/journal(/.*)?"), ("GET", r"/water"), ("GET", r"/talk"), ("GET", r"/sync/role"),
+    ("PUT", r"/plants/[0-9A-Za-z_-]{8,64}"),   # a plant's own details (approvals.PLANT_FIELDS), not its kind's
     ("POST|PUT", r"/sync/(shapes|events)"), ("POST|PUT", r"/sync/media/.+"),
     ("POST|PUT|DELETE", r"/journal(/.*)?"), ("POST", r"/tasks/[^/]+/done"),
     ("POST", r"/expenses"), ("POST|PUT", r"/expenses/[^/]+/receipt"),

@@ -470,7 +470,7 @@ db.execSync(`
   CREATE TABLE IF NOT EXISTS done_tasks (uid TEXT PRIMARY KEY, at TEXT NOT NULL, synced_at TEXT);
 `)
 
-export type RecordKind = 'harvest_lots' | 'work_days' | 'expenses'
+export type RecordKind = 'harvest_lots' | 'work_days' | 'expenses' | 'plant_edit'
 export type PhoneRecord = { uid: string; kind: RecordKind; body: Record<string, unknown>; photo: string | null; at: string; synced: boolean; photoSent: boolean; refused: string | null }
 
 export function saveRecord(kind: RecordKind, body: Record<string, unknown>, photo: string | null): string {
@@ -484,6 +484,28 @@ const toRecord = (r: { uid: string; kind: RecordKind; body: string; photo: strin
 
 export function recentRecords(limit = 30): PhoneRecord[] {
   return db.getAllSync<Parameters<typeof toRecord>[0]>('SELECT * FROM records ORDER BY at DESC LIMIT ?', limit).map(toRecord)
+}
+/** Changes to plants made here and not on the computer yet, oldest first. */
+export function plantEdits(): { uid: string; planting: string; set: Record<string, unknown> }[] {
+  return db.getAllSync<{ uid: string; body: string }>("SELECT uid, body FROM records WHERE kind = 'plant_edit' AND synced_at IS NULL AND refused IS NULL ORDER BY at")
+    .map((r) => { const b = JSON.parse(r.body) as { planting: string; set: Record<string, unknown> }; return { uid: r.uid, planting: b.planting, set: b.set } })
+}
+/** Keep a change to a plant. One still to send for the same plant is joined, the later word standing. */
+export function savePlantEdit(planting: string, name: string, set: Record<string, unknown>): void {
+  let all = set
+  for (const e of plantEdits().filter((x) => x.planting === planting).reverse()) {
+    const old = { ...e.set }
+    if (all.status === 'alive') { delete old.ended_on; delete old.end_reason }
+    all = { ...old, ...all }
+    forgetRecord(e.uid)
+  }
+  saveRecord('plant_edit', { planting, name, set: all }, null)
+}
+/** A change to this plant the computer said no to, and why. */
+export function refusedEdit(planting: string): { uid: string; why: string } | null {
+  const r = db.getAllSync<{ uid: string; body: string; refused: string }>("SELECT uid, body, refused FROM records WHERE kind = 'plant_edit' AND refused IS NOT NULL ORDER BY at DESC")
+    .find((x) => (JSON.parse(x.body) as { planting: string }).planting === planting)
+  return r ? { uid: r.uid, why: r.refused } : null
 }
 /** Records still to send, and sent ones whose photo isn't on the computer yet. */
 export function unsentRecords(): PhoneRecord[] {

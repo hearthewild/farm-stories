@@ -302,7 +302,7 @@ async function syncApprovals(base: string, code: string): Promise<void> {
   setSetting('approvals_mine', JSON.stringify(mine ?? {}))
 }
 
-const NAMES: Record<string, string> = { harvest_lots: 'harvest', work_days: 'work day', expenses: 'expense' }
+const NAMES: Record<string, string> = { harvest_lots: 'harvest', work_days: 'work day', expenses: 'expense', plant_edit: 'change to a plant' }
 
 /** Harvests, work days and expenses made on the phone: each to its register on the computer, then its photo. A record
  * the computer says no to is kept on the phone with the reason; a lost connection stops here and the next sync goes on. */
@@ -313,14 +313,17 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
     onStep(`Sending harvests, work and money (${i + 1} of ${list.length})…`)
     if (!r.synced) {
       try {
-        await call(base, r.kind === 'expenses' ? '/expenses' : `/book/${r.kind}`, code, {
+        if (r.kind === 'plant_edit') await call(base, `/plants/${String(r.body.planting)}`, code, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(r.body.set as object), edit_uid: r.uid }),
+        })
+        else await call(base, r.kind === 'expenses' ? '/expenses' : `/book/${r.kind}`, code, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r.body),
         })
       } catch (e) {
         const status = (e as { status?: number }).status
         if (status && status >= 400 && status < 500 && !later(e)) {
           recordRefused(r.uid, (e as Error).message)
-          refused.push(`A ${NAMES[r.kind]} (${String(r.body.day ?? '')}): ${(e as Error).message}`)
+          refused.push(`A ${NAMES[r.kind]} (${String(r.body.day ?? r.body.name ?? '')}): ${(e as Error).message}`)
           continue
         }
         throw e

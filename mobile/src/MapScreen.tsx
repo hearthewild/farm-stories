@@ -271,18 +271,25 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const [shown, setShown] = useState<string | undefined>()
   if (show !== shown) { setShown(show); if (show) setFound(show) }      // "On the map" from a plant's story
   useEffect(() => { if (show) { fly(show); router.setParams({ show: undefined }) } }, [show])   // eslint-disable-line react-hooks/exhaustive-deps
+  // The ring and "Read its story" follow the plant last tapped, and a tap on open ground takes them away (15 Dec: a
+  // plant shown by "On the map" stayed ringed whatever was tapped next).
+  const dotAt = useRef(0)
+  const letGo = () => { if (!tool && Date.now() - dotAt.current > 400) setFound(null) }   // the map hears a tap on a dot too
   const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
     if (tool) return
-    if (lite) { const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid); if (f) lite.openPlant(String(f.properties!.planting_uid)); return }
+    dotAt.current = Date.now()
+    if (lite) { const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid); setFound(f ? String(f.properties!.planting_uid) : null); if (f) lite.openPlant(String(f.properties!.planting_uid)); return }
     // saved on this phone and not on the computer yet: no story to open, so say what it is
     const mine = e.nativeEvent.features.find((x) => x.properties?.mine)
     if (mine) {
+      setFound(null)
       const pr = mine.properties ?? {}
       return Alert.alert(pr.layer === 'plant_spot' ? String(pr.species ?? t('map_a_plant')) : String(pr.name || t('map_it')),
         `${pr.planted_on ? `${sayDay(String(pr.planted_on))}. ` : ''}${t('map_mine')}`)
     }
     const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid || x.properties?.last_planting_uid)
     const u = f?.properties?.planting_uid || f?.properties?.last_planting_uid
+    setFound(u ? String(u) : null)
     if (u) router.push({ pathname: '/plant/[uid]', params: { uid: String(u) } })
   }
   const foundFC: FC = useMemo(() => {
@@ -341,7 +348,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   }
 
   const saved = (what?: string, at?: [number, number]) => {
-    setForm(null); setTool(null); setPts([]); stopWalk(); setTick((n) => n + 1); onSaved()
+    setForm(null); setTool(null); setPts([]); stopWalk(); setFound(null); setTick((n) => n + 1); onSaved()
     setNote(t(lite ? 'map_saved' : 'map_saved_sync', { what: what || t('map_it') }))
     if (at) { setJustAt(at); cam.current?.flyTo({ center: at, duration: 700 }) }
   }
@@ -351,6 +358,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
       <Map style={{ flex: 1 }} mapStyle={STYLE} compass scaleBar attribution logo={false}
         compassPosition={{ top: 72, right: 14 }} scaleBarPosition={{ top: 78, left: 16 }} attributionPosition={{ bottom: panelH + 20, left: 12 }}
         onPress={(e) => {
+          letGo()
           if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]])
           if (tool === 'pick') setPickAt(e.nativeEvent.lngLat as [number, number])
         }}>

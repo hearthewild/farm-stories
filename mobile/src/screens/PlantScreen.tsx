@@ -11,7 +11,8 @@ import { Badge, Chip, Rise } from '../ui/look'
 import { age, describe, kindIcon, kindLabel, latestHealth, niceDate, plantName, plantings, type Planting } from '../lib/story'
 import { photoUri, useLive } from '../lib/live'
 import { HeightMeasure } from '../ui/HeightMeasure'
-import { saveEntry, uid as newUid } from '../db'
+import { forgetRecord, refusedEdit, saveEntry, uid as newUid } from '../db'
+import { PlantEdit } from './PlantEdit'
 
 function Photo({ path, c }: { path: string; c: ReturnType<typeof usePalette> }) {
   const [uri, setUri] = useState<string | null | undefined>(undefined)
@@ -35,7 +36,10 @@ export function PlantScreen({ uid }: { uid: string }) {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const live = useLive()
-  const all = useMemo(() => plantings(), [])
+  const [edits, setEdits] = useState(0)
+  const all = useMemo(() => plantings(), [edits])   // eslint-disable-line react-hooks/exhaustive-deps
+  const no = useMemo(() => refusedEdit(uid), [uid, edits])   // eslint-disable-line react-hooks/exhaustive-deps
+  const [editing, setEditing] = useState(false)
   const p: Planting | undefined = all[uid]
   const [measuring, setMeasuring] = useState(false)
   const [measured, setMeasured] = useState<number | null>(null)
@@ -82,6 +86,7 @@ export function PlantScreen({ uid }: { uid: string }) {
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             {p.status !== 'alive' && <Chip c={c} text={p.ended_on ? `${words(p.status)} ${niceDate(p.ended_on)}` : words(p.status) ?? ''} />}
             {p.to_check && <Chip c={c} text="To check on the ground" />}
+            {p.waits && <Chip c={c} text={p.waits === 'send' ? 'Your change goes at the next sync' : 'Your change waits for the owner’s OK'} />}
             {live && <Chip c={c} text="● Live from your computer" />}
           </View>
         </Rise>
@@ -108,6 +113,18 @@ export function PlantScreen({ uid }: { uid: string }) {
           {p.notes ? <Text style={[s.body, { marginTop: 6 }]}>{p.notes}</Text> : null}
         </Rise>
 
+        {no && (
+          <View style={s.card}>
+            <Text style={[s.body, { color: c.warn }]}>Your last change wasn’t taken: {no.why}</Text>
+            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => { forgetRecord(no.uid); setEdits((n) => n + 1) }}><Text style={s.link}>Got it</Text></Pressable>
+          </View>)}
+        <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
+          onPress={() => setEditing(true)}>
+          <Text style={s.btnText}>✏️ Change its details</Text>
+        </Pressable>
+        <Modal visible={editing} animationType="slide" onRequestClose={() => setEditing(false)}>
+          <PlantEdit c={c} uid={uid} p={p} onDone={(saved) => { setEditing(false); if (saved) setEdits((n) => n + 1) }} />
+        </Modal>
         <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
           accessibilityLabel="Measure its height with the camera" onPress={() => setMeasuring(true)}>
           <Text style={s.btnText}>📐 Measure its height{measured != null ? ` · ${measured} m kept` : ''}</Text>

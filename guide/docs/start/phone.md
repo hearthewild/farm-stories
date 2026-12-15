@@ -30,6 +30,9 @@ phone can reach your own server).
 - **Today** shows the day's jobs, the weather and how much is waiting to go to the computer.
 - **Log a moment** takes a photo or video and places it on the map by GPS.
 - **The map** shows your blue dot on the farm. Stand by a tree and add it where you are.
+  Tap a plant to open its page; tap open ground to let go of the one that is ringed.
+- **A plant's page** has **Change its details**: what it is, its name, variety, how many, the day it was planted, how
+  it is doing and a note. It works with no signal, and goes at the next sync.
 - **The farm** has the whole farm offline, from the last sync.
 
 <div class="grid" markdown>

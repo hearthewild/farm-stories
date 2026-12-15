@@ -15,6 +15,11 @@ talk._save_one), photos too, as one change the owner can undo like any other.
 A plant (15 Dec) comes in three parts, as the phone sends them: the plant with its GPS point (POST /sync/shapes), then
 its first moment with the photo's name (POST /sync/events, subject_uid = the plant), then the photo itself
 (PUT /sync/media/<uid>.<ext>). The moment waits inside the plant's entry (body "moments") and the photo beside it.
+
+A change to a plant the farm has (PUT /plants/<uid>, what "plant_edit"; body {planting, name, set, changes}) is tried
+when it comes, so a mistake is told at once and the owner reads what it was and what it becomes; nothing is kept of
+the try. Approving makes the change. A worker's device changes a plant's own details only (PLANT_FIELDS): a layer or
+native status belongs to the whole kind, and a kind's are the owner's to change.
 """
 from __future__ import annotations
 
@@ -29,6 +34,9 @@ from typing import Any, Callable, Dict, List, Optional
 BOOK = ("work_days", "harvest_lots", "irrigation_runs", "compost_logs")
 _UID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _NAME = re.compile(r"^[A-Za-z0-9 ._()-]{1,160}$")
+# What a worker may change of a plant
+PLANT_FIELDS = ("kind", "nickname", "variety", "count", "planted_on", "source", "notes", "status", "health", "ended_on",
+                "end_reason")
 KEEP_DAYS = 60   # decided entries are kept this long, so a worker's phone can see what was sent back
 
 
@@ -128,6 +136,51 @@ def hold(con: sqlite3.Connection, what: str, body: Dict[str, Any], device: str, 
     con.commit()
     return {"held": True, "uid": uid, "state": "waiting",
             "message": "Sent to the owner for their OK. It becomes a record when they approve it."}
+
+
+def hold_edit(con: sqlite3.Connection, planting: str, body: Dict[str, Any], device: str, by: str) -> Dict[str, Any]:
+    """Keep a change to a plant for the owner's OK, with what it was and what it would become."""
+    from . import plants as _pl
+    schema(con)
+    uid = str(body.get("edit_uid") or uuid.uuid4().hex)
+    if not _UID.match(uid):
+        raise ValueError("an entry's id is letters, numbers, - and _")
+    have = _get(con, uid)
+    if have:                                   # sent again: the answer was lost on the way
+        return {"held": True, "uid": uid, "state": have["state"]}
+    sets = {k: body[k] for k in PLANT_FIELDS if k in body}
+    # A second change to the same plant before the owner answered: one entry with both, the later word standing (two
+    # entries could be approved in the wrong order). It is a new entry, so an owner looking at the old one can't
+    # approve what they haven't read.
+    before = []
+    for u, b in con.execute("SELECT uid, body FROM held_entries WHERE state='waiting' AND what='plant_edit' AND device IS ? "
+                            "ORDER BY at DESC, rowid DESC", (device or None,)).fetchall():
+        b = json.loads(b)
+        if b.get("planting") == planting:
+            before.append(u)
+            old = b.get("set") or {}
+            if sets.get("status") == "alive":
+                old = {k: v for k, v in old.items() if k not in ("ended_on", "end_reason")}
+            sets = {**old, **sets}
+    r = con.execute("SELECT label, number, nickname FROM plantings WHERE uid=? AND deleted_at IS NULL", (planting,)).fetchone()
+    if not r:
+        raise KeyError(planting)
+    name = _pl.name_of(r[0], r[1]) + (" “%s”" % r[2] if r[2] else "")
+    con.commit()
+    try:
+        would = _pl.edit(con, planting, sets, device, commit=False)
+    finally:
+        con.rollback()                         # only tried
+    con.executemany("DELETE FROM held_entries WHERE uid=?", [(u,) for u in before])
+    if not would.get("changes"):               # put back as it was
+        con.commit()
+        return {"held": False, "uid": uid, "changed": []}
+    keep = {"uid": uid, "planting": planting, "name": name, "set": sets, "changes": would["changes"]}
+    con.execute("INSERT INTO held_entries (uid, what, body, device, by, at) VALUES (?,?,?,?,?,?)",
+                (uid, "plant_edit", json.dumps(keep, ensure_ascii=False), device or None, (by or "")[:80] or None, _now()))
+    con.commit()
+    return {"held": True, "uid": uid, "state": "waiting", "changed": would["changed"],
+            "message": "Sent to the owner for their OK. The plant changes when they approve it."}
 
 
 def hold_media(con: sqlite3.Connection, media_dir: str, uid: str, name: str, data: bytes,
@@ -264,6 +317,12 @@ def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> 
                 os.remove(os.path.join(media_dir, "held", m["file"]))
             except OSError:
                 pass
+    elif what == "plant_edit":
+        from . import plants as _pl
+        try:
+            saved = _pl.edit(con, body["planting"], body["set"], h["device"] or "", commit=False)["uid"]
+        except KeyError:
+            raise ValueError("that plant is no longer on the farm: send this back instead")
     elif what.startswith("book:"):
         saved = _book.add(con, what[5:], body, h["device"] or "")["uid"]
     else:
@@ -336,6 +395,22 @@ def _list(con: sqlite3.Connection, where: str, args: tuple) -> List[Dict[str, An
     return out
 
 
+_WORDS = {"planted_on": "planted on", "ended_on": "ended on", "end_reason": "why it ended", "source": "came from",
+          "notes": "note", "count": "how many"}
+
+
+def _said(k: str, v: List[Any]) -> str:
+    """One change in words: "variety Panniyur 1 (was Karimunda)"."""
+    def cut(x: Any) -> str:
+        s = str(x)
+        return s if len(s) <= 120 else s[:119] + "…"
+    was, now = v
+    word = _WORDS.get(k, k.replace("_", " "))
+    if now in (None, ""):
+        return "%s taken away (was %s)" % (word, cut(was))
+    return "%s %s" % (word, cut(now)) + (" (was %s)" % cut(was) if was not in (None, "") else "")
+
+
 def line(e: Dict[str, Any], con: Optional[sqlite3.Connection] = None) -> str:
     """The entry in a few words, for the owner's list and the worker's phone."""
     from . import talk as _talk
@@ -354,6 +429,9 @@ def line(e: Dict[str, Any], con: Optional[sqlite3.Connection] = None) -> str:
                                                 " “%s”" % b["nickname"] if b.get("nickname") else "",
                                                 b.get("planted_on") or "?") + (", with a photo" if photos == 1 else
                                                                                 ", with %d photos" % photos if photos else "")
+    if what == "plant_edit":
+        return "Change %s: %s" % (b.get("name") or "a plant", "; ".join(_said(k, v) for k, v in (b.get("changes") or {}).items()
+                                                                       if not (k == "label" and "kind" in b["changes"])))
     kind = what[5:]
     if kind == "work_days":
         return "Work: %s, %s day%s%s on %s" % (b.get("person") or "someone", b.get("days") or 1,
@@ -403,6 +481,9 @@ def intercept(sync: Any, h: Any, method: str) -> bool:
     path = h.path
     if method == "POST" and path == "/sync/shapes" and sync.read(needs_ok, role, dev):
         return _shapes(sync, h, dev)
+    m = re.fullmatch(r"/plants/([0-9A-Za-z_-]{8,64})", path) if method == "PUT" else None
+    if m:
+        return _edit(sync, h, m.group(1), dev)
     if method == "POST" and path == "/sync/events" and sync.read(_has_waiting_plant, dev):
         return _events(sync, h)
     if method == "PUT" and path.startswith("/sync/media/"):
@@ -452,6 +533,24 @@ def intercept(sync: Any, h: Any, method: str) -> bool:
             h._send(400, {"error": str(ex)})
         return True
     return False
+
+
+def _edit(sync: Any, h: Any, planting: str, dev: str) -> bool:
+    """A worker's change to a plant: held, or made at once for a trusted one; its own details only either way."""
+    from . import plants as _pl
+    body = h._json()
+    if body is None:
+        return True
+    try:
+        if sync.read(needs_ok, "worker", dev):
+            h._send(200, sync.write(hold_edit, planting, body, dev[:64], h._who_name()))
+        else:
+            h._send(200, sync.write(_pl.edit, planting, {k: body[k] for k in PLANT_FIELDS if k in body}, dev[:64]))
+    except KeyError:
+        h._send(404, {"error": "this plant isn't on the farm any more"})
+    except ValueError as ex:
+        h._send(400, {"error": str(ex)})
+    return True
 
 
 def _has_waiting_plant(con: sqlite3.Connection, device: str) -> bool:

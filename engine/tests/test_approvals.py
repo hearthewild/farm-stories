@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from farmstories import approvals, roles, schema, talk, whatsapp
+from farmstories import approvals, changes, roles, schema, talk, whatsapp
 from tests.helpers import CODE, serve
 
 PHONE = "phone-1234-abcd"
@@ -21,6 +21,8 @@ class ApprovalsTest(unittest.TestCase):
         con = sqlite3.connect(self.farm)
         schema.create_farm_file(con, "Test farm", "d", "2026-12-13T00:00:00Z")
         roles.set_role(con, PHONE, "worker")
+        approvals.schema(con)   # as on a farm that has used it: Recent changes watches the tables it finds at the start
+        con.commit()
         con.close()
         self.srv = serve(self.farm, test=self, remote=True)
         self.base = "http://127.0.0.1:%d" % self.srv.server_address[1]
@@ -98,6 +100,75 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(self.count("plantings"), 0)
         self.assertEqual(self.ask("/approvals/mine")[1]["sent_back"][0]["reason"], "That is a Ber")
+
+    def field(self, col, uid="plant-0001-aaaa"):
+        con = sqlite3.connect(self.farm)
+        try:
+            return con.execute("SELECT %s FROM plantings WHERE uid=?" % col, (uid,)).fetchone()[0]
+        finally:
+            con.close()
+
+    def recent(self):
+        con = sqlite3.connect(self.farm)
+        try:
+            return changes.listing(con, 3)["changes"]
+        finally:
+            con.close()
+
+    def test_a_workers_change_to_a_plant_waits(self):
+        self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant(kind="Breadfruit")]})
+        self.turn_on()
+        kinds, events = self.count("species"), self.count("events")
+        change = {"edit_uid": "edit-0001-aaaa", "variety": "Seedless", "count": 2, "kind": "Jackfruit", "health": "Stressed"}
+        for _ in range(2):      # sent again after a lost answer: still one
+            st, r = self.ask("/plants/plant-0001-aaaa", body=change, method="PUT")
+            self.assertEqual((st, r["held"]), (200, True))
+        self.assertEqual((self.field("variety"), self.count("species"), self.count("events")), (None, kinds, events))
+        w = self.ask("/approvals", device=BOSS)[1]["waiting"]
+        self.assertEqual(len(w), 1)
+        for x in ("Change Breadfruit #1", "kind Jackfruit (was Breadfruit)", "variety Seedless", "how many 2 (was 1)", "health Stressed"):
+            self.assertIn(x, w[0]["line"])
+        self.assertEqual(len(self.ask("/approvals/mine")[1]["waiting"]), 1)
+        self.assertEqual(self.ask("/approvals/edit-0001-aaaa/approve", device=BOSS, body={})[0], 200)
+        self.assertEqual((self.field("variety"), self.field("count"), self.field("label")), ("Seedless", 2, "Jackfruit"))
+        said = self.recent()[0]
+        self.assertTrue(said["label"].startswith("Changed plant “Jackfruit #1”: kind"), said["label"])
+        self.assertEqual(said["go"], {"open": "plant", "uid": "plant-0001-aaaa"})
+
+    def test_a_second_change_before_the_ok_joins_the_first(self):
+        self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant(kind="Breadfruit")]})
+        self.turn_on()
+        put = lambda **b: self.ask("/plants/plant-0001-aaaa", body=b, method="PUT")
+        put(edit_uid="edit-0001-aaaa", kind="Jakfrut", variety="Seedless")
+        put(edit_uid="edit-0002-bbbb", kind="Jackfruit")
+        w = self.ask("/approvals", device=BOSS)[1]["waiting"]
+        self.assertEqual([e["uid"] for e in w], ["edit-0002-bbbb"])
+        self.assertIn("kind Jackfruit (was Breadfruit)", w[0]["line"])
+        self.assertIn("variety Seedless", w[0]["line"])
+        said = self.recent()
+        self.assertTrue(said[0]["label"].startswith("Sent for the OK: Change Breadfruit #1: kind Jackfruit"), said[0]["label"])
+        self.assertEqual(self.ask("/approvals/edit-0001-aaaa/approve", device=BOSS, body={})[0], 404)
+        self.assertEqual(put(edit_uid="edit-0003-cccc", kind="Breadfruit", variety="")[1]["held"], False)   # as it was
+        self.assertEqual(len(self.ask("/approvals", device=BOSS)[1]["waiting"]), 0)
+
+    def test_a_workers_change_is_checked_and_limited(self):
+        self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant(kind="Breadfruit")]})
+        put = lambda **b: self.ask("/plants/plant-0001-aaaa", body=b, method="PUT")
+        self.turn_on()
+        self.assertEqual(put(count=0)[0], 400)                                   # told at once
+        self.assertEqual(put(layer="Canopy")[1]["held"], False)                  # the whole kind's: left alone
+        self.assertEqual(self.ask("/plants/plant-9999-zzzz", body={"count": 2}, method="PUT")[0], 404)
+        self.assertEqual(len(self.ask("/approvals", device=BOSS)[1]["waiting"]), 0)
+        self.assertEqual(self.ask("/plants/plant-0001-aaaa", method="DELETE")[0], 403)
+        put(edit_uid="edit-0002-bbbb", notes="By the gate")
+        self.ask("/plants/plant-0001-aaaa", device=BOSS, method="DELETE")
+        self.assertEqual(self.ask("/approvals/edit-0002-bbbb/approve", device=BOSS, body={})[0], 400)
+
+    def test_a_trusted_workers_change_is_made_at_once(self):
+        self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant(kind="Breadfruit")]})
+        self.turn_on(device=PHONE, trusted=True)
+        self.assertEqual(self.ask("/plants/plant-0001-aaaa", body={"notes": "By the gate", "layer": "Canopy"}, method="PUT")[1]["changed"], ["notes"])
+        self.assertEqual(self.field("notes"), "By the gate")
 
     def test_owners_plants_are_saved_straight_away(self):
         self.turn_on()

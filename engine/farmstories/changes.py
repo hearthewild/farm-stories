@@ -247,6 +247,8 @@ def _one(t: str, op: str, before: Optional[dict], after: Optional[dict]) -> str:
     if b.get("deleted_at") and not a.get("deleted_at"):
         return "Put back %s%s" % (noun, nm)
     fields = [k.replace("_", " ") for k in a if k not in NOT_FIELDS and a.get(k) != b.get(k)]
+    if t == "plantings" and "species uid" in fields:   # its name and number follow its kind
+        fields = ["kind"] + [f for f in fields if f not in ("species uid", "label", "number")]
     if t == "farm_meta":
         return "Changed setting%s" % nm
     if t == "media" and not b.get("sha256") and a.get("sha256"):
@@ -274,9 +276,26 @@ def _main(parsed: List[Tuple[str, str, str, Any, Any]]) -> Tuple[int, int]:
     return pick[0], (len(loud) - 1 if loud else len(seen) - 1)
 
 
+def _held(p: Tuple[str, str, str, Any, Any]) -> str:
+    """"Sent for the OK: Change Breadfruit #2: variety Seedless"."""
+    from . import approvals as _approvals
+    row = p[4] or p[3] or {}
+    try:
+        said = _approvals.line({"what": row["what"], "body": json.loads(row["body"])})
+    except (KeyError, TypeError, ValueError):
+        said = "an entry"
+    said = said if len(said) <= 160 else said[:159] + "…"
+    if p[2] == "d":
+        return "Cleared: %s" % said
+    return "%s: %s" % ("Sent back" if row.get("state") == "sent_back" else "Sent for the OK", said)
+
+
 def describe(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> str:
     """One line for a whole action: its main change, and how many more."""
     parsed = _parse(rows)
+    if parsed and all(p[0] == "held_entries" for p in parsed):   # only sent for the owner's OK, or sent back
+        return _held(parsed[-1])
+    parsed = [p for p in parsed if p[0] != "held_entries"] or parsed   # approved: the record itself is the change
     m, more = _main(parsed)
     main = parsed[m]
     # a row changed twice in one request reads as one change, from its first before to its last after

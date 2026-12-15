@@ -1,6 +1,6 @@
 # Workers' entries wait for your OK
 
-When this is on, a bill, a work day, a harvest or a new plant from a worker waits for you before it becomes a record. That covers
+When this is on, a bill, a work day, a harvest, a new plant or a change to a plant from a worker waits for you before it becomes a record. That covers
 entries sent from a worker's phone (with their photos) and those the farm assistant drafts for a worker, in the app
 or on WhatsApp.
 
@@ -38,4 +38,6 @@ Waiting entries show at the top of **Home**, under **Waiting for your OK**, with
 !!! note "What never waits"
     Journal notes, to-dos done and map changes other than new plants are saved straight away. A new plant waits
     with its photo; once approved it is on the map, under the kind the worker typed.
+    A worker's change to a plant the farm already has waits too, and says what it was and what it becomes; a second
+    change before you answer joins the first.
     Owners' and managers' own entries never wait, and a manager can approve and send back too.

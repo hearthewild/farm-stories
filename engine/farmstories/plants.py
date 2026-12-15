@@ -342,7 +342,8 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
         con.commit()
     out = {"uid": uid, "changed": sorted(changes) + (["checked"] if check is not None else [])
            + (["health"] if health is not None else []),
-           "label": new.get("label", old["label"]), "number": new.get("number", old["number"])}
+           "label": new.get("label", old["label"]), "number": new.get("number", old["number"]),
+           "changes": {**changes, **({"health": [None, health]} if health is not None else {})}}   # each [was, is now]
     return out
 
 
