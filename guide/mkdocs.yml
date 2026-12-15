@@ -45,6 +45,9 @@ hooks: [hooks/translations.py]   # a translated page whose English changed since
 
 extra:
   homepage: https://hearthewild.github.io/farm-stories/   # the logo goes back to the website
+  social:                    # plain links at the foot of every page (the marks are built in, nothing is loaded from them)
+    - { icon: fontawesome/brands/youtube, link: "https://www.youtube.com/@farm_stories_app", name: Farm Stories on YouTube }
+    - { icon: fontawesome/brands/instagram, link: "https://www.instagram.com/farm_stories_app/", name: Farm Stories on Instagram }
 
 plugins:
   - search
