@@ -10,6 +10,7 @@ import { usePalette } from '../theme'
 import { LogEntry, Plant, nearestPlants, plantCount, recentEntries, saveEntry, searchPlants, uid } from '../db'
 import { appStyles } from '../ui/styles'
 import { useKeyboardScroll } from '../ui/keyboard'
+import { useBack } from '../ui/useBack'
 import { plantName, plantings } from '../lib/story'
 import { HarvestForm, MoneyForm, RECORD_NAMES, WorkForm } from './RecordForms'
 import { forgetRecord, recentRecords, type PhoneRecord, type RecordKind } from '../db'
@@ -67,19 +68,21 @@ export function LogScreen() {
   const [near, setNear] = useState<(Plant & { metres: number })[]>([])
   const [picked, setPicked] = useState(false)
   const [pickedUid, setPickedUid] = useState<string | null>(null)
-  const { plant } = useLocalSearchParams<{ plant?: string }>()
-  const [fromStory, setFromStory] = useState<string | undefined>()
-  if (plant !== fromStory) {   // "Log something" on a plant's story: that plant, chosen
-    setFromStory(plant)
+  const { plant, at } = useLocalSearchParams<{ plant?: string; at?: string }>()   // at: each tap its own, so the same plant can be chosen again
+  const [asked, setAsked] = useState<string | undefined>()
+  const [fromStory, setFromStory] = useState<string | undefined>()   // the plant's page Back and Cancel return to
+  if (at !== asked) {   // "Log something" on a plant's story: that plant, chosen
+    setAsked(at)
+    if (plant) setFromStory(plant)
     const p = plant ? plantings()[plant] : undefined
     if (p) { setSubject(plantName(p)); setPicked(true); setPickedUid(plant!) }
   }
-  useEffect(() => { if (plant) router.setParams({ plant: undefined }) }, [plant])
 
   const refresh = useCallback(() => { setEntries(recentEntries()); setRecords(recentRecords()) }, [])
   useEffect(() => {
     if (!mediaDir.exists) mediaDir.create({ intermediates: true })
   }, [])
+  useFocusEffect(useCallback(() => () => setFromStory(undefined), []))   // gone to another tab: Back is that tab's again
   useFocusEffect(refresh)       // the tab stays open: what synced or changed elsewhere shows on coming back
 
   const suggestions = useMemo(() => (picked ? [] : searchPlants(subject)), [subject, picked])
@@ -127,12 +130,19 @@ export function LogScreen() {
 
   // Cancel: nothing is saved; the form is cleared, and a log started from a plant's story goes back to that plant.
   const started = !!(subject.trim() || notes.trim() || shots.length)
+  const toStory = () => {   // the tab the plant was opened from, with the plant's page over it, as it was
+    const u = fromStory!
+    setFromStory(undefined)
+    if (router.canGoBack()) router.back()
+    setTimeout(() => router.push({ pathname: '/plant/[uid]', params: { uid: u } }), 0)   // after the tab has changed
+  }
   const cancel = () => {
-    const back = fromStory
     for (const m of shots) { try { new File(m.path).delete() } catch { /* already gone */ } }
     setSubject(''); setPickedUid(null); setNotes(''); setShots([]); setPicked(false); setNear([]); setKind('observation')
-    if (back) router.push({ pathname: '/plant/[uid]', params: { uid: back } })
+    if (fromStory) toStory()
   }
+  // Back keeps a note or photos begun (they are still in Log); with none there is nothing to keep.
+  useBack(!fromStory ? undefined : notes.trim() || shots.length ? toStory : cancel)
 
   const save = async () => {
     if (!notes.trim() && shots.length === 0 && !subject.trim())
@@ -188,7 +198,7 @@ export function LogScreen() {
             <Text style={s.label}>Which plant or place?</Text>
             <Pressable onPress={nearMe} hitSlop={10}><Text style={s.link}>Near me</Text></Pressable>
           </View>
-          <TextInput inputAccessoryViewID={DONE} style={s.input} value={subject}
+          <TextInput key={asked ?? ''} inputAccessoryViewID={DONE} style={s.input} value={subject}
             onChangeText={(t) => { setSubject(t); setPicked(false); setPickedUid(null) }}
             placeholder="e.g. Black Pepper 12, Mango Grove" placeholderTextColor={c.faint} autoCapitalize="words" />
           {[...near.map((p) => ({ p, hint: `${Math.round(p.metres)} m` })), ...suggestions.map((p) => ({ p, hint: p.species ?? '' }))]

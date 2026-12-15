@@ -2,7 +2,7 @@
 // life, newest first. Read from the last sync, so it works in the field; photos come from the computer when in reach
 // and are kept on the phone after that.
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { Alert, Image, Keyboard, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import { usePalette } from '../theme'
@@ -52,6 +52,7 @@ export function PlantScreen({ uid }: { uid: string }) {
     setMeasured(m)
     Alert.alert(`${m} m kept`, 'It goes into its story at the next sync.')
   }
+  useEffect(() => { Keyboard.dismiss() }, [])   // opened from the map's search, the keyboard covered its buttons
   const open = (u: string | null) => { if (u && all[u]) router.push({ pathname: '/plant/[uid]', params: { uid: u } }) }
 
   const head = (
@@ -134,11 +135,11 @@ export function PlantScreen({ uid }: { uid: string }) {
         </Modal>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Pressable style={({ pressed }) => [s.save, { flex: 1, marginTop: 0 }, pressed && s.pressed]} accessibilityRole="button"
-            onPress={() => { router.back(); router.navigate({ pathname: '/log', params: { plant: uid } }) }}>
+            onPress={() => { router.back(); router.navigate({ pathname: '/log', params: { plant: uid, at: String(Date.now()) } }) }}>
             <Text style={s.saveText}>Log something</Text>
           </Pressable>
           <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} accessibilityRole="button"
-            onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { show: uid } }) }}>
+            onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { show: uid, at: String(Date.now()) } }) }}>
             <Text style={s.btnText}>On the map</Text>
           </Pressable>
         </View>

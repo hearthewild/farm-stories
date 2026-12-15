@@ -5,6 +5,7 @@
 - The phone app is 0.9.9 (Google Play); the computer apps stay at 0.9.8 until the next release.
 - Phone: a plant's page has **Change its details** (what it is, its name, variety, how many, planted on, came from, how it is doing, a note). It works with no signal and goes at the next sync; a worker's change waits for the owner's OK, showing what it was and what it becomes.
 - Phone: the ring and "Read its story" on the map follow the plant you tap, and a tap on open ground takes them away. A plant once shown on the map stayed ringed whatever was tapped next.
+- Phone: **Back** returns to where you were. From **Log something** or **On the map** it goes back to the plant's page (a note you began is kept in Log), and between tabs it goes to the one you came from; it always went to Today. **Cancel** in Log returns to the plant again, and opening a plant from the map's search closes the keyboard.
 - Recent changes says "Sent for the OK: …" for a worker's entry that waits.
 - The website and the guide link to Farm Stories on YouTube, Instagram and Facebook.
 - The computer now shows what a phone synced, what another computer changed and what waits for your OK without restarting the app: it looks every 15 seconds and when its window comes to the front (only people's changes count, not the weather or sensors). A page you are using is left as it is, with a **The farm has news · Show** button; before, **Arrange** on Home could close by itself.

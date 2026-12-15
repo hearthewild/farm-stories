@@ -11,16 +11,17 @@
 import { DoneBar } from './ui/DoneBar'
 import { Btn, Chip, Field, metres, noFixWhy, quickFix, sayDay, steadyFix, waitingWords, type Fix } from './ui/formBits'
 import { PlantForm, keptDraft, newDraft, type PlantDraft } from './screens/PlantHere'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { findPlants, plantName, plantings } from './lib/story'
 import { searchPlaces, type Place } from './lib/places'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
 import { farmMap, getSetting, localPlants, localShapes, saveShape, setSetting, uid, type Geo } from './db'
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
 import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
+import { useBack } from './ui/useBack'
 import { useRefresh } from './lib/live'
 import { recent, useFix } from './lib/fix'
 import { FORMS, OTHER_POINT, POINTS, formOf } from './ui/mapKinds'
@@ -155,7 +156,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     else cam.current?.flyTo({ center: [p.lon, p.lat], zoom: 15, duration: 900 })
   }
   const typing = (t: string) => { setQ(t); setPlaces(null); setPlaceErr('') }
-  const { show } = useLocalSearchParams<{ show?: string }>()
+  const { show, at } = useLocalSearchParams<{ show?: string; at?: string }>()   // at: each tap its own, so the same plant can be shown again
   useEffect(() => { pausedRef.current = paused }, [paused])   // read by the GPS callback, not while drawing
 
   // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet.
@@ -269,12 +270,15 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   }
   const goTo = (planting: string) => { Keyboard.dismiss(); setQ(''); setFound(planting); fly(planting) }   // the keyboard hid the map and the plant
   const [shown, setShown] = useState<string | undefined>()
-  if (show !== shown) { setShown(show); if (show) setFound(show) }      // "On the map" from a plant's story
-  useEffect(() => { if (show) { fly(show); router.setParams({ show: undefined }) } }, [show])   // eslint-disable-line react-hooks/exhaustive-deps
+  const [story, setStory] = useState<string | null>(null)   // "On the map": Back returns to that plant's page
+  if (at !== shown) { setShown(at); if (show) { setFound(show); setStory(show) } }      // "On the map" from a plant's story
+  useEffect(() => { if (show) fly(show) }, [show, at])   // eslint-disable-line react-hooks/exhaustive-deps
   // The ring and "Read its story" follow the plant last tapped, and a tap on open ground takes them away (15 Dec: a
   // plant shown by "On the map" stayed ringed whatever was tapped next).
   const dotAt = useRef(0)
   const letGo = () => { if (!tool && Date.now() - dotAt.current > 400) setFound(null) }   // the map hears a tap on a dot too
+  useFocusEffect(useCallback(() => () => setStory(null), []))
+  useBack(story && story === found && !tool ? () => { setStory(null); router.push({ pathname: '/plant/[uid]', params: { uid: story } }) } : undefined)
   const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
     if (tool) return
     dotAt.current = Date.now()

@@ -18,7 +18,8 @@ export default function TabsLayout() {
         iconColor: { default: c.muted, selected: c.brand }, labelStyle: { default: { color: c.muted }, selected: { color: c.brand } } }
     : {}
   return (
-      <NativeTabs tintColor={c.brand} {...android}>
+      // Back goes to the tab you came from (its default is always the first one, Today)
+      <NativeTabs tintColor={c.brand} backBehavior="history" {...android}>
         <NativeTabs.Trigger name="index">
           <NativeTabs.Trigger.Label>{simple ? t('tab_today') : 'Today'}</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="sun.max.fill" md="wb_sunny" />
