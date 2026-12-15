@@ -2,6 +2,7 @@
 // (`python3 -m farmstories serve FARM.gpkg`) reads and writes it and this app
 // talks to it over http://127.0.0.1:8787 with the pairing code it prints.
 // Settings live only on this computer (localStorage), never in the farm file.
+import type { Stamp } from './lib/news'
 import type { WaterSummary, WaterTerrain, WaterWork, Catchment } from './waterTypes'
 import { baseName } from './lib/paths'
 import type { FarmData, Journal, JournalEntry, JournalMedia, NameIdea, FarmWeather, Helpers, InatStats, NatureOverview, Period, Sightings, Sources, Theme, Plans, Designer, StationSettings, LiveWeather, Birds, Cert, Certs, FarmStory, WxBoard, ForecastSettings, Money, MoneyLine, MoneyReceipt, MoneySettings, KindPage, FarmCosts, HtwCard, DocList, FarmDoc, VaultState, SoilTest, LandParcels, TaskBoard, Task, TaskList, TaskSuggestion, TaskParse, CertPlan, HarvestWhy, OfflineAI } from './types'
@@ -134,12 +135,12 @@ export type Change = {
 /** Recent changes, newest first, and what Cmd-Z / Shift-Cmd-Z would do now. */
 /** A short mark that moves when a person changes the farm anywhere (a phone's sync, another computer, an undo) or an
  * entry comes in for the owner's OK; not when the weather or a sensor writes. */
-export async function farmStamp(s: Settings): Promise<string> {
+export async function farmStamp(s: Settings): Promise<Stamp> {
   const [c, a] = await Promise.all([
-    call<{ changes: { id: number }[]; undo: { id: number } | null; redo: { id: number } | null }>(s, '/changes?limit=1'),
+    call<{ changes: { id: number }[]; undo: { id: number } | null; redo: { id: number } | null }>(s, '/changes?limit=30'),
     call<{ waiting: unknown[] }>(s, '/approvals').catch(() => ({ waiting: [] })),
   ])
-  return [c.changes[0]?.id ?? 0, c.undo?.id ?? 0, c.redo?.id ?? 0, a.waiting.length].join('|')
+  return { ids: c.changes.map((x) => x.id), rest: [c.undo?.id ?? 0, c.redo?.id ?? 0, a.waiting.length].join('|') }
 }
 export const listChanges = (s: Settings, limit = 80) =>
   call<{ changes: Change[]; undo: { id: number; label: string } | null; redo: { id: number; label: string } | null }>(s, `/changes?limit=${limit}`)

@@ -48,6 +48,7 @@ extra:
   social:                    # plain links at the foot of every page (the marks are built in, nothing is loaded from them)
     - { icon: fontawesome/brands/youtube, link: "https://www.youtube.com/@farm_stories_app", name: Farm Stories on YouTube }
     - { icon: fontawesome/brands/instagram, link: "https://www.instagram.com/farm_stories_app/", name: Farm Stories on Instagram }
+    - { icon: fontawesome/brands/facebook, link: "https://www.facebook.com/farmstoriesapp", name: Farm Stories on Facebook }
 
 plugins:
   - search

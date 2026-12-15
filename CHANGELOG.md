@@ -5,8 +5,8 @@
 - Phone: a plant's page has **Change its details** (what it is, its name, variety, how many, planted on, came from, how it is doing, a note). It works with no signal and goes at the next sync; a worker's change waits for the owner's OK, showing what it was and what it becomes.
 - Phone: the ring and "Read its story" on the map follow the plant you tap, and a tap on open ground takes them away. A plant once shown on the map stayed ringed whatever was tapped next.
 - Recent changes says "Sent for the OK: …" for a worker's entry that waits.
-- The website and the guide link to Farm Stories on YouTube and Instagram.
-- The computer now shows what a phone synced, what another computer changed and what waits for your OK without restarting the app: it looks every 15 seconds and when its window comes to the front (only people's changes count, not the weather or sensors).
+- The website and the guide link to Farm Stories on YouTube, Instagram and Facebook.
+- The computer now shows what a phone synced, what another computer changed and what waits for your OK without restarting the app: it looks every 15 seconds and when its window comes to the front (only people's changes count, not the weather or sensors). A page you are using is left as it is, with a **The farm has news · Show** button; before, **Arrange** on Home could close by itself.
 - New plants from a worker's phone now wait for the owner's OK, with their photo, like bills, work days and harvests. Approved, the plant is on the map with its photo; sent back, the worker's phone says why.
 - A plant typed as "Himalaya Mulberry" on the phone was saved as Ber, because "mulberry" ends in "ber". A kind typed on the phone or the computer is now that kind, and the farm assistant's looser matching takes whole words only.
 - Recent changes says what was done ("Added plant “Ber #3”", not "Added map point and 2 more changes") and which phone or computer did it, shows one device's changes with **Made on**, and a click opens the plant on the map, the shape, or the page of a bill or harvest.

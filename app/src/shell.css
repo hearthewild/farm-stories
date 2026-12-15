@@ -3722,3 +3722,8 @@ body.bd-dragging, body.bd-dragging * { cursor: grabbing !important; user-select:
 .wf-ok label { display: flex; align-items: baseline; gap: 8px; }
 .wf-ok input[type="checkbox"] { width: auto; margin: 0; flex: none; }
 .wf-ok .wf-trust { margin-left: 24px; margin-top: 6px; }
+
+/* someone else changed the farm while this page was in use: it waits for a click */
+.farm-news { position: fixed; top: 10px; left: calc(50% + var(--side) / 2); transform: translateX(-50%); z-index: 30; padding: 9px 18px; border-radius: 999px; border: 1px solid var(--rule);
+  background: var(--card); color: inherit; box-shadow: 0 6px 22px rgba(0, 0, 0, .22); cursor: pointer; }
+@media print { .farm-news { display: none; } }

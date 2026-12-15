@@ -22,6 +22,7 @@ import * as maplibregl from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { RecentChanges, UndoHost } from './Changes'
+import { isNews, type Stamp } from './lib/news'
 import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, type Settings, type ShapeRef } from './farm'
 import { Home } from './Home'
 import { JournalView } from './Journal'
@@ -290,31 +291,53 @@ export default function App() {
       .finally(() => setLoading(false))
   }, [settings, hostTick, hostUp])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(refresh, [refresh])
-  useEffect(() => {   // the copy brought in the farm's latest: show it (pages reload unless something is being typed)
+  // News from elsewhere (the copy's, a phone's sync, another computer) reloads the open page only while nobody has used
+  // it. One that was clicked, typed in or scrolled stays as it is, with a button to load the news: a reload builds the
+  // page afresh, and closed "Arrange" (and would lose a half-filled form or a report's choices) (15 Dec).
+  const touched = useRef(false)
+  const [news, setNews] = useState(false)
+  const reload = useCallback(() => { touched.current = false; setNews(false); setPageTick((t) => t + 1) }, [])
+  useEffect(() => { touched.current = false; setNews(false) }, [view])   // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => {
+    const touch = (e: Event) => { if (e.target instanceof Element && e.target.closest('.content') && !e.target.closest('.farm-news')) touched.current = true }
+    const kinds = ['pointerdown', 'click', 'keydown', 'input', 'wheel', 'touchmove'] as const
+    for (const k of kinds) document.addEventListener(k, touch, { capture: true, passive: true })
+    return () => { for (const k of kinds) document.removeEventListener(k, touch, { capture: true }) }
+  }, [])
+  useEffect(() => {
     const on = (e: Event) => {
       refresh()
-      if (!(e as CustomEvent<{ news?: boolean }>).detail?.news || view === 'map') return   // the map redraws from the data
-      const el = document.activeElement
-      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) setPageTick((t) => t + 1)
+      const d = (e as CustomEvent<{ news?: boolean; asked?: boolean }>).detail
+      if (!d?.news || view === 'map') return   // the map redraws from the data
+      if (d.asked || !touched.current) reload(); else setNews(true)
     }
     window.addEventListener('farmstories-copied', on)
     return () => window.removeEventListener('farmstories-copied', on)
-  }, [refresh, view])
-  // Changes made elsewhere (a worker's phone syncing, another computer, the farm assistant) show without restarting:
-  // every 15 s, and when the window comes back to the front, the newest change is asked; a new one reloads as the copy's news does.
-  // Saves made here move it too: those are taken as seen (15 Dec: a phone's plants did not show until a restart).
-  const seen = useRef('')
+  }, [refresh, reload, view])
+  // Changes made elsewhere show without restarting: every 15 s, and when the window comes back to the front, the newest
+  // changes are asked. This window's own saves are known by their number (the engine's X-Change), not by timing.
+  const seen = useRef<Stamp | null>(null)
   useEffect(() => {
     if (!live) return
-    let stop = false
-    const look = (news: boolean) => farmStamp(settings).then((st) => {
-      if (stop) return
-      if (news && seen.current && st !== seen.current) window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: true } }))
-      seen.current = st
-    }).catch(() => undefined)
-    const mine = () => window.setTimeout(() => void look(false), 800)
-    const tick = () => { if (document.visibilityState === 'visible') void look(true) }
-    void look(false)
+    let stop = false, saved = false, busy = false
+    const own = new Set<number>()
+    const look = async () => {
+      if (busy) return
+      busy = true
+      try {
+        let now = await farmStamp(settings)
+        if (seen.current && isNews(seen.current, now, own, saved)) {
+          // a save of our own may be on the farm before its answer is here: look once more before calling it news
+          await new Promise((ok) => setTimeout(ok, 1500))
+          now = await farmStamp(settings)
+          if (!stop && isNews(seen.current, now, own, saved)) window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: true } }))
+        }
+        if (!stop) { seen.current = now; saved = false }
+      } catch { /* the farm is out of reach: the next look asks again */ } finally { busy = false }
+    }
+    const mine = (e: Event) => { own.add((e as CustomEvent<{ id: number }>).detail.id); saved = true }
+    const tick = () => { if (document.visibilityState === 'visible') void look() }
+    void look()
     const t = window.setInterval(tick, 15000)
     window.addEventListener('focus', tick)
     window.addEventListener('farmstories-change', mine)
@@ -523,6 +546,7 @@ export default function App() {
           </ul>}
         </>} />
       <div className="content" key={pageTick}>
+      {news && <button type="button" className="farm-news" onClick={reload} title="Loads this page again with what changed. Finish what you are doing here first.">The farm has news · <b>Show</b></button>}
       <Toolbar title={TITLES[view]}>
         {view === 'map' && (
           <div className="figures" aria-label="Farm in numbers">
@@ -755,6 +779,6 @@ export default function App() {
 function LocalSync() {
   const [busy, setBusy] = useState(false)
   return <button type="button" className="copy-sync" disabled={busy} title="Show what the phones have sent, now"
-    onClick={() => { setBusy(true); window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: true } })); window.setTimeout(() => setBusy(false), 1500) }}>
+    onClick={() => { setBusy(true); window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: true, asked: true } })); window.setTimeout(() => setBusy(false), 1500) }}>
     {busy ? 'Syncing…' : 'Sync now'}</button>
 }
