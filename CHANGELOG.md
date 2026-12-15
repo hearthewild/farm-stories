@@ -2,7 +2,7 @@
 
 ## Next
 
-- The phone app is 0.9.9 (Google Play); the computer apps stay at 0.9.8 until the next release.
+- 0.9.9 goes to Google Play and the Microsoft Store first; the downloads on GitHub stay at 0.9.8 until the next release.
 - Phone: a plant's page has **Change its details** (what it is, its name, variety, how many, planted on, came from, how it is doing, a note). It works with no signal and goes at the next sync; a worker's change waits for the owner's OK, showing what it was and what it becomes.
 - Phone: the ring and "Read its story" on the map follow the plant you tap, and a tap on open ground takes them away. A plant once shown on the map stayed ringed whatever was tapped next.
 - Phone: **Back** returns to where you were. From **Log something** or **On the map** it goes back to the plant's page (a note you began is kept in Log), and between tabs it goes to the one you came from; it always went to Today. **Cancel** in Log returns to the plant again, and opening a plant from the map's search closes the keyboard.
