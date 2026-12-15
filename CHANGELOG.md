@@ -2,6 +2,7 @@
 
 ## Next
 
+- The computer now shows what a phone synced, what another computer changed and what waits for your OK without restarting the app: it looks every 15 seconds and when its window comes to the front (only people's changes count, not the weather or sensors).
 - New plants from a worker's phone now wait for the owner's OK, with their photo, like bills, work days and harvests. Approved, the plant is on the map with its photo; sent back, the worker's phone says why.
 - A plant typed as "Himalaya Mulberry" on the phone was saved as Ber, because "mulberry" ends in "ber". A kind typed on the phone or the computer is now that kind, and the farm assistant's looser matching takes whole words only.
 - Recent changes says what was done ("Added plant “Ber #3”", not "Added map point and 2 more changes") and which phone or computer did it, shows one device's changes with **Made on**, and a click opens the plant on the map, the shape, or the page of a bill or harvest.

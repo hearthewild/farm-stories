@@ -22,7 +22,7 @@ import * as maplibregl from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { RecentChanges, UndoHost } from './Changes'
-import { answerItem, editPlant, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, type Settings, type ShapeRef } from './farm'
+import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, type Settings, type ShapeRef } from './farm'
 import { Home } from './Home'
 import { JournalView } from './Journal'
 import { Nature } from './Nature'
@@ -300,6 +300,26 @@ export default function App() {
     window.addEventListener('farmstories-copied', on)
     return () => window.removeEventListener('farmstories-copied', on)
   }, [refresh, view])
+  // Changes made elsewhere (a worker's phone syncing, another computer, the farm assistant) show without restarting:
+  // every 15 s, and when the window comes back to the front, the newest change is asked; a new one reloads as the copy's news does.
+  // Saves made here move it too: those are taken as seen (15 Dec: a phone's plants did not show until a restart).
+  const seen = useRef('')
+  useEffect(() => {
+    if (!live) return
+    let stop = false
+    const look = (news: boolean) => farmStamp(settings).then((st) => {
+      if (stop) return
+      if (news && seen.current && st !== seen.current) window.dispatchEvent(new CustomEvent('farmstories-copied', { detail: { news: true } }))
+      seen.current = st
+    }).catch(() => undefined)
+    const mine = () => window.setTimeout(() => void look(false), 800)
+    const tick = () => { if (document.visibilityState === 'visible') void look(true) }
+    void look(false)
+    const t = window.setInterval(tick, 15000)
+    window.addEventListener('focus', tick)
+    window.addEventListener('farmstories-change', mine)
+    return () => { stop = true; window.clearInterval(t); window.removeEventListener('focus', tick); window.removeEventListener('farmstories-change', mine) }
+  }, [live, settings])
   const afterUndo = useCallback(() => { refresh(); setPageTick((t) => t + 1) }, [refresh])
   const checkPlant = async (how: 'here' | 'gone') => {
     if (!selected) return

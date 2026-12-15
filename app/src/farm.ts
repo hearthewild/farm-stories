@@ -132,6 +132,15 @@ export type Change = {
   go?: ChangeGo | null
 }
 /** Recent changes, newest first, and what Cmd-Z / Shift-Cmd-Z would do now. */
+/** A short mark that moves when a person changes the farm anywhere (a phone's sync, another computer, an undo) or an
+ * entry comes in for the owner's OK; not when the weather or a sensor writes. */
+export async function farmStamp(s: Settings): Promise<string> {
+  const [c, a] = await Promise.all([
+    call<{ changes: { id: number }[]; undo: { id: number } | null; redo: { id: number } | null }>(s, '/changes?limit=1'),
+    call<{ waiting: unknown[] }>(s, '/approvals').catch(() => ({ waiting: [] })),
+  ])
+  return [c.changes[0]?.id ?? 0, c.undo?.id ?? 0, c.redo?.id ?? 0, a.waiting.length].join('|')
+}
 export const listChanges = (s: Settings, limit = 80) =>
   call<{ changes: Change[]; undo: { id: number; label: string } | null; redo: { id: number; label: string } | null }>(s, `/changes?limit=${limit}`)
 /** Undo or redo one change from the list, or (id null) the latest. A refusal says why (a later change is in the way). */
