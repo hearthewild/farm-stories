@@ -44,6 +44,8 @@ NOUN = {
     "readings": "reading", "land_parcels": "land parcel", "sources": "source", "shape_versions": "map history",
 }
 QUIET = {"shape_versions", "media", "farm_meta"}  # named in a label only when nothing else changed
+# What a new plant brings along (its map point, a new kind, its "planted" moment): the plant names the change, not these.
+SIDE = {"spots", "species", "events"}
 NOT_FIELDS = {"updated_at", "device_uid", "created_at", "fid"}
 
 
@@ -191,7 +193,7 @@ def _name(t: str, row: Dict[str, Any]) -> Optional[str]:
         return "%s%s" % (what, (" for %s" % on) if on and what != "named" else "")
     if t == "plantings" and not row.get("nickname") and row.get("label") and row.get("number"):
         return "%s #%s" % (row["label"], row["number"])  # "Silver Oak #14", not just "Silver Oak"
-    for k in ("nickname", "name", "label", "title", "text", "kind", "key"):
+    for k in ("nickname", "name", "label", "title", "what", "text", "crop", "person", "task", "kind", "key"):
         v = row.get(k)
         if v not in (None, ""):
             s = str(v).strip().replace("\n", " ")
@@ -252,21 +254,67 @@ def _one(t: str, op: str, before: Optional[dict], after: Optional[dict]) -> str:
     return "Changed %s%s%s" % (noun, nm, (": " + ", ".join(fields[:4])) if fields else "")
 
 
-def describe(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> str:
-    """One line for a whole action: its main change, and how many more."""
-    parsed = [(t, k, op, json.loads(b) if b else None, json.loads(a) if a else None) for t, k, op, b, a in rows]
+def _parse(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> List[Tuple[str, str, str, Any, Any]]:
+    return [(t, k, op, json.loads(b) if b else None, json.loads(a) if a else None) for t, k, op, b, a in rows]
+
+
+def _main(parsed: List[Tuple[str, str, str, Any, Any]]) -> Tuple[int, int]:
+    """The row that names an action, and how many other rows count as more changes."""
     seen: Dict[Tuple[str, str], int] = {}
     for i, (t, k, *_r) in enumerate(parsed):
         seen.setdefault((t, k), i)
     loud = [i for (t, _k), i in seen.items() if t not in QUIET]
+    first = [i for i in loud if parsed[i][0] not in SIDE]   # a plant before its map point, kind and moment
+    if first:
+        m = sorted(first)[0]
+        if parsed[m][0] == "plantings":   # what came with the plant is part of it, not more changes
+            return m, len(first) - 1
+        return m, len(loud) - 1
     pick = sorted(loud or seen.values())
-    main = parsed[pick[0]]
+    return pick[0], (len(loud) - 1 if loud else len(seen) - 1)
+
+
+def describe(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> str:
+    """One line for a whole action: its main change, and how many more."""
+    parsed = _parse(rows)
+    m, more = _main(parsed)
+    main = parsed[m]
     # a row changed twice in one request reads as one change, from its first before to its last after
     last = [p for p in parsed if (p[0], p[1]) == (main[0], main[1])][-1]
     op = "i" if main[2] == "i" else ("d" if last[2] == "d" else "u")
     text = _one(main[0], op, main[3], last[4])
-    more = len(loud) - 1 if loud else len(seen) - 1
     return text + (" and %d more change%s" % (more, "" if more == 1 else "s") if more > 0 else "")
+
+
+# Where each kind of record is seen in the app, for "open it" in Recent changes.
+PAGE = {"expenses": "money", "harvest_lots": "harvest", "work_days": "labour", "workers": "labour", "journal": "journal",
+        "journal_items": "journal", "tasks": "planner", "task_lists": "planner", "irrigation_runs": "irrigation",
+        "water_links": "irrigation", "stock_items": "stock", "stock_moves": "stock", "compost_batches": "compost",
+        "compost_logs": "compost", "animal_groups": "animals", "animal_events": "animals", "docs": "papers",
+        "certifications": "certs", "plan_items": "plan", "soil_tests": "soil", "water_tests": "soil"}
+
+
+def target(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> Optional[Dict[str, str]]:
+    """What a change is about, so Recent changes can open it: a plant, a shape on the map, or a page."""
+    if not rows:
+        return None
+    parsed = _parse(rows)
+    t, k, _op, b, a = parsed[_main(parsed)[0]]
+    row = a or b or {}
+    if t == "plantings":
+        return {"open": "plant", "uid": k}
+    if t == "events" and row.get("subject_type") == "planting" and row.get("subject_uid"):
+        return {"open": "plant", "uid": str(row["subject_uid"])}
+    if t == "spots":   # a plant's own point opens the plant
+        for t2, k2, _o, b2, a2 in parsed:
+            r2 = a2 or b2 or {}
+            if t2 == "plantings" and r2.get("spot_uid") == k:
+                return {"open": "plant", "uid": k2}
+    if t in ("spots", "areas", "lines"):
+        return {"open": "shape", "table": t, "uid": k}
+    if t in PAGE:
+        return {"open": "page", "page": PAGE[t], "uid": k}
+    return None
 
 
 # ------------------------------------------------------------------ listing, undo, redo
@@ -293,11 +341,30 @@ def chain_end(con: sqlite3.Connection, aid: int) -> sqlite3.Row:
 def listing(con: sqlite3.Connection, limit: int = 60) -> Dict[str, Any]:
     con.row_factory = sqlite3.Row
     out = []
+    try:
+        names = {r[0]: r[1] for r in con.execute("SELECT device_uid, name FROM farm_devices WHERE name IS NOT NULL")}
+    except sqlite3.Error:
+        names = {}
     for a in con.execute("SELECT * FROM change_actions WHERE kind='do' ORDER BY id DESC LIMIT ?",
                          (max(1, min(int(limit), 500)),)).fetchall():
         end = chain_end(con, a["id"])
         undone = end["kind"] == "undo"
-        out.append({"id": a["id"], "at": a["at"], "label": a["label"], "device": a["device"], "rows": a["n_rows"],
+        rows = con.execute("SELECT tbl, k, op, before, after FROM change_rows WHERE action_key=? ORDER BY id",
+                           (a["key"],)).fetchall()
+        label = a["label"]
+        try:
+            go = target([tuple(r) for r in rows])
+            if go is None and rows and rows[0][0] == "media":   # a photo arriving: the plant its moment is about
+                ev = json.loads(rows[-1][4] or rows[-1][3] or "{}").get("event_uid")
+                r = con.execute("SELECT subject_type, subject_uid FROM events WHERE uid=?", (ev,)).fetchone() if ev else None
+                if r and r[0] == "planting" and r[1]:
+                    go = {"open": "plant", "uid": r[1]}
+            if rows:
+                label = describe([tuple(r) for r in rows])   # older entries read as well as new ones
+        except (ValueError, TypeError, KeyError):
+            go = None
+        out.append({"id": a["id"], "at": a["at"], "label": label, "device": a["device"], "rows": a["n_rows"],
+                    "who": names.get(a["device"]) if a["device"] else None, "go": go,
                     "route": a["route"], "state": "undone" if undone else ("redone" if end["kind"] == "redo" else "done"),
                     "since": end["at"] if end["id"] != a["id"] else None, "can": "redo" if undone else "undo"})
     nu, nr = next_undo(con), next_redo(con)

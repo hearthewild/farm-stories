@@ -370,7 +370,7 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
     spot = save_shape(con, {"table": "spots", "uid": body.get("spot_uid"), "layer": "plant_spot",
                             "geometry": {"type": "Point", "coordinates": [body.get("lon"), body.get("lat")]},
                             "accuracy_m": body.get("accuracy_m"), "how": "tapped" if body.get("how") == "tapped" else "gps"}, device, commit=False)
-    sp = _j._species(con, what, True, device)
+    sp = _j._species(con, what, True, device, loose=False)
     name = con.execute("SELECT common_name FROM species WHERE uid=?", (sp,)).fetchone()[0]
     label = name  # its number among plants of its kind comes from the farm file (schema.NUMBER_TRIGGER)
     day = str(body.get("planted_on") or dt.date.today().isoformat())[:10]

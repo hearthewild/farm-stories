@@ -42,6 +42,9 @@ export function printPage() {
   else window.print()
 }
 
+/** Back to the top, where the choices are: a kind chosen from the table far down shows from its start. */
+const toTop = () => window.setTimeout(() => document.querySelector('.pr-opts')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 30)
+
 export function PlantsReport({ data, settings }: { data: FarmData; settings: Settings }) {
   const u = useUnits()
   const thisYear = new Date().getFullYear()
@@ -138,6 +141,7 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
 
       {reg && (
         <article className="report plants-report">
+          {kind && <button type="button" className="ghost no-print pr-back" onClick={() => { setKind(''); toTop() }}>‹ Every kind</button>}
           <header className="r-head">
             <span className="mark" aria-hidden>❦</span>
             <div>
@@ -159,24 +163,24 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
           {!kind && byKind.length > 1 && (
             <>
               <h2 className="serif pr-h">Each kind</h2>
-              <table className="pr-table pr-kinds">
+              <div className="pr-scroll"><table className="pr-table pr-kinds">
                 <thead><tr><th>Kind</th><th className="num">Living</th><th className="num">Stressed</th><th className="num">To check</th><th className="num">Gone</th><th>First planted</th><th className="num">Tallest</th><th className="num">Harvest {year}</th><th className="num">All years</th></tr></thead>
                 <tbody>
                   {byKind.map((r) => (
-                    <tr key={r.kind} onClick={() => setKind(r.kind)} className="pr-click" title={`Only ${r.kind}`}>
+                    <tr key={r.kind} onClick={() => { setKind(r.kind); toTop() }} className="pr-click" title={`Only ${r.kind}`}>
                       <td><b>{r.kind}</b></td><td className="num">{r.living || ''}</td><td className="num">{r.stressed || ''}</td><td className="num">{r.check || ''}</td>
                       <td className="num">{r.gone || ''}</td><td>{r.first ? nice(r.first) : ''}</td><td className="num">{r.tallest != null ? heightText(r.tallest, u.length === 'ft' ? 'ft' : 'm') : ''}</td>
                       <td className="num">{r.kgYear ? kg(r.kgYear) : ''}</td><td className="num">{r.kg ? kg(r.kg) : ''}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </>
           )}
 
           <h2 className="serif pr-h">{shown.length ? `The ${shown.length === 1 ? 'plant' : `${shown.length} plants`}` : 'No plants match'}</h2>
           {shown.length > 0 && (
-            <table className="pr-table">
+            <div className="pr-scroll"><table className="pr-table">
               <thead><tr><th className="num">No.</th>{!kind && <th>Kind</th>}<th>Name</th><th>Where</th><th className="num">How many</th><th>Planted</th><th>How it's doing</th><th className="num">Height</th><th className="num">Harvest {year}</th></tr></thead>
               <tbody>
                 {shown.map((p) => (
@@ -193,7 +197,7 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
 
           <footer className="r-foot">

@@ -122,9 +122,14 @@ export const homeSend = (s: Settings) => call<{ home: FarmHome; farm: string }>(
 
 // ---------------------------------------------------------------- undo for the whole app
 export type ChangeNote = { id: number; label: string; path: string }
+/** What a change is about, so Recent changes can open it (engine changes.target). */
+export type ChangeGo = { open: 'plant'; uid: string } | { open: 'shape'; table: MapTable; uid: string } | { open: 'page'; page: string; uid: string }
 export type Change = {
   id: number; at: string; label: string; device: string | null; rows: number; route: string
   state: 'done' | 'undone' | 'redone'; since: string | null; can: 'undo' | 'redo'
+  /** the device's name, when the farm knows it ("Ravi's phone") */
+  who?: string | null
+  go?: ChangeGo | null
 }
 /** Recent changes, newest first, and what Cmd-Z / Shift-Cmd-Z would do now. */
 export const listChanges = (s: Settings, limit = 80) =>

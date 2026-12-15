@@ -32,4 +32,6 @@ work and what the weather has been. You can [arrange it your way](../daily/home.
 ## Undo anything
 
 Every change you make can be taken back. A small note at the bottom of the screen says what was done, with
-**Undo**. Later, open **Recent changes** in the sidebar to undo or redo any change from the list.
+**Undo**. Later, open **Recent changes** in the sidebar to undo or redo any change from the list. Each change says which
+phone or computer made it (**Made on** shows one device's changes only); click a change to see it: a plant opens
+on the map, a bill on its page.

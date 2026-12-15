@@ -59,6 +59,8 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   }, [plants])
   const areas = useMemo(() => data['areas.geojson'].features.filter((x) => x.geometry.type === 'Polygon' && (x.properties as P).name)
     .sort((a, b) => String((a.properties as P).name).localeCompare(String((b.properties as P).name))), [data])
+  /** a kinds list that shows no kind ("none") */
+  const NO_KIND = '\u0000none'
   const flip = (k: 'areas' | 'lines' | 'points' | 'layers', key: string) => set({ ...f, [k]: { ...f[k], [key]: !shown(f[k], key) } })
   const allOf = (k: 'areas' | 'lines' | 'points', list: [string, number][], on: boolean) =>
     set({ ...f, [k]: Object.fromEntries(list.map(([x]) => [x, on])) })
@@ -68,10 +70,15 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
     .filter(([, p]) => p.status === 'alive' && !p.spot_uid && !p.support_uid)
     .map(([uid, p]) => ({ uid, kind: String(p.common_name || p.scientific_name || p.label || 'Plant'), name: String(p.nickname || `${p.label ?? p.common_name ?? 'Plant'}${p.number ? ` #${p.number}` : ''}`) })), [data])
   const unplacedShown = q.trim() ? unplaced.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.toLowerCase())) : []
+  // A ticked kind is shown. Every kind shown is kept as no list at all (so a kind added later shows too); "none" keeps
+  // a list with nothing on it. (Before 15 Dec a box was ticked only when chosen, so "show all" untick every box.)
+  const kindOn = (k: string) => f.kinds.length === 0 || f.kinds.includes(k)
   const flipKind = (k: string) => {
-    const adding = !f.kinds.includes(k)
-    set({ ...f, kinds: adding ? [...f.kinds, k] : f.kinds.filter((x) => x !== k) })
-    if (adding) window.setTimeout(() => onLocate?.(k), 50)   // and show where they are
+    const on = kindOn(k)
+    const now = on ? kinds.map(([x]) => x).filter((x) => x !== k && kindOn(x)) : [...f.kinds.filter((x) => x !== NO_KIND), k]
+    const every = kinds.every(([x]) => now.includes(x))
+    set({ ...f, kinds: every ? [] : now.length ? now : [NO_KIND] })
+    if (!on) window.setTimeout(() => onLocate?.(k), 50)   // and show where they are
   }
   const label = (fs: Feature[]) => fs.length
   void label
@@ -99,12 +106,12 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
           {[...LAYER_COLOURS, ['', NO_LAYER] as [string, string]].map(([k, c]) => (
             <Tick key={k || 'none'} on={shown(f.layers, k)} label={k || 'Layer not set'} colour={c} count={layerCount[k] ?? 0} toggle={() => flip('layers', k)} />
           ))}
-          <div className="mf-sub">By kind {f.kinds.length > 0 && <button className="link" onClick={() => set({ ...f, kinds: [] })}>show all</button>}</div>
+          <div className="mf-sub">By kind <span className="mf-allnone"><button className="link" onClick={() => set({ ...f, kinds: [] })}>all</button> · <button className="link" onClick={() => set({ ...f, kinds: [NO_KIND] })}>none</button></span></div>
           <input className="mf-search" placeholder={`Find among ${kinds.length} kinds`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a kind" />
           <div className="mf-kinds">
             {kindsShown.map(([k, n]) => (
-              <label key={k} className={`mf-row${f.kinds.length && !f.kinds.includes(k) ? ' off' : ''}`}>
-                <input type="checkbox" checked={f.kinds.includes(k)} onChange={() => flipKind(k)} />
+              <label key={k} className={`mf-row${kindOn(k) ? '' : ' off'}`}>
+                <input type="checkbox" checked={kindOn(k)} onChange={() => flipKind(k)} />
                 <span>{k}</span><small>{n}</small>
                 {onLocate && <button type="button" className="mf-locate" title={`Show where the ${k} plants are`} aria-label={`Show where the ${k} plants are`}
                   onClick={(e) => { e.preventDefault(); onLocate(k) }}>⌖</button>}
@@ -115,7 +122,7 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
             <p className="hint">Not on the map yet{kindsShown.length ? '' : ` (so not in the list above)`}: open one to place it.</p>
             {unplacedShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name}</button>)}
           </div>}
-          {f.kinds.length === 0 && <p className="hint mf-hint">Tick kinds to show only those.</p>}
+          <p className="hint mf-hint">{f.kinds.length === 0 ? 'Untick a kind to hide it, or “none” then tick the few you want.' : `Showing ${kinds.filter(([k]) => kindOn(k)).length} of ${kinds.length} kinds.`}</p>
           {yearsRange && <>
             <div className="mf-sub">Planted</div>
             <div className="mf-years">

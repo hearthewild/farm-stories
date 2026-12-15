@@ -170,7 +170,7 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
 
     species = old["species_uid"]
     if "kind" in body and str(body.get("kind") or "").strip():
-        sp = _j._species(con, str(body["kind"]).strip()[:120], True, device)
+        sp = _j._species(con, str(body["kind"]).strip()[:120], True, device, loose=False)
         if sp and sp != old["species_uid"]:
             name = con.execute("SELECT COALESCE(common_name, scientific_name) FROM species WHERE uid=?",
                                (sp,)).fetchone()[0]

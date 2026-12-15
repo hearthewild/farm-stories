@@ -55,6 +55,56 @@ class ApprovalsTest(unittest.TestCase):
         self.assertNotIn("held", body)
         self.assertEqual(self.count("harvest_lots"), 1)
 
+    def plant(self, uid="plant-0001-aaaa", kind="Himalaya Mulberry"):
+        return {"planting_uid": uid, "spot_uid": "spot-" + uid[6:], "species": kind, "count": 1,
+                "planted_on": "2026-12-15", "lat": 15.5, "lon": 74.0, "accuracy_m": 3, "how": "gps"}
+
+    def test_a_workers_plant_waits_with_its_photo(self):
+        self.turn_on()
+        moment = {"uid": "evt-0001-aaaa", "at": "2026-12-15T12:00:00Z", "kind": "observation", "notes": "When it was planted",
+                  "subject_label": "Himalaya Mulberry", "subject_uid": "plant-0001-aaaa", "lat": 15.5, "lon": 74.0,
+                  "media": [{"uid": "pic-0001-aaaa", "ext": "jpg"}]}
+        other = {"uid": "evt-0002-bbbb", "at": "2026-12-15T12:00:00Z", "kind": "observation", "notes": "A bird"}
+        st, r = self.ask("/sync/shapes", body={"device_uid": PHONE, "shapes": [], "plants": [self.plant()]})
+        self.assertEqual((st, r["accepted"], r["held"]), (200, ["plant-0001-aaaa"], ["plant-0001-aaaa"]))
+        st, r = self.ask("/sync/events", body={"device_uid": PHONE, "events": [moment, other]})
+        self.assertEqual((st, sorted(r["accepted"])), (200, ["evt-0001-aaaa", "evt-0002-bbbb"]))
+        st, _ = self.ask("/sync/media/pic-0001-aaaa.jpg", raw=b"\xff\xd8 a plant", method="PUT")
+        self.assertEqual(st, 200)
+        self.assertEqual((self.count("plantings"), self.count("events")), (0, 1))   # only the bird
+        st, s = self.ask("/approvals", device=BOSS)
+        self.assertIn("Plant: Himalaya Mulberry", s["waiting"][0]["line"])
+        self.assertIn("with a photo", s["waiting"][0]["line"])
+        self.assertIn("Himalaya Mulberry", self.ask("/approvals/mine")[1]["waiting"][0]["line"])
+        st, s = self.ask("/approvals/plant-0001-aaaa/approve", device=BOSS, body={})
+        self.assertEqual((st, len(s["waiting"])), (200, 0))
+        con = sqlite3.connect(self.farm)
+        try:
+            kind = con.execute("SELECT sp.common_name FROM plantings p JOIN species sp ON sp.uid=p.species_uid "
+                               "WHERE p.uid='plant-0001-aaaa'").fetchone()[0]
+            self.assertEqual(kind, "Himalaya Mulberry")
+            ev = con.execute("SELECT subject_uid FROM events WHERE uid='evt-0001-aaaa'").fetchone()
+            self.assertEqual(ev[0], "plant-0001-aaaa")
+            path, sha = con.execute("SELECT path, sha256 FROM media WHERE uid='pic-0001-aaaa'").fetchone()
+            self.assertTrue(sha)
+        finally:
+            con.close()
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, path)))
+
+    def test_a_plant_sent_back(self):
+        self.turn_on()
+        self.ask("/sync/shapes", body={"device_uid": PHONE, "plants": [self.plant()]})
+        st, s = self.ask("/approvals/plant-0001-aaaa/send-back", device=BOSS, body={"reason": "That is a Ber"})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.count("plantings"), 0)
+        self.assertEqual(self.ask("/approvals/mine")[1]["sent_back"][0]["reason"], "That is a Ber")
+
+    def test_owners_plants_are_saved_straight_away(self):
+        self.turn_on()
+        st, r = self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant()]})
+        self.assertEqual((st, r["accepted"]), (200, ["plant-0001-aaaa"]))
+        self.assertEqual(self.count("plantings"), 1)
+
     def test_held_then_approved_with_its_photo(self):
         self.turn_on()
         bill = {"uid": "bill-0001-aaaa", "day": "2026-12-13", "amount": 450, "category": "labour", "what": "Weeding"}

@@ -2,6 +2,14 @@
 
 ## Next
 
+- New plants from a worker's phone now wait for the owner's OK, with their photo, like bills, work days and harvests. Approved, the plant is on the map with its photo; sent back, the worker's phone says why.
+- A plant typed as "Himalaya Mulberry" on the phone was saved as Ber, because "mulberry" ends in "ber". A kind typed on the phone or the computer is now that kind, and the farm assistant's looser matching takes whole words only.
+- Recent changes says what was done ("Added plant “Ber #3”", not "Added map point and 2 more changes") and which phone or computer did it, shows one device's changes with **Made on**, and a click opens the plant on the map, the shape, or the page of a bill or harvest.
+- "Find a plant" in the sidebar lists the plants as you type a part of the name, kind or number (it used to need the whole name).
+- The map's **By kind** list: a ticked kind is a kind shown, with **all · none** (before, "show all" unticked every box and hid itself).
+- The plants report: **‹ Every kind** on the report goes back, choosing a kind scrolls back up to the choices, and the tables' headings wrap so no column is cut off.
+- Phone: if Android closes the app while the camera is open, the plant form comes back with what was typed and the photo just taken.
+
 - The guide: Lite has its own tab (Lite, on your phone) with five short pages — start here, money/work/harvests, plants and the map (with pictures), diary and backups, and with a computer — in all four languages. Advanced has its own tab, so a Lite reader's menu no longer leads into the computer's pages.
 
 - Lite in Kannada, Tamil and Hindi: Settings, the Diary (its calendar too) and the month names on Money and Work are now in the phone's language. Found while recording the promo video.

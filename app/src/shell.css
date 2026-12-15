@@ -46,6 +46,13 @@ html[data-os="windows"] .sb-drag { height: 12px; }
   background: light-dark(rgba(20, 40, 28, .06), rgba(238, 243, 230, .08)) no-repeat 9px 50% / 13px
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2377867b' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M20 20l-4.5-4.5'/%3E%3C/svg%3E"); color: var(--ink); }
 .sb-search input::placeholder { color: var(--faint); }
+.sb-search { position: relative; }
+.plant-hits { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
+  background: var(--card, Canvas); border: 1px solid var(--material-line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.plant-hits button { display: block; width: 100%; text-align: left; font: .875rem var(--ui); color: var(--ink); background: none; border: 0;
+  padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.plant-hits button:hover, .plant-hits button:focus-visible { background: light-dark(rgba(31, 111, 74, .1), rgba(238, 243, 230, .1)); }
+.plant-hits .faint { font: .78rem var(--ui); color: var(--faint); padding: 4px 8px; }
 .sidebar nav { flex: 1; overflow: auto; margin-top: 10px; }
 .sb-group { margin-bottom: 14px; }
 .sb-title { font: 600 .7812rem/1 var(--ui); color: var(--faint); margin: 8px 10px 6px; letter-spacing: .02em; }
@@ -2241,7 +2248,17 @@ html[data-look="forest"] .ml-plant { color: #ffd27a; text-shadow: 0 0 3px #000, 
 .pr-table tbody tr:nth-child(even) td { background: rgba(31, 111, 74, .035); }
 .pr-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pr-table .faint { color: #7a877e; }
+/* headings wrap ("Harvest / 2026") so every column fits the page; a very narrow window scrolls the table, never cuts it (15 Dec) */
+.pr-table th.num, .pr-table th { white-space: normal; letter-spacing: .02em; }
+.pr-table th, .pr-table td { padding-left: 6px; padding-right: 6px; }
+.pr-scroll { overflow-x: auto; }
+@media print { .pr-scroll { overflow: visible; } }
 .pr-click { cursor: pointer; } .pr-click:hover td { background: rgba(31, 111, 74, .09) !important; }
+.pr-back { margin: 0 0 12px; font-size: 14px; }
+.cl-from { display: block; margin: 0 0 10px; font-size: 13px; color: var(--muted, #666); }
+.cl-from select { font: inherit; margin-left: 4px; }
+.cl-open { text-align: left; font: inherit; color: inherit; text-decoration: underline; text-decoration-color: rgba(31, 111, 74, .45); text-underline-offset: 3px; padding: 0; background: none; border: 0; cursor: pointer; }
+.cl-open:hover { color: var(--green, #1f6f4a); }
 .pr-st { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
 .pr-st.well { background: #e3f2e7; color: #23703f; } .pr-st.stressed { background: #fdecd6; color: #a3590f; }
 .pr-st.planned { background: #e4ebf8; color: #3a5a9a; } .pr-st.dead, .pr-st.removed { background: #eeebe7; color: #6f655b; }

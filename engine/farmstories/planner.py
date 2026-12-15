@@ -440,7 +440,7 @@ def decide(con: sqlite3.Connection, item_uid: str, status: str, device: str = "d
         w = json.loads(row[3] or "{}")
         name = re.sub(r"\s*\(.*?\)\s*", " ", row[2]).strip()
         sci = (re.search(r"\(([^)]+)\)", row[2]) or [None, None])[1]
-        sp = _journal._species(con, name, True, device)
+        sp = _journal._species(con, name, True, device, loose=False)
         if sci:
             con.execute("UPDATE species SET scientific_name=COALESCE(scientific_name, ?) WHERE uid=?", (sci, sp))
         area = con.execute("SELECT uid FROM areas WHERE lower(name)=lower(?) AND deleted_at IS NULL",

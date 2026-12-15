@@ -204,6 +204,7 @@ export default function App() {
   const [pageTick, setPageTick] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)   // the box has the cursor: its matches show
   const [renaming, setRenaming] = useState(false)
   // the plant panel's open form: change its details, add to its story, or add a height
   const [plantMode, setPlantMode] = useState<null | 'edit' | 'add' | 'height'>(null)
@@ -374,6 +375,18 @@ export default function App() {
     if (xs.length) setTimeout(() => mapRef.current?.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 160, maxZoom: 20, duration: 700 }), 150)
   }, [fitTo, data])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Every plant whose name, kind or number has the words typed, best first (a name that starts with them).
+  const allHits = useMemo(() => {
+    const t = query.trim().toLowerCase()
+    if (!t || byName[query.trim()]) return []
+    const words = t.split(/\s+/)
+    return Object.entries(byName).filter(([n]) => words.every((w) => n.toLowerCase().includes(w)))
+      .sort((a, b) => Number(!a[0].toLowerCase().startsWith(t)) - Number(!b[0].toLowerCase().startsWith(t)) || a[0].localeCompare(b[0], undefined, { numeric: true }))
+  }, [query, byName])
+  const hits = allHits.slice(0, 8)
+  const hitsMore = allHits.length - hits.length
+  const pickHit = (uid: string) => { setQuery(''); openPlant(uid) }
+
   const search = (q: string) => {
     setQuery(q)
     const uid = byName[q.trim()] ?? Object.entries(byName).find(([k]) => k.toLowerCase() === q.trim().toLowerCase())?.[1]
@@ -476,8 +489,18 @@ export default function App() {
           {hasHost() && host?.path && host.path !== SERVER && host.running && live && <LocalSync />}
         </>}
         search={<>
-          <input ref={searchRef} list="names" placeholder="Find a plant" value={query} onChange={(e) => search(e.target.value)} aria-label="Find a plant" />
-          <datalist id="names">{Object.keys(byName).sort().map((l) => <option key={l} value={l} />)}</datalist>
+          <input ref={searchRef} placeholder="Find a plant" value={query} onChange={(e) => search(e.target.value)} aria-label="Find a plant"
+            onFocus={() => setSearching(true)} onBlur={() => setSearching(false)}
+            role="combobox" aria-expanded={searching && hits.length > 0} aria-controls="plant-hits"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && hits[0]) { e.preventDefault(); pickHit(hits[0][1]) }
+              if (e.key === 'Escape') setQuery('')
+            }} />
+          {searching && hits.length > 0 && <ul id="plant-hits" className="plant-hits" role="listbox" aria-label="Plants that match">
+            {hits.map(([name, uid]) => <li key={uid} role="option" aria-selected={false}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickHit(uid)}>{name}</button></li>)}
+            {hitsMore > 0 && <li className="faint">and {hitsMore} more: type more of the name</li>}
+          </ul>}
         </>} />
       <div className="content" key={pageTick}>
       <Toolbar title={TITLES[view]}>
@@ -700,7 +723,9 @@ export default function App() {
       {settingsSheet}
       {serverSheets}
       {live && <UndoHost settings={settings} live={live} skipKeys={view === 'map' || showSettings || showChanges} onChanged={afterUndo} />}
-      {showChanges && <RecentChanges settings={settings} onChanged={afterUndo} onClose={() => setShowChanges(false)} />}
+      {showChanges && <RecentChanges settings={settings} onChanged={afterUndo} onClose={() => setShowChanges(false)}
+        onOpen={(g) => g.open === 'plant' ? openPlant(g.uid) : g.open === 'shape' ? showShape({ table: g.table, uid: g.uid })
+          : (ORDER as readonly string[]).includes(g.page) || g.page in TITLES ? setView(g.page as View) : undefined} />}
     </div>
   )
 }

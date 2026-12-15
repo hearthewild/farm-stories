@@ -1,16 +1,20 @@
-"""The owner's OK on what workers send: when it is turned on, a bill, a work day or a harvest sent from a worker's phone
+"""The owner's OK on what workers send: when it is turned on, a bill, a work day, a harvest or a new plant sent from a worker's phone
 (roles.py), or drafted by the farm assistant for a worker (in the app or on WhatsApp), waits here until the owner (or a
 manager) approves it, and only then becomes a record. Sent back, it says why, and the worker's phone shows it so they
 can do it again. A trusted worker's entries are saved straight away, as before.
 
 farm_meta 'approvals': {"on": bool, "trusted": [device_uid…]} (WhatsApp people carry their own "trusted" flag).
 held_entries: one row per entry waiting or decided:
-  uid, what ("expenses" | "book:<kind>" | "draft"), body (JSON: the record as sent, or the assistant's draft),
+  uid, what ("expenses" | "book:<kind>" | "plant" | "draft"), body (JSON: the record as sent, or the assistant's draft),
   media (JSON list of files sent with it, kept in <media>/held/ until approved), device, by, at,
   state ("waiting" | "approved" | "sent_back"), reason, decided_at, decided_by, saved_as, error.
 
-Approving saves the entry exactly as the phone would have (expenses.add, book.add, talk._save_one), photos too, as one
-change the owner can undo like any other.
+Approving saves the entry exactly as the phone would have (expenses.add, book.add, shapes.plant_here,
+talk._save_one), photos too, as one change the owner can undo like any other.
+
+A plant (15 Dec) comes in three parts, as the phone sends them: the plant with its GPS point (POST /sync/shapes), then
+its first moment with the photo's name (POST /sync/events, subject_uid = the plant), then the photo itself
+(PUT /sync/media/<uid>.<ext>). The moment waits inside the plant's entry (body "moments") and the photo beside it.
 """
 from __future__ import annotations
 
@@ -104,6 +108,12 @@ def hold(con: sqlite3.Connection, what: str, body: Dict[str, Any], device: str, 
         if kind not in BOOK:
             raise ValueError("that can't wait for the owner's OK")
         _book.clean(kind, body)
+    elif what == "plant":
+        if not str(body.get("species") or "").strip():
+            raise ValueError("what was planted?")
+        if not all(isinstance(body.get(k), (int, float)) for k in ("lat", "lon")):
+            raise ValueError("where was it planted?")
+        body = {**body, "uid": body.get("planting_uid")}
     elif what != "draft":
         raise ValueError("that can't wait for the owner's OK")
     uid = str(body.get("uid") or "") if what != "draft" else ""
@@ -154,6 +164,81 @@ def hold_draft(con: sqlite3.Connection, d: Dict[str, Any], device: str, by: str)
     return hold(con, "draft", keep, device, by)["uid"]
 
 
+def waiting_plant(con: sqlite3.Connection, uid: str) -> bool:
+    h = _get(con, uid)
+    return bool(h and h["state"] == "waiting" and h["what"] == "plant")
+
+
+def hold_moment(con: sqlite3.Connection, ev: Dict[str, Any]) -> None:
+    """A moment about a plant that waits (its "when it was planted" photo): kept with the plant."""
+    h = _get(con, str(ev.get("subject_uid") or ""))
+    if not h or h["what"] != "plant":
+        raise KeyError("no such plant")
+    if h["state"] != "waiting":
+        return
+    body = json.loads(h["body"])
+    moments = [m for m in body.get("moments") or [] if m.get("uid") != ev.get("uid")]
+    moments.append({k: ev.get(k) for k in ("uid", "at", "kind", "notes", "subject_label", "lat", "lon", "accuracy_m", "media")})
+    body["moments"] = moments
+    con.execute("UPDATE held_entries SET body=? WHERE uid=?", (json.dumps(body, ensure_ascii=False), h["uid"]))
+    con.commit()
+
+
+def plant_for_media(con: sqlite3.Connection, muid: str) -> Optional[str]:
+    """The waiting plant a photo belongs to, by the photo's uid."""
+    schema(con)
+    for uid, body in con.execute("SELECT uid, body FROM held_entries WHERE state='waiting' AND what='plant' "
+                                 "AND body LIKE ?", ("%" + muid + "%",)).fetchall():
+        for m in json.loads(body).get("moments") or []:
+            if any(str(x.get("uid")) == muid for x in m.get("media") or []):
+                return uid
+    return None
+
+
+def _plant_moments(con: sqlite3.Connection, media_dir: str, planting: str, moments: List[Dict[str, Any]],
+                   files: Dict[str, str], device: str) -> None:
+    """The plant's moments, saved as the phone's sync would have, with their photos moved in from the held folder."""
+    from .gpkg import geojson_to_wkb, make_blob
+    from .sync import MEDIA_EXT, KINDS, UID_RE
+    now = _now()
+    for e in moments:
+        uid = str(e.get("uid") or "")
+        if not UID_RE.match(uid) or con.execute("SELECT 1 FROM events WHERE uid=?", (uid,)).fetchone():
+            continue
+        kind = e.get("kind") if e.get("kind") in KINDS else "observation"
+        at = str(e.get("at") or now)[:40]
+        lat, lon = e.get("lat"), e.get("lon")
+        geom = None
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
+            geom = make_blob(geojson_to_wkb({"type": "Point", "coordinates": [lon, lat]}), 4326)
+        attrs: Dict[str, Any] = {"subject_label": e["subject_label"]} if e.get("subject_label") else {}
+        if isinstance(e.get("accuracy_m"), (int, float)):
+            attrs["gps_accuracy_m"] = round(float(e["accuracy_m"]), 1)
+        con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, "
+                    "notes, origin, attrs, geom) VALUES (?,?,?,?,?,?, 'planting', ?,?, 'manual', ?,?)",
+                    (uid, now, now, device, at, kind, planting, (str(e.get("notes"))[:10000] if e.get("notes") else None),
+                     json.dumps(attrs, ensure_ascii=False), geom))
+        for m in e.get("media") or []:
+            muid, ext = str(m.get("uid") or ""), str(m.get("ext") or "").lower().lstrip(".")
+            name = "%s.%s" % (muid, ext)
+            if not UID_RE.match(muid) or ext not in MEDIA_EXT or name not in files:
+                continue   # a photo that never came: the moment stands without it
+            src = os.path.join(media_dir, "held", files[name])
+            try:
+                with open(src, "rb") as f:
+                    data = f.read()
+            except OSError:
+                continue
+            os.makedirs(media_dir, exist_ok=True)
+            with open(os.path.join(media_dir, name), "wb") as f:
+                f.write(data)
+            import hashlib
+            con.execute("INSERT OR IGNORE INTO media (uid, created_at, updated_at, device_uid, event_uid, kind, path, "
+                        "taken_at, sha256) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (muid, now, now, device, uid, MEDIA_EXT[ext], "%s/%s" % (os.path.basename(media_dir), name), at,
+                         hashlib.sha256(data).hexdigest()))
+
+
 # ------------------------------------------------------------------ deciding
 def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> Dict[str, Any]:
     from . import book as _book, expenses as _exp, talk as _talk
@@ -167,6 +252,18 @@ def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> 
     what = h["what"]
     if what == "expenses":
         saved = _exp.add(con, body)["uid"]
+    elif what == "plant":
+        from . import shapes as _shp
+        p = {k: v for k, v in body.items() if k not in ("moments", "uid")}
+        saved = _shp.plant_here(con, p, h["device"] or "", commit=False)["planting_uid"]
+        _plant_moments(con, media_dir, saved, body.get("moments") or [],
+                       {m["name"]: m["file"] for m in media}, h["device"] or "")
+        media = []   # moved in with their moments
+        for m in json.loads(h["media"] or "[]"):
+            try:
+                os.remove(os.path.join(media_dir, "held", m["file"]))
+            except OSError:
+                pass
     elif what.startswith("book:"):
         saved = _book.add(con, what[5:], body, h["device"] or "")["uid"]
     else:
@@ -249,6 +346,14 @@ def line(e: Dict[str, Any], con: Optional[sqlite3.Connection] = None) -> str:
         return "%s %s%s on %s" % ("Sold" if b.get("kind") == "sale" else "Spent", b.get("amount"),
                                   " for %s" % (b.get("what") or b.get("category")) if (b.get("what") or b.get("category")) else "",
                                   b.get("day") or "?")
+    if what == "plant":
+        n = b.get("count") or 1
+        photos = sum(len(m.get("media") or []) for m in b.get("moments") or [])
+        return "Plant: %s%s%s%s, planted %s" % (b.get("species") or "?", " (%s)" % b["variety"] if b.get("variety") else "",
+                                                " × %s" % n if n != 1 else "",
+                                                " “%s”" % b["nickname"] if b.get("nickname") else "",
+                                                b.get("planted_on") or "?") + (", with a photo" if photos == 1 else
+                                                                                ", with %d photos" % photos if photos else "")
     kind = what[5:]
     if kind == "work_days":
         return "Work: %s, %s day%s%s on %s" % (b.get("person") or "someone", b.get("days") or 1,
@@ -296,6 +401,23 @@ def intercept(sync: Any, h: Any, method: str) -> bool:
         return False
     dev = str(h.headers.get("X-Device") or "")
     path = h.path
+    if method == "POST" and path == "/sync/shapes" and sync.read(needs_ok, role, dev):
+        return _shapes(sync, h, dev)
+    if method == "POST" and path == "/sync/events" and sync.read(_has_waiting_plant, dev):
+        return _events(sync, h)
+    if method == "PUT" and path.startswith("/sync/media/"):
+        name = unquote(path[len("/sync/media/"):])
+        held = sync.read(plant_for_media, name.split(".")[0]) if re.fullmatch(r"[A-Za-z0-9-]{8,64}\.[a-z0-9]{2,5}", name) else None
+        if not held:
+            return False
+        raw = h._body(200 * 1024 * 1024)
+        if raw is None:
+            return True
+        try:
+            h._send(200, sync.write(hold_media, sync.media_dir, held, name, raw))
+        except (KeyError, ValueError) as ex:
+            h._send(400, {"error": str(ex)})
+        return True
     if method == "POST" and (path == "/expenses" or _BOOK_PATH.match(path)):
         if not sync.read(needs_ok, role, dev):
             return False
@@ -330,6 +452,69 @@ def intercept(sync: Any, h: Any, method: str) -> bool:
             h._send(400, {"error": str(ex)})
         return True
     return False
+
+
+def _has_waiting_plant(con: sqlite3.Connection, device: str) -> bool:
+    schema(con)
+    return bool(con.execute("SELECT 1 FROM held_entries WHERE state='waiting' AND what='plant' AND device=? LIMIT 1",
+                            (device,)).fetchone())
+
+
+def _shapes(sync: Any, h: Any, dev: str) -> bool:
+    """A worker's map batch: new plants wait for the owner; points, lines and areas are saved as before."""
+    from . import shapes as _shp
+    body = h._json()
+    if body is None:
+        return True
+    device = str(body.get("device_uid") or dev)[:64]
+    held: List[str] = []
+    bad: Dict[str, str] = {}
+    rest: List[Any] = []
+    for p in body.get("plants") or []:
+        puid = str((p or {}).get("planting_uid") or "")
+        if not _UID.match(puid) or sync.read(lambda con: con.execute(
+                "SELECT 1 FROM plantings WHERE uid=?", (puid,)).fetchone()):
+            rest.append(p)    # sent before (or before approvals were on): as the phone expects
+            continue
+        try:
+            sync.write(hold, "plant", p, device, h._who_name())
+            held.append(puid)
+        except ValueError as ex:
+            bad[puid] = str(ex)
+    try:
+        r = sync.write(_shp.take_batch, {**body, "plants": rest}, device)
+    except (ValueError, KeyError, TypeError) as ex:
+        h._send(400, {"error": str(ex)})
+        return True
+    h._send(200, {"accepted": r["accepted"] + held, "refused": {**r["refused"], **bad}, "held": held})
+    return True
+
+
+def _events(sync: Any, h: Any) -> bool:
+    """Moments sent with a plant that waits go into its entry; the rest are saved as before."""
+    from .sync import SyncError
+    body = h._json()
+    if body is None:
+        return True
+    events = body.get("events") if isinstance(body, dict) else None
+    if not isinstance(events, list):
+        h._send(400, {"error": "events must be a list"})
+        return True
+    kept, rest = [], []
+    for e in events:
+        su = str((e or {}).get("subject_uid") or "")
+        if su and sync.read(waiting_plant, su):
+            sync.write(hold_moment, e)
+            kept.append(str(e.get("uid")))
+        else:
+            rest.append(e)
+    try:
+        r = sync.merge_events({**body, "events": rest}) if rest else {"accepted": [], "need_media": []}
+    except (SyncError, ValueError) as ex:
+        h._send(400, {"error": str(ex)})
+        return True
+    h._send(200, {"accepted": r["accepted"] + kept, "need_media": r["need_media"]})
+    return True
 
 
 def handle_get(sync: Any, h: Any, path: str) -> bool:

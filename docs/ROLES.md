@@ -22,7 +22,7 @@ see. On the computer: click the farm's name in the sidebar (**Where is my farm**
 Turn on **Workers' entries wait for my OK** under **Who may see what**. From then on a bill, a work day or a harvest
 from a worker:
 
-- sent from a worker's phone (with its photo),
+- sent from a worker's phone (with its photo), or a new plant from a worker's phone (with its first photo),
 - or drafted by the farm assistant for a worker, in the app or on WhatsApp,
 
 waits at the top of **Home** under **Waiting for your OK** instead of becoming a record.
@@ -44,6 +44,7 @@ against a determined person with the code.
 
 For developers: approvals are `engine/farmstories/approvals.py` (table `held_entries`, settings in farm_meta
 `approvals`; `intercept()` holds a worker's `POST /expenses` and `/book/<work_days|harvest_lots|…>` and their
-photos; `GET /approvals`, `/approvals/mine`, `POST /approvals/<uid>/approve|send-back|forget`, `/approvals/settings`).
+photos, and a worker's new plants from `POST /sync/shapes` with their moments (`/sync/events`, subject_uid = the
+plant, kept in the entry's body "moments") and photos (`PUT /sync/media/<uid>.<ext>`); `GET /approvals`, `/approvals/mine`, `POST /approvals/<uid>/approve|send-back|forget`, `/approvals/settings`).
 Roles: `engine/farmstories/roles.py` (the roles, the worker allow-list, kept in farm_meta `device_roles`);
 the gate is `_gate()` in `sync.py`, run on every request after the pairing check.

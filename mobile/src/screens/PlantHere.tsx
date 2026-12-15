@@ -43,6 +43,18 @@ export const newDraft = (): PlantDraft => ({
   height: '', look: '', name: '', notes: '', photo: null,
 })
 
+// The form being filled is kept on the phone as it changes. Android may close the app while the camera is open (a
+// phone short of memory, or on a call); it then opens afresh, and the map brings the form back with what was typed,
+// and the photo just taken (15 Dec: a plant was saved without its photo).
+const DRAFT_KEY = 'plant.draft'
+export function keptDraft(): PlantDraft | null {
+  try {
+    const v = JSON.parse(getSetting(DRAFT_KEY) || 'null') as { t: number; d: PlantDraft } | null
+    return v && Date.now() - v.t < 3 * 3600e3 ? v.d : null
+  } catch { return null }
+}
+export const dropDraft = () => setSetting(DRAFT_KEY, '')
+
 /** Living plants and where they stand (from the last sync's map), for the trees a climber can go up. */
 export type Where = Record<string, [number, number]>
 
@@ -58,6 +70,8 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
   const set = (x: Partial<PlantDraft>) => setD((o) => ({ ...o, ...x }))
   const [measuring, setMeasuring] = useState(false)
   const [locating, setLocating] = useState(draft.where === 'gps' && !draft.at)
+  useEffect(() => { setSetting(DRAFT_KEY, JSON.stringify({ t: Date.now(), d })) }, [d])
+  const cancel = () => { dropDraft(); onCancel() }
   const [waitWords, setWaitWords] = useState('')
 
   // GPS: only when chosen, and a fix that comes after the farmer switched to the map is dropped.
@@ -131,6 +145,11 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
     new File(fileUri).copy(dest)
     set({ photo: { uid: id, path: dest.uri } })
   }
+  useEffect(() => {   // a photo taken just before Android closed the app: it comes back here
+    ImagePicker.getPendingResultAsync().then((r) => {
+      if (r && 'assets' in r && !r.canceled && r.assets?.[0]) keep(r.assets[0].uri)
+    }).catch(() => undefined)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const camera = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync()
     if (!perm.granted) return Alert.alert('Camera permission is needed to take photos.')
@@ -167,6 +186,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
       if (d.photo)
         saveEntry({ uid: uid(), at: new Date().toISOString(), kind: 'observation', subject_label: plantName(placing), subject_uid: d.place,
           notes: 'Put on the map', lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, media: [{ uid: d.photo.uid, kind: 'photo', path: d.photo.path }] })
+      dropDraft()
       return onSave(plantName(placing), [d.at.lon, d.at.lat])
     }
     const planting_uid = uid()
@@ -175,6 +195,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
     if (d.photo)   // its first moment, sent after the plant at sync
       saveEntry({ uid: uid(), at: new Date().toISOString(), kind: 'observation', subject_label: d.name.trim() || what, subject_uid: planting_uid,
         notes: 'When it was planted', lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, media: [{ uid: d.photo.uid, kind: 'photo', path: d.photo.path }] })
+    dropDraft()
     onSave(d.name.trim() || what, [d.at.lon, d.at.lat])
   }
 
@@ -301,7 +322,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
         <HeightMeasure c={c} name={d.name.trim() || undefined} onCancel={() => setMeasuring(false)} onDone={(m) => { set({ height: String(m) }); setMeasuring(false) }} />
       </Modal>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Btn c={c} ghost label="Cancel" onPress={onCancel} />
+        <Btn c={c} ghost label="Cancel" onPress={cancel} />
         <Btn c={c} label="Save the plant" onPress={save} disabled={!d.at || !d.what.trim()} />
       </View>
     </ScrollView>

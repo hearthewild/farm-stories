@@ -3,8 +3,8 @@
 // - Cmd-Z and Shift-Cmd-Z undo and redo anywhere outside a text box (the map keeps its own, for drawing);
 // - Recent changes lists them all, each with Undo or Redo.
 import { KEY } from './lib/paths'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { listChanges, undoChange, type Change, type ChangeNote, type Settings } from './farm'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { listChanges, undoChange, type Change, type ChangeGo, type ChangeNote, type Settings } from './farm'
 
 type Toast = { text: string; act?: { label: string; run: () => void }; err?: boolean }
 
@@ -78,14 +78,23 @@ const when = (at: string) => {
   return today ? t : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${t}`
 }
 
-/** Every recent change, newest first, each with Undo (or Redo once undone). */
-export function RecentChanges({ settings, onChanged, onClose }: { settings: Settings; onChanged: () => void; onClose: () => void }) {
+const isHere = (c: Change) => !c.device || c.device.startsWith('desktop')
+const deviceName = (c: Change) => isHere(c) ? 'this computer' : (c.who || (c.device?.startsWith('phone') ? 'a phone' : 'another computer'))
+const fromWords = (c: Change) => isHere(c) ? '' : ` · from ${deviceName(c)}`
+
+/** Every recent change, newest first, each with Undo (or Redo once undone); a change's words open what it is about. */
+export function RecentChanges({ settings, onChanged, onClose, onOpen }: {
+  settings: Settings; onChanged: () => void; onClose: () => void
+  /** open what a change is about: the plant on the map, the shape, or its page */
+  onOpen?: (go: ChangeGo) => void
+}) {
   const [list, setList] = useState<Change[] | null>(null)
+  const [from, setFrom] = useState('')   // only one device's changes ('' = everyone's)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState<number | null>(null)
   const [why, setWhy] = useState<Record<number, string>>({})
   const load = useCallback(() => {
-    listChanges(settings).then((r) => { setList(r.changes); setErr('') }).catch((e: Error) => setErr(e.message))
+    listChanges(settings, 300).then((r) => { setList(r.changes); setErr('') }).catch((e: Error) => setErr(e.message))
   }, [settings])
   useEffect(load, [load])
   useEffect(() => {
@@ -93,6 +102,13 @@ export function RecentChanges({ settings, onChanged, onClose }: { settings: Sett
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
   }, [onClose])
+  // the devices in the list, named as the farm knows them, for "Made on …"
+  const devices = useMemo(() => {
+    const names = new Set<string>()
+    for (const c of list ?? []) names.add(deviceName(c))
+    return [...names].map((n) => [n, n] as [string, string])
+  }, [list])
+  const shown = from ? list?.filter((c) => deviceName(c) === from) : list
   const act = async (c: Change) => {
     setBusy(c.id); setWhy({ ...why, [c.id]: '' })
     try { await undoChange(settings, c.id, c.can); onChanged(); load() }
@@ -104,15 +120,24 @@ export function RecentChanges({ settings, onChanged, onClose }: { settings: Sett
       <article className="sheet changes-sheet" onClick={(e) => e.stopPropagation()} aria-label="Recent changes">
         <button className="kind-x" aria-label="Close" onClick={onClose}>×</button>
         <h2>Recent changes</h2>
-        <p className="hint">Everything saved on this farm, newest first. Undo puts it back as it was; {KEY.mod}Z does the latest.
+        <p className="hint">Everything saved on this farm, newest first. Click a change to see it; Undo puts it back as it was; {KEY.mod}Z does the latest.
           A change made since to the same thing has to be undone first.</p>
         {err && <p className="err">{err}</p>}
         {list && !list.length && <p className="hint">Nothing changed yet. Saves from now on show up here.</p>}
+        {devices.length > 1 && <label className="cl-from">Made on{' '}
+          <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Only the changes made on">
+            <option value="">every device</option>
+            {devices.map(([d, n]) => <option key={d} value={d}>{n}</option>)}
+          </select></label>}
         <ol className="changes-list">
-          {list?.map((c) => (
+          {shown?.map((c) => (
             <li key={c.id} className={c.state === 'undone' ? 'undone' : ''}>
-              <div className="cl-when">{when(c.at)}{c.device && !c.device.startsWith('desktop') ? ' · from another device' : ''}</div>
-              <div className="cl-what">{c.label}{c.state !== 'done' && c.since && <span className="cl-state"> · {c.state} {when(c.since)}</span>}</div>
+              <div className="cl-when">{when(c.at)}{fromWords(c)}</div>
+              <div className="cl-what">
+                {c.go && onOpen && c.state !== 'undone'
+                  ? <button type="button" className="link cl-open" title="Show it" onClick={() => { onOpen(c.go!); onClose() }}>{c.label}</button>
+                  : c.label}
+                {c.state !== 'done' && c.since && <span className="cl-state"> · {c.state} {when(c.since)}</span>}</div>
               <button className="ghost" disabled={busy != null} onClick={() => act(c)}>{busy === c.id ? '…' : c.can === 'undo' ? 'Undo' : 'Redo'}</button>
               {why[c.id] && <p className="pt-err cl-why" role="alert">{why[c.id]}</p>}
             </li>

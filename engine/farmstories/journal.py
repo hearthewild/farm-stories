@@ -448,7 +448,11 @@ def _find_area(con: sqlite3.Connection, name: str) -> Optional[Tuple[str, str]]:
     return (r[0], r[1]) if r else None
 
 
-def _species(con: sqlite3.Connection, name: str, create: bool, device: str) -> Optional[str]:
+def _species(con: sqlite3.Connection, name: str, create: bool, device: str, loose: bool = True) -> Optional[str]:
+    """The farm's kind for a name, made if `create` and none fits. `loose` (the farm assistant reading a note) also
+    takes a kind named in a longer phrase ("two young silver oaks"); a kind a person typed matches only by its own
+    name or the plant list's other names for it. Either way only whole words count: "Himalaya Mulberry" is not
+    "Ber", though "mulberry" ends in "ber" (15 Dec)."""
     name = (name or "").strip()
     if not name:
         return None
@@ -463,11 +467,20 @@ def _species(con: sqlite3.Connection, name: str, create: bool, device: str) -> O
                         (x, x, x)).fetchone()
         if r:
             return r[0]
-    for q in ("SELECT uid FROM species WHERE lower(common_name) LIKE ? || '%'",
-              "SELECT uid FROM species WHERE ? LIKE '%' || lower(common_name) || '%' ORDER BY length(common_name) DESC"):
-        r = con.execute(q + " LIMIT 1", (n,)).fetchone()
-        if r:
-            return r[0]
+    if loose:
+        words = re.findall(r"\w+", n)
+        best: Optional[Tuple[int, str]] = None
+        for uid, cn in con.execute("SELECT uid, common_name FROM species WHERE deleted_at IS NULL AND common_name IS NOT NULL"):
+            w = re.findall(r"\w+", str(cn).lower())
+            if not w:
+                continue
+            # the typed words begin the kind's name ("silver" is Silver Oak), or the kind's name sits among them
+            starts = words == w[:len(words)]
+            inside = any(words[i:i + len(w)] == w for i in range(len(words) - len(w) + 1))
+            if (starts or inside) and (best is None or len(w) > best[0]):
+                best = (len(w), uid)
+        if best:
+            return best[1]
     if not create:
         return None
     uid, now = _uid(), _now()

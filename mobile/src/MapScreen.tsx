@@ -10,7 +10,7 @@
 // Tap a plant to read its story; search finds one by name or number and shows it.
 import { DoneBar } from './ui/DoneBar'
 import { Btn, Chip, Field, metres, noFixWhy, quickFix, sayDay, steadyFix, waitingWords, type Fix } from './ui/formBits'
-import { PlantForm, newDraft, type PlantDraft } from './screens/PlantHere'
+import { PlantForm, keptDraft, newDraft, type PlantDraft } from './screens/PlantHere'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
@@ -118,7 +118,11 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const [worst, setWorst] = useState(0)
   const [paused, setPaused] = useState(false)
   const [busy, setBusy] = useState('')
-  const [form, setForm] = useState<null | { kind: 'plant' | 'point' | 'finish'; fix?: Fix; draft?: PlantDraft }>(null)
+  // a plant form left half done (Android closed the app for the camera) comes back as it was
+  const [form, setForm] = useState<null | { kind: 'plant' | 'point' | 'finish'; fix?: Fix; draft?: PlantDraft }>(() => {
+    const k = lite ? null : keptDraft()
+    return k ? { kind: 'plant', draft: k } : null
+  })
   // Picking a new plant's spot on the map: the form waits here (with all that was typed) until the spot is tapped.
   const [pickDraft, setPickDraft] = useState<PlantDraft | null>(null)
   const [pickAt, setPickAt] = useState<[number, number] | null>(null)
