@@ -1,5 +1,6 @@
 // What the farm map shows: the filters, "Colour by", the plants on a chosen day (for Watch it grow), and the sources
 // the map draws, all worked out here from the farm data so the map only has to draw them.
+import { kindShown, type Filters } from './filterRules'
 import type { FarmData, Feature } from '../types'
 import type { Geom, TimeSpan } from '../farm'
 import { circle, inside, measure, middle as labelPoint } from './geo'
@@ -12,19 +13,7 @@ export const COLOUR_BY: [ColourBy, string][] = [
   ['layer', 'Layer'], ['kind', 'Kind'], ['age', 'Age'], ['quiet', 'Last news'], ['attention', 'Needs a look'],
 ]
 
-export type Filters = {
-  areas: Record<string, boolean>; lines: Record<string, boolean>; points: Record<string, boolean>
-  plants: boolean; alive: boolean; planned: boolean; dead: boolean; gone: boolean
-  layers: Record<string, boolean>; kinds: string[]
-  yearFrom: number | null; yearTo: number | null
-  named: boolean; attention: boolean; toCheck: boolean; insideArea: string | null
-  labelAreas: boolean; labelSizes: boolean; labelPlants: boolean
-}
-export const NO_FILTERS: Filters = {
-  areas: {}, lines: {}, points: {}, plants: true, alive: true, planned: true, dead: true, gone: false, layers: {}, kinds: [],
-  yearFrom: null, yearTo: null, named: false, attention: false, toCheck: false, insideArea: null,
-  labelAreas: true, labelSizes: true, labelPlants: true,
-}
+export { filtersToKeep, keptFilters, kindShown, NO_FILTERS, type Filters } from './filterRules'
 
 export const shown = (m: Record<string, boolean>, k: string) => m[k] !== false
 const str = (v: unknown) => (v == null ? '' : String(v))
@@ -153,8 +142,9 @@ function crownOn(p: P, on: string, today: string): [number, number] {
 
 export type Built = { sources: FarmSources; plantsShown: number; plantsAll: number; visible: Feature[]; areas: Feature[]; lines: Feature[]; points: Feature[] }
 
-/** Everything the map draws, for these filters, this colouring and this day (null: today). */
-export function build(data: FarmData, f: Filters, by: ColourBy, on: string | null, spans: TimeSpan[] | null): Built {
+/** Everything the map draws, for these filters, this colouring and this day (null: today). `open` is the plant being
+ *  looked at: it shows whatever the filters say, or its page would point at empty ground. */
+export function build(data: FarmData, f: Filters, by: ColourBy, on: string | null, spans: TimeSpan[] | null, open?: string | null): Built {
   const today = new Date().toISOString().slice(0, 10)
   const day = on ?? today
   const kinds = kindsOf(data)
@@ -177,16 +167,17 @@ export function build(data: FarmData, f: Filters, by: ColourBy, on: string | nul
   const visible: Feature[] = []
   for (const x of plantFeats) {
     const p = x.properties as P
-    if (!f.plants) break
+    if (!on && open && p.last_planting_uid === open) { visible.push(x); continue }
+    if (!f.plants) continue
     if (on) {
       if (!p.from || str(p.from) > day) continue
       if (p.until && str(p.until) <= day) continue
     } else {
       const st = str(p.status)
-      if ((st === 'alive' && !f.alive) || (st === 'planned' && !f.planned) || (st === 'dead' && f.dead === false) || (st === 'gone' && !f.gone)) continue
+      if ((st === 'alive' && !f.alive) || (st === 'planned' && !f.planned) || (st === 'dead' && !f.dead) || (st === 'gone' && !f.gone)) continue
     }
     if (!shown(f.layers, str(p.canopy_layer))) continue
-    if (f.kinds.length && !f.kinds.includes(str(p.species) || 'Unknown')) continue
+    if (!kindShown(f, str(p.species) || 'Unknown')) continue
     const y = num(p.planted_year)
     if (f.yearFrom != null && (y == null || y < f.yearFrom)) continue
     if (f.yearTo != null && (y == null || y > f.yearTo)) continue

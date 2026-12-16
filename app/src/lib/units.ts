@@ -37,6 +37,8 @@ export function getUnits(): Units {
     return u
   } catch { return METRIC }
 }
+/** Has anyone chosen units on this computer? */
+export const unitsChosen = () => !!localStorage.getItem(KEY)
 export function setUnits(u: Units) {
   localStorage.setItem(KEY, JSON.stringify(u))
   localStorage.setItem(KEY + '.land', '1')
@@ -99,3 +101,5 @@ export function land(m2: number, unit: Land): string {
 
 /** The same size in every unit, for a tooltip or the shape panel. */
 export const landAll = (m2: number) => LAND_UNITS.map((x) => land(m2, x.key))
+/** A worker's change in the farm's own words ("place moved 12 m north") in this computer's lengths; the file says metres. */
+export const said = (line: string, u: Units) => line.replace(/(moved )([\d.]+) m\b/g, (_, w, v) => w + fmt(u).len(Number(v)))

@@ -3,6 +3,12 @@
 ## Next
 
 - Computer app: right-click a photo, a bill or a video for **Copy picture** and **Save to Downloads**. The window's own Copy Image and Download Image did nothing. Saving a Word, Excel or other paper from Farm papers goes to Downloads the same way, with a button that shows the file.
+- Phone: a plant you add stays on the phone's map after it is sent, until the owner's OK. It is a white dot with an orange ring; a plant whose change waits keeps its colour and gets the same ring. **Waiting** in the key shows only these. Before, a worker's new plant went from their map once it was sent.
+- Phone: a plant in the wrong place can be moved. On its page, **Wrong place? Move it on the map**, then tap where it stands, or **Use where I stand**. A worker's move waits for the owner's OK like any change ("place moved 12 m north"); a new plant that still waits just gets its new place. The farm's computer or server needs this version too.
+- Dead and removed plants are hidden on the map. **Died (stumps)** on the computer, or **Dead or gone** under ☰ on the phone, shows them. A plant opened from the search still shows.
+- Computer app: **Find a plant** finds plants that died or were taken out too, after the living ones, and says so ("Breadfruit #1 · died 2024"). It listed only living plants.
+- Lengths and heights in **feet**: the phone has the choice under Settings, for tree heights (shown, typed and measured with the camera), distances, GPS accuracy and the map's scale. A phone starts with what the farm's computer uses (Settings › Units there) and can choose its own. The records stay in metres.
+- Computer map: an approved plant shows at once, and a kind the farm gets after you ticked only some kinds is shown instead of staying hidden. A line above the list says when only some kinds are ticked.
 
 ## 0.9.9 (beta)
 

@@ -526,6 +526,8 @@ export type FarmLocation = { lat: number | null; lon: number | null; alt_m: numb
 /** This computer's own time zone, the first choice for a farm that has none. */
 export const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } }
 export const getLocation = (s: Settings) => call<FarmLocation>(s, '/farm/location')
+/** The farm's phones show lengths as this computer does, unless one chooses for itself. */
+export const shareLength = (s: Settings, length: 'm' | 'ft') => call<{ length: string }>(s, '/farm/units', { ...json({ length }), method: 'PUT' })
 export const saveLocation = (s: Settings, body: Record<string, unknown>) => call<FarmLocation>(s, '/farm/location', { ...json(body), method: 'PUT' })
 
 // ------------------------------------------------------------------ the working registers (book.py) and their sums (farmwork.py)

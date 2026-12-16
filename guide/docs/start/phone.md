@@ -45,6 +45,9 @@ phone can reach your own server).
 Back home, open **Sync** and press **Sync now**. Anything the computer can't take (for example a harvest with no
 crop) stays on the phone with the reason, so it can be fixed and sent again.
 
+**Metres or feet:** the phone starts with what the farm’s computer uses (**Settings › Units** there). To choose for this
+phone alone, open its **Settings** and look for **Lengths and heights**. The records keep metres either way.
+
 ## Phones that belong to workers
 
 Workers can have the app too. Their phones record the work but never show the farm's money, and you can choose to

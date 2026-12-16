@@ -36,7 +36,7 @@ _UID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _NAME = re.compile(r"^[A-Za-z0-9 ._()-]{1,160}$")
 # What a worker may change of a plant
 PLANT_FIELDS = ("kind", "nickname", "variety", "count", "planted_on", "source", "notes", "status", "health", "ended_on",
-                "end_reason")
+                "end_reason", "move")
 KEEP_DAYS = 60   # decided entries are kept this long, so a worker's phone can see what was sent back
 
 
@@ -163,6 +163,8 @@ def hold_edit(con: sqlite3.Connection, planting: str, body: Dict[str, Any], devi
                 old = {k: v for k, v in old.items() if k not in ("ended_on", "end_reason")}
             sets = {**old, **sets}
     r = con.execute("SELECT label, number, nickname FROM plantings WHERE uid=? AND deleted_at IS NULL", (planting,)).fetchone()
+    if not r and "move" in sets and waiting_plant(con, planting):
+        return _move_waiting(con, planting, sets["move"], device)
     if not r:
         raise KeyError(planting)
     name = _pl.name_of(r[0], r[1]) + (" “%s”" % r[2] if r[2] else "")
@@ -174,13 +176,29 @@ def hold_edit(con: sqlite3.Connection, planting: str, body: Dict[str, Any], devi
     con.executemany("DELETE FROM held_entries WHERE uid=?", [(u,) for u in before])
     if not would.get("changes"):               # put back as it was
         con.commit()
-        return {"held": False, "uid": uid, "changed": []}
+        return {"held": False, "uid": uid, "changed": [], "moves": "move" in sets}
     keep = {"uid": uid, "planting": planting, "name": name, "set": sets, "changes": would["changes"]}
     con.execute("INSERT INTO held_entries (uid, what, body, device, by, at) VALUES (?,?,?,?,?,?)",
                 (uid, "plant_edit", json.dumps(keep, ensure_ascii=False), device or None, (by or "")[:80] or None, _now()))
     con.commit()
-    return {"held": True, "uid": uid, "state": "waiting", "changed": would["changed"],
+    return {"held": True, "uid": uid, "state": "waiting", "changed": would["changed"], "moves": "move" in sets,
             "message": "Sent to the owner for their OK. The plant changes when they approve it."}
+
+
+def _move_waiting(con: sqlite3.Connection, planting: str, to: Any, device: str) -> Dict[str, Any]:
+    """A new plant put in the wrong place and put right before the owner's OK: it waits with its new place. Only the
+    phone that sent it may."""
+    from . import plants as _pl
+    h = _get(con, planting)
+    if not h or (h["device"] or "") != (device or ""):
+        raise KeyError(planting)
+    lon, lat = _pl.lonlat(to)
+    body = json.loads(h["body"])
+    body.update(lon=lon, lat=lat, accuracy_m=to.get("accuracy_m"), how="gps" if to.get("how") == "gps" else "tapped")
+    con.execute("UPDATE held_entries SET body=? WHERE uid=?", (json.dumps(body, ensure_ascii=False), planting))
+    con.commit()
+    return {"held": True, "uid": planting, "state": "waiting", "changed": ["place"], "moves": True,
+            "message": "The plant waits for the owner's OK in its new place."}
 
 
 def hold_media(con: sqlite3.Connection, media_dir: str, uid: str, name: str, data: bytes,

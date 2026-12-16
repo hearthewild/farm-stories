@@ -10,6 +10,8 @@ plant to read its story.
 - **Plain**, **Map**, **Satellite** and **Drone photo** at the top change what is under the farm.
 - **Show on the map** (left) turns plants on and off by **layer** (canopy, sub-canopy, understory, climber, ground
   cover) or by **kind**: tick Black Pepper to see only pepper.
+- Plants that died or were taken out are hidden. **Died (stumps)** and **Taken out** there show them; on the phone, tick
+  **Dead or gone** under **☰**.
 - **Colour by** (bottom) colours the plants by layer, kind, age or health.
 - Zoom in and every plant shows its name, or its kind and number (*Mango #3*, *Coffee ×10*), in 2D and 3D.
   **Names** on the left edge (or **Show › Labels**) turns them off and on.

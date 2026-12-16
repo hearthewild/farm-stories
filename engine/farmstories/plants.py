@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from collections import defaultdict
 import json
+import math
 import re
 import sqlite3
 from typing import Any, Dict, List, Optional
@@ -107,6 +108,51 @@ def _name_for(con: sqlite3.Connection, uid: Optional[str]) -> Optional[str]:
 
 
 
+def lonlat(v: Any) -> tuple:
+    """{lon, lat} as two numbers on the earth."""
+    try:
+        lon, lat = float(v["lon"]), float(v["lat"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("a place needs lon and lat")
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+        raise ValueError("that place is not on the earth")
+    return lon, lat
+
+
+def how_far(a: Any, b: Any) -> Optional[str]:
+    """From one [lon, lat] to another in words, "12 m north-east"; None when it is the same spot."""
+    east, north = (b[0] - a[0]) * 111320 * math.cos(math.radians(a[1])), (b[1] - a[1]) * 110540
+    m = math.hypot(east, north)
+    if m < 0.3:
+        return None
+    way = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[
+        int((math.degrees(math.atan2(east, north)) % 360 + 22.5) // 45) % 8]
+    return "%s %s" % ("%.1f m" % m if m < 10 else "%d m" % round(m) if m < 10000 else "%d km" % round(m / 1000), way)
+
+
+def _move(con: sqlite3.Connection, old: Dict[str, Any], to: Any, device: str, new: Dict[str, Any]) -> Optional[str]:
+    """Puts a plant where it really stands. Its spot moves, with what climbs on it there. Where another plant stands (or
+    stood) on the same spot, that one stays and this plant gets a spot of its own. Returns what happened, in words."""
+    from . import shapes as _shapes
+    lon, lat = lonlat(to)
+    spot = con.execute("SELECT geom FROM spots WHERE uid=? AND deleted_at IS NULL", (old["spot_uid"],)).fetchone()
+    was = (blob_to_geojson(spot[0]) or {}).get("coordinates") if spot else None
+    said = how_far(was, [lon, lat]) if was else None
+    if was and not said:
+        return None
+    shared = con.execute("SELECT 1 FROM plantings WHERE spot_uid=? AND uid<>? AND support_uid IS NOT ? AND deleted_at IS NULL LIMIT 1",
+                         (old["spot_uid"], old["uid"], old["uid"])).fetchone()
+    own = bool(spot) and not shared
+    at = _shapes.save_shape(con, {"table": "spots", "uid": old["spot_uid"] if own else None, "layer": None if own else "plant_spot",
+                                  "geometry": {"type": "Point", "coordinates": [lon, lat]}, "accuracy_m": to.get("accuracy_m"),
+                                  "how": "gps" if to.get("how") == "gps" else "tapped", "why": "moved"}, device, commit=False)
+    if not own:
+        new["spot_uid"], new["area_uid"] = at["uid"], at.get("area_uid")
+        con.execute("UPDATE plantings SET spot_uid=?, area_uid=?, updated_at=?, device_uid=? WHERE spot_uid=? AND support_uid=? "
+                    "AND deleted_at IS NULL", (at["uid"], at.get("area_uid"), _now(), device or None, old["spot_uid"], old["uid"]))
+    return "moved %s" % said if said else "on the map"
+
+
 def _keeps_rows(fn):
     """Runs `fn(con, ...)` with rows by name, then puts the connection's row type back as it was."""
     import functools
@@ -147,6 +193,10 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
             place = None   # sent again: it is already there
         else:
             raise ValueError("it is already on the map: move it there instead")
+    # {"move": {lon, lat, accuracy_m?, how?}}: it stands somewhere else (the GPS was off). One not on the map is put there.
+    move = body.get("move")
+    if move is not None and not old["spot_uid"]:
+        place, move = (place if place is not None else move), None
     if place is not None and "checked" not in body and "check" in _attrs(old["attrs"]):
         body["checked"] = "here"
     # A plant to check on the ground (one only farmOS knew of): {"checked": "here"} or {"checked": "gone"}.
@@ -305,9 +355,14 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
         if spot.get("area_uid"):
             new["area_uid"] = spot["area_uid"]
         changes["place"] = [None, "on the map"]
+    if move is not None:
+        said = _move(con, old, move, device, new)
+        if said:
+            changes["place"] = [None, said]
 
+    moves = {"moves": True} if body.get("move") is not None else {}   # an engine too old to move a plant doesn't say this
     if not changes and check is None and health is None:
-        return {"uid": uid, "changed": []}
+        return {"uid": uid, "changed": [], **moves}
 
     now = _now()
     if new:
@@ -343,7 +398,7 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
     out = {"uid": uid, "changed": sorted(changes) + (["checked"] if check is not None else [])
            + (["health"] if health is not None else []),
            "label": new.get("label", old["label"]), "number": new.get("number", old["number"]),
-           "changes": {**changes, **({"health": [None, health]} if health is not None else {})}}   # each [was, is now]
+           "changes": {**changes, **({"health": [None, health]} if health is not None else {})}, **moves}   # each [was, is now]
     return out
 
 

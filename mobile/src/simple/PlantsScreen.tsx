@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { steadyFix, today } from '../ui/formBits'
+import { useLength } from '../ui/useLength'
 import { dayName, useT, type Key } from '../i18n/index.ts'
 import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarmTick, useLook, SheetScroll } from './bits'
 import { MapScreen } from '../MapScreen'
@@ -159,6 +160,7 @@ export function PlantForm({ open, onClose }: { open: boolean; onClose: () => voi
 function PlantFormSheet({ onClose }: { onClose: () => void }) {
   const { c } = useLook()
   const t = useT()
+  const u = useLength()
   const known = useMemo(() => plantKinds(), [])
   const plots = useMemo(() => plotList(), [])
   const [name, setName] = useState('')
@@ -185,7 +187,7 @@ function PlantFormSheet({ onClose }: { onClose: () => void }) {
       const f = await steadyFix(5, { stop })
       if (stop.current) return
       if (!f) { setGps(t('where_nofix')); return }
-      setAt([f.lon, f.lat]); setGps(`${t('plant_spot_saved')} · ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)} (±${f.acc} m)`)
+      setAt([f.lon, f.lat]); setGps(`${t('plant_spot_saved')} · ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)} (±${u.acc(f.acc)})`)
     } catch (e) { setGps(String((e as Error).message)) } finally { clearInterval(tick); setTaking(null) }
   }
   const close = () => { stop.current = true; onClose() }

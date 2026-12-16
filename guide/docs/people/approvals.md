@@ -34,6 +34,10 @@ Waiting entries show at the top of **Home**, under **Waiting for your OK**, with
 - Entries still waiting show on **Today** as **Waiting for the owner's OK**.
 - An entry sent back shows under **Sent back to do again**, with your reason. The worker taps **Got it, I'll do it
   again** and enters it afresh.
+- A new plant stays on the phone's map while it waits: a white dot with an orange ring. A plant with a change that
+  waits keeps its colour and gets the same ring. Tap **Waiting** in the key at the foot of the map to see only these.
+- A plant in the wrong place: open it, tap **Wrong place? Move it on the map**, then tap where it stands, or
+  **Use where I stand** beside it. This works while a new plant still waits, too.
 
 !!! note "What never waits"
     Journal notes, to-dos done and map changes other than new plants are saved straight away. A new plant waits

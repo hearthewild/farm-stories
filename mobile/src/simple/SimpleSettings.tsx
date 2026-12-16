@@ -13,11 +13,13 @@ import { WhereFarm } from './WhereFarm'
 import { askPassphrase, PassphraseAsk, PassphraseSheet } from './Passphrase'
 import { sharePgs } from './pgs'
 import { today } from '../ui/formBits'
+import { setLength, useLength } from '../ui/useLength'
 
 export function SimpleSettings() {
   const { c } = useLook()
   const t = useT()
   useFarmTick()
+  const { unit } = useLength()
   const [m, setM] = useState<Mode>(mode())
   const [busy, setBusy] = useState<string | null>(null)
   const [show, setShow] = useState<string | null>(null)
@@ -57,6 +59,10 @@ export function SimpleSettings() {
       <Card c={c}>
         <Title c={c}>🗣️ {t('language')}</Title>
         <Chips c={c} wrap items={LANGS.map((l) => [l.code, l.name] as [typeof l.code, string])} on={getLang()} set={setLang} />
+      </Card>
+      <Card c={c}>
+        <Title c={c}>📏 {t('units_length')}</Title>
+        <Chips c={c} items={[['m', t('units_m')], ['ft', t('units_ft')]]} on={unit} set={setLength} />
       </Card>
       <Card c={c}>
         <Title c={c}>🧭 {t('mode')}</Title>

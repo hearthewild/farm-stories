@@ -71,6 +71,31 @@ class PlantEditTest(unittest.TestCase):
         self.assertEqual(r["changed"], [])
         self.assertEqual(len([e for e in self.story()["events"] if e["kind"] == "changed"]), 1)
 
+    def test_the_farms_unit_for_lengths_reaches_the_phones(self):
+        self.assertNotIn("length", self.req("GET", "/farm/all.json")[1])
+        self.assertEqual(self.req("PUT", "/farm/units", {"length": "ft"})[0], 200)
+        self.assertEqual(self.req("PUT", "/farm/units", {"length": "yards"})[0], 400)
+        self.assertEqual(self.req("GET", "/farm/all.json")[1]["length"], "ft")
+
+    def test_moving_a_plant_leaves_its_neighbour_on_the_old_spot(self):
+        put = lambda uid, lat: self.req("PUT", "/plants/%s" % uid, {"move": {"lon": 75.9, "lat": lat, "how": "tapped"}})
+        self.assertEqual(put(self.uid, 12.4)[0], 200)
+        spot = self.q("SELECT spot_uid FROM plantings WHERE uid=?", self.uid)[0][0]
+        other, climber = [r[0] for r in self.q("SELECT uid FROM plantings WHERE uid<>? AND deleted_at IS NULL ORDER BY uid LIMIT 2", self.uid)]
+        con = sqlite3.connect(self.farm)
+        con.execute("UPDATE plantings SET spot_uid=?, support_uid=NULL WHERE uid=?", (spot, other))
+        con.execute("UPDATE plantings SET spot_uid=?, support_uid=? WHERE uid=?", (spot, self.uid, climber))
+        con.commit()
+        con.close()
+        out = put(self.uid, 12.4001)[1]
+        self.assertEqual(out["changes"]["place"], [None, "moved 11 m north"])
+        at = dict(self.q("SELECT uid, spot_uid FROM plantings"))
+        self.assertEqual(at[other], spot)
+        self.assertNotEqual(at[self.uid], spot)
+        self.assertEqual(at[climber], at[self.uid])          # what climbs on it goes with it
+        self.assertEqual(put(self.uid, 12.4001)[1]["changed"], [])   # already there
+        self.assertEqual(put(self.uid, 95)[0], 400)
+
     def test_a_plant_with_no_place_is_put_on_the_map(self):
         c = sqlite3.connect(self.farm)
         c.execute("UPDATE plantings SET spot_uid=NULL, attrs=? WHERE uid=?", (json.dumps({"check": 1}), self.uid))

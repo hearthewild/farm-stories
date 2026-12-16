@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { FarmData, Feature } from '../types'
 import { AREA_KINDS, AREA_OTHER, LAYER_COLOURS, LINE_KINDS, LINE_OTHER, NO_LAYER, POINT_KINDS, POINT_OTHER } from './style'
-import { countBy, kindsOf, NO_FILTERS, shown, type ColourBy, type Filters, type P } from './look'
+import { countBy, kindShown, kindsOf, NO_FILTERS, shown, type ColourBy, type Filters, type P } from './look'
 
 export type SavedView = { name: string; filters: Filters; colourBy: ColourBy }
 
@@ -72,12 +72,13 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   const unplacedShown = q.trim() ? unplaced.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.toLowerCase())) : []
   // A ticked kind is shown. Every kind shown is kept as no list at all (so a kind added later shows too); "none" keeps
   // a list with nothing on it. (Before 15 Dec a box was ticked only when chosen, so "show all" untick every box.)
-  const kindOn = (k: string) => f.kinds.length === 0 || f.kinds.includes(k)
+  const kindOn = (k: string) => kindShown(f, k)
+  const known = kinds.map(([k]) => k)   // a kind the farm gets after this choice still shows (a worker's Texas sage stayed hidden, 16 Dec)
   const flipKind = (k: string) => {
     const on = kindOn(k)
-    const now = on ? kinds.map(([x]) => x).filter((x) => x !== k && kindOn(x)) : [...f.kinds.filter((x) => x !== NO_KIND), k]
+    const now = on ? kinds.map(([x]) => x).filter((x) => x !== k && kindOn(x)) : [...kinds.map(([x]) => x).filter((x) => kindOn(x)), k]
     const every = kinds.every(([x]) => now.includes(x))
-    set({ ...f, kinds: every ? [] : now.length ? now : [NO_KIND] })
+    set({ ...f, kinds: every ? [] : now.length ? now : [NO_KIND], known: every ? undefined : known })
     if (!on) window.setTimeout(() => onLocate?.(k), 50)   // and show where they are
   }
   const label = (fs: Feature[]) => fs.length
@@ -90,13 +91,14 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
         <button className="mf-x" onClick={onClose} aria-label="Hide this panel" title="Hide this panel">‹</button>
       </div>
       <p className="mf-count">{f.plants ? <>Showing <b>{shownPlants}</b> of {allPlants} living plants{offMap > 0 ? ` · ${offMap} more have no spot on the map` : ''}</> : 'Plants hidden'}</p>
+      {f.plants && f.kinds.length > 0 && <p className="mf-some">Only {kinds.filter(([k]) => kindOn(k)).length} of {kinds.length} kinds are ticked. <button className="link" onClick={() => set({ ...f, kinds: [], known: undefined })}>Show every kind</button></p>}
 
       <section>
         <h4>Plants <label className="mf-all"><input type="checkbox" checked={f.plants} onChange={() => set({ ...f, plants: !f.plants })} /> show</label></h4>
         {f.plants && <>
           <div className="mf-chips">
             {(['alive', 'planned', 'dead', 'gone'] as const).map((s) => {
-              const on = s === 'dead' ? f.dead !== false : f[s]
+              const on = f[s]
               return <button key={s} className={on ? 'chip on' : 'chip'} onClick={() => set({ ...f, [s]: !on })}
                 title={s === 'dead' ? 'Plants that died: a grey stump stays where each stood until it is taken out' : s === 'gone' ? 'Plants taken out' : undefined}>
                 {s === 'alive' ? 'Living' : s === 'planned' ? 'Planned' : s === 'dead' ? 'Died (stumps)' : 'Taken out'}</button>
@@ -106,7 +108,7 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
           {[...LAYER_COLOURS, ['', NO_LAYER] as [string, string]].map(([k, c]) => (
             <Tick key={k || 'none'} on={shown(f.layers, k)} label={k || 'Layer not set'} colour={c} count={layerCount[k] ?? 0} toggle={() => flip('layers', k)} />
           ))}
-          <div className="mf-sub">By kind <span className="mf-allnone"><button className="link" onClick={() => set({ ...f, kinds: [] })}>all</button> · <button className="link" onClick={() => set({ ...f, kinds: [NO_KIND] })}>none</button></span></div>
+          <div className="mf-sub">By kind <span className="mf-allnone"><button className="link" onClick={() => set({ ...f, kinds: [], known: undefined })}>all</button> · <button className="link" onClick={() => set({ ...f, kinds: [NO_KIND], known })}>none</button></span></div>
           <input className="mf-search" placeholder={`Find among ${kinds.length} kinds`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a kind" />
           <div className="mf-kinds">
             {kindsShown.map(([k, n]) => (

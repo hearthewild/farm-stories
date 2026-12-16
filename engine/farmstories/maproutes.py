@@ -22,6 +22,7 @@ POST   /map/shapes, /map/plant          save a shape; plant here
 POST   /sync/shapes                     a phone's batch of shapes
 PUT    /map/fields/<kind>               {fields, geometry}
 PUT    /farm/location                   {text} or {lat, lon, alt_m}, or {clear: true}
+PUT    /farm/units                      {length: m|ft}: what phones show lengths in, unless one chooses for itself
 DELETE /map/shapes/<areas|spots|lines>/<uid>"""
 import os
 import re
@@ -204,6 +205,16 @@ def handle_put(sync: Any, h: Any, path: str) -> bool:
                                                str(body.get("geometry") or "area"))})
         except (ValueError, TypeError) as ex:
             h._send(400, {"error": str(ex)})
+        return True
+    if path == "/farm/units":
+        body = h._json()
+        if body is None:
+            return True
+        if body.get("length") not in ("m", "ft"):
+            h._send(400, {"error": "length is m or ft"})
+            return True
+        sync.write(_location.save_length, body["length"])
+        h._send(200, {"length": body["length"]})
         return True
     if path == "/farm/location":
         body = h._json()

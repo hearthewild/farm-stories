@@ -7,6 +7,7 @@ import { usePalette } from '../theme'
 import { keptGlance } from '../lib/glance'
 import { dayString, diaryEntries, diaryPending, recordsPending, diaryStreak, farmMap, getSetting, kindCounts, setSetting, localPlants, logDays, mapPending, pendingCount, plantCount } from '../db'
 import { appStyles } from '../ui/styles'
+import { useLength } from '../ui/useLength'
 import { WhereFarm } from '../simple/WhereFarm'
 import { Badge, Bar, Chip, Hero, HeroButton, Rise } from '../ui/look'
 
@@ -31,6 +32,7 @@ export function TodayScreen() {
   const worker = keptGlance()?.role === 'worker'
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
+  const u = useLength()
   const go = (to: '/log' | '/map' | '/sync' | '/journal') => router.navigate(to)
   const farm = farmMap<string>('farm')
   const p = pendingCount()
@@ -85,7 +87,7 @@ export function TodayScreen() {
           <Text style={s.cardTitle}>{held.back.length ? 'Sent back to do again' : 'Waiting for the owner’s OK'}</Text>
           {held.back.map((e) => (
             <View key={e.uid} style={{ gap: 4, paddingVertical: 6 }}>
-              <Text style={s.body}>{e.line}</Text>
+              <Text style={s.body}>{u.said(e.line)}</Text>
               <Text style={[s.hint, { color: c.warn }]}>{e.decided_by ? `${e.decided_by}: ` : ''}{e.reason}</Text>
               <Pressable onPress={() => gotIt(e.uid)} accessibilityRole="button" style={({ pressed }) => [{ alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: c.line }, pressed && { opacity: 0.7 }]}>
                 <Text style={s.body}>Got it, I’ll do it again</Text>
@@ -93,7 +95,7 @@ export function TodayScreen() {
             </View>
           ))}
           {held.waiting.length > 0 && (
-            <Text style={s.hint}>{held.back.length ? 'Still waiting for the owner’s OK: ' : ''}{held.waiting.map((e) => e.line).join(' · ')}</Text>)}
+            <Text style={s.hint}>{held.back.length ? 'Still waiting for the owner’s OK: ' : ''}{held.waiting.map((e) => u.said(e.line)).join(' · ')}</Text>)}
         </Rise>)}
 
       {!worker && <Rise i={3}>
@@ -141,7 +143,7 @@ export function TodayScreen() {
           <Badge brand="soil" c={c} />
           <Text style={s.cardTitle}>Planted from this phone</Text>
           <View style={s.chips2}>{mine.map((x) => <Chip key={x.planting_uid} c={c} text={`${x.species}${x.count > 1 ? ` × ${x.count}` : ''}`} />)}</View>
-          {mine.map((x) => <Text key={x.planting_uid} style={s.hint}>{x.species} · {x.planted_on} · {x.synced ? 'on the computer' : x.refused ? `not taken: ${x.refused}` : 'on this phone'}</Text>)}
+          {mine.map((x) => <Text key={x.planting_uid} style={s.hint}>{x.species} · {x.planted_on} · {held.waiting.some((h) => h.uid === x.planting_uid) ? 'waiting for the owner’s OK' : held.back.some((h) => h.uid === x.planting_uid) ? 'sent back' : x.synced ? 'on the computer' : x.refused ? `not taken: ${x.refused}` : 'on this phone'}</Text>)}
         </Rise>)}
 
       <Text style={[s.hint, { textAlign: 'center', marginTop: 4 }]}>{last ?? 'Not synced yet. Sync at home to get your farm map and plant list.'}</Text>

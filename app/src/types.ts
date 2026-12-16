@@ -55,6 +55,8 @@ export type Planting = {
 
 export type FarmData = {
   farm?: string
+  /** what the farm's phones show lengths in, once chosen on a computer */
+  length?: 'm' | 'ft'
   'areas.geojson': FC
   'lines.geojson': FC
   'spots.geojson': FC

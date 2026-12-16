@@ -11,7 +11,7 @@ import type { FarmData, Feature } from '../types'
 import { BasemapPicker } from './Basemaps'
 import { Editor, type DrawKind } from './editor'
 import { bounds, join, measure, middle } from './geo'
-import { build, COLOUR_BY, kindsOf, legend, NO_FILTERS, type ColourBy, type Filters, type P } from './look'
+import { build, COLOUR_BY, filtersToKeep, keptFilters, kindsOf, legend, type ColourBy, type Filters, type P } from './look'
 import { MapFilters, type SavedView } from './Filters'
 import { ShapePanel } from './ShapePanel'
 import { AreaDrawer } from './AreaDrawer'
@@ -51,7 +51,6 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   drawfor: 'Click each corner of it; click the first corner again to finish.',
 }
 const today = () => new Date().toISOString().slice(0, 10)
-const load = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d } catch { return d } }
 
 export type PlantAct = 'add' | 'height' | 'edit' | 'name' | 'harvest'
 
@@ -71,8 +70,8 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const editor = useRef<Editor | null>(null)
   const fitted = useRef(false)
   const [basemap, setBasemap] = useState<Basemap>(() => (localStorage.getItem('farmstories.basemap') as Basemap) || 'plain')
-  const [filters, setFiltersRaw] = useState<Filters>(() => load('farmstories.mapfilters', NO_FILTERS))
-  const setFilters = (x: Filters) => { setFiltersRaw(x); localStorage.setItem('farmstories.mapfilters', JSON.stringify(x)) }
+  const [filters, setFiltersRaw] = useState<Filters>(() => keptFilters(localStorage.getItem('farmstories.mapfilters')))
+  const setFilters = (x: Filters) => { setFiltersRaw(x); localStorage.setItem('farmstories.mapfilters', filtersToKeep(x)) }
   const [colourBy, setColourByRaw] = useState<ColourBy>(() => (localStorage.getItem('farmstories.colourby') as ColourBy) || 'layer')
   const setColourBy = (c: ColourBy) => { setColourByRaw(c); localStorage.setItem('farmstories.colourby', c) }
   const [views, setViews] = useState<SavedView[]>(() => { try { return JSON.parse(localStorage.getItem('farmstories.mapviews') || '[]') } catch { return [] } })
@@ -135,7 +134,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   }, [settings, live, droneTick])
   useEffect(() => { if (timeOn) mapTimeline(settings).then((t) => setSpans(t.spans)).catch(() => setSpans([])) }, [timeOn, settings, rev])
 
-  const built = useMemo(() => build(data, filters, colourBy, timeOn ? timeAt : null, timeOn ? spans : null), [data, filters, colourBy, timeOn, timeAt, spans])
+  const built = useMemo(() => build(data, filters, colourBy, timeOn ? timeAt : null, timeOn ? spans : null, selected), [data, filters, colourBy, timeOn, timeAt, spans, selected])
   const builtRef = useRef(built)
   builtRef.current = built
   const firstDay = useMemo(() => {
@@ -582,7 +581,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     split: (uid: string) => { splitFor.current = uid; start('split') },
     join: (uid: string) => { stopTool(); setTool('join'); setJoinSet([uid]) },
     drawFor: (uid: string, layer: string, name: string | null) => { start('drawfor'); setToolFor({ uid, layer, name }) },
-    showKind: (kind: string, insideArea: string) => setFilters({ ...filters, plants: true, kinds: [kind], insideArea }),
+    showKind: (kind: string, insideArea: string) => setFilters({ ...filters, plants: true, kinds: [kind], known: undefined, insideArea }),
     openPlant: (uid: string) => { onShape(null); onPlant(uid) },
   }
   const locked = () => setMsg('View only. Click the lock at the top of the tools to change the map.')

@@ -76,6 +76,14 @@ export function recentEntries(limit = 50): LogEntry[] {
   }))
 }
 
+/** What this phone logged about one plant, oldest first, its photos as the files kept here. */
+export function plantMoments(planting: string): { uid: string; at: string; kind: string; notes: string | null; origin: string; attrs: Record<string, unknown>; media: string[] }[] {
+  return db.getAllSync<{ uid: string; at: string; kind: string; notes: string | null; height_m: number | null }>(
+    'SELECT uid, at, kind, notes, height_m FROM events WHERE subject_uid = ? ORDER BY at', planting)
+    .map((r) => ({ uid: r.uid, at: r.at, kind: r.kind, notes: r.notes, origin: 'manual', attrs: r.height_m != null ? { height_m: r.height_m } : {},
+      media: db.getAllSync<{ path: string }>('SELECT path FROM media WHERE event_uid = ?', r.uid).map((m) => m.path) }))
+}
+
 // ---------------------------------------------------------------- sync support
 
 db.execSync(`
@@ -171,7 +179,7 @@ export type Geo = { type: 'Point' | 'LineString' | 'Polygon'; coordinates: any }
 export type Shape = { uid: string; tbl: 'areas' | 'lines' | 'spots'; layer: string; name: string | null; notes: string | null; geometry: Geo; how: string | null; accuracy_m: number | null; at: string; synced: boolean; refused: string | null }
 /** What else the desktop's form asks, kept as JSON (column `extra`) and sent as it is: the computer reads each. */
 export type PlantExtra = { place?: boolean; how?: 'gps' | 'tapped'; source?: string; mother_uid?: string; support_uid?: string; support?: 'none'; height_m?: number; health?: 'Healthy' | 'Stressed'; nickname?: string }
-export type NewPlant = { planting_uid: string; spot_uid: string; species: string; variety: string | null; count: number; planted_on: string; lat: number; lon: number; accuracy_m: number | null; notes: string | null; extra?: PlantExtra; at: string; synced: boolean; refused: string | null }
+export type NewPlant = { planting_uid: string; spot_uid: string; species: string; variety: string | null; count: number; planted_on: string; lat: number; lon: number; accuracy_m: number | null; notes: string | null; extra?: PlantExtra; at: string; synced: boolean; synced_at: string | null; refused: string | null }
 
 export function saveShape(x: Omit<Shape, 'synced' | 'refused' | 'at'>): void {
   db.runSync('INSERT OR REPLACE INTO shapes (uid, tbl, layer, name, notes, geometry, how, accuracy_m, at) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -181,7 +189,7 @@ export function saveShape(x: Omit<Shape, 'synced' | 'refused' | 'at'>): void {
 if (!db.getAllSync<{ name: string }>('PRAGMA table_info(new_plants)').some((c) => c.name === 'extra'))
   db.execSync('ALTER TABLE new_plants ADD COLUMN extra TEXT')
 
-export function savePlant(x: Omit<NewPlant, 'synced' | 'refused' | 'at'>): void {
+export function savePlant(x: Omit<NewPlant, 'synced' | 'synced_at' | 'refused' | 'at'>): void {
   db.runSync('INSERT INTO new_plants (planting_uid, spot_uid, species, variety, count, planted_on, lat, lon, accuracy_m, notes, extra, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     x.planting_uid, x.spot_uid, x.species, x.variety, x.count, x.planted_on, x.lat, x.lon, x.accuracy_m, x.notes, x.extra ? JSON.stringify(x.extra) : null, new Date().toISOString())
 }
@@ -485,9 +493,9 @@ const toRecord = (r: { uid: string; kind: RecordKind; body: string; photo: strin
 export function recentRecords(limit = 30): PhoneRecord[] {
   return db.getAllSync<Parameters<typeof toRecord>[0]>('SELECT * FROM records ORDER BY at DESC LIMIT ?', limit).map(toRecord)
 }
-/** Changes to plants made here and not on the computer yet, oldest first. */
-export function plantEdits(): { uid: string; planting: string; set: Record<string, unknown> }[] {
-  return db.getAllSync<{ uid: string; body: string }>("SELECT uid, body FROM records WHERE kind = 'plant_edit' AND synced_at IS NULL AND refused IS NULL ORDER BY at")
+/** Changes to plants made here and not on the computer yet, oldest first; with `sentAfter`, those sent since then. */
+export function plantEdits(sentAfter?: string): { uid: string; planting: string; set: Record<string, unknown> }[] {
+  return db.getAllSync<{ uid: string; body: string }>(`SELECT uid, body FROM records WHERE kind = 'plant_edit' AND ${sentAfter ? 'synced_at > ?' : 'synced_at IS NULL'} AND refused IS NULL ORDER BY at`, ...(sentAfter ? [sentAfter] : []))
     .map((r) => { const b = JSON.parse(r.body) as { planting: string; set: Record<string, unknown> }; return { uid: r.uid, planting: b.planting, set: b.set } })
 }
 /** Keep a change to a plant. One still to send for the same plant is joined, the later word standing. */
@@ -500,6 +508,13 @@ export function savePlantEdit(planting: string, name: string, set: Record<string
     forgetRecord(e.uid)
   }
   saveRecord('plant_edit', { planting, name, set: all }, null)
+}
+/** Put a plant where it really stands. One still to send here just gets the right place; else it is a change like any other. */
+export function movePlant(planting: string, name: string, at: { lon: number; lat: number; accuracy_m: number | null; how: 'gps' | 'tapped' }): void {
+  const mine = localPlants(true).find((x) => x.planting_uid === planting)
+  if (mine) db.runSync('UPDATE new_plants SET lat=?, lon=?, accuracy_m=?, extra=? WHERE planting_uid=? AND synced_at IS NULL',
+    at.lat, at.lon, at.accuracy_m, JSON.stringify({ ...mine.extra, how: at.how }), planting)
+  else savePlantEdit(planting, name, { move: at })
 }
 /** A change to this plant the computer said no to, and why. */
 export function refusedEdit(planting: string): { uid: string; why: string } | null {

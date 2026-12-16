@@ -12,6 +12,7 @@ import { useKeyboardScroll } from '../ui/keyboard'
 import { plantName, plantings } from '../lib/story'
 import { cannotSend } from '../lib/pick'
 import { HeightMeasure } from '../ui/HeightMeasure'
+import { useLength } from '../ui/useLength'
 import { DayCalendar } from '../ui/DayCalendar'
 import { Btn, Chip, Field, metres, noFixWhy, sayDay, shiftDay, steadyFix, stepper, today, waitingWords } from '../ui/formBits'
 
@@ -64,6 +65,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
   /** Close the sheet to tap the spot on the map; the form comes back with this draft. */
   onPick: (d: PlantDraft) => void
 }) {
+  const u = useLength()
   const kb = useKeyboardScroll()   // the sheet sits above the keyboard; this keeps the box being typed in inside it
   const [d, setD] = useState<PlantDraft>(draft)
   const [cal, setCal] = useState(false)
@@ -170,8 +172,8 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
     if (!d.at) return Alert.alert(d.where === 'gps' ? 'Still finding where you stand' : 'Pick the spot on the map first')
     let height_m: number | undefined
     if (d.height.trim()) {
-      height_m = Number(d.height.replace(',', '.'))
-      if (!isFinite(height_m) || height_m <= 0 || height_m > 120) return Alert.alert('Give its height in metres, like 0.6')
+      height_m = u.metres(d.height)
+      if (!isFinite(height_m) || height_m <= 0 || height_m > 120) return Alert.alert(u.unit === 'ft' ? 'Give its height in feet, like 2' : 'Give its height in metres, like 0.6')
     }
     const source = d.from === 'other' ? d.fromText.trim() : sourceText(d.from, d.fromWho ?? '')
     const extra: PlantExtra = {
@@ -212,7 +214,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
         </View>
         <Text style={{ color: c.ink, fontSize: 14 }}>
           {d.where === 'gps'
-            ? (locating ? (waitWords || 'Finding where you stand… keep still') : d.at ? `Your spot, fixed to ±${d.at.acc} m.` : 'No GPS fix yet.')
+            ? (locating ? (waitWords || 'Finding where you stand… keep still') : d.at ? `Your spot, fixed to ±${u.acc(d.at.acc ?? 0)}.` : 'No GPS fix yet.')
             : d.at ? 'The spot you picked on the map.' : 'Not picked yet.'}
           {!locating && (d.where === 'map' || !d.at) && (
             <Text onPress={d.where === 'map' ? useMap : useGps} style={{ color: c.brand, fontWeight: '600' }}>{d.where === 'map' ? (d.at ? '  Change it' : '  Pick it') : '  Try again'}</Text>)}
@@ -242,10 +244,10 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
           <Text style={label}>Climbs on</Text>
           {!d.at ? <Text style={{ color: c.muted }}>Once the spot is known, the trees near it show here.</Text> : (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {trees.map((t) => <Chip key={t.uid} c={c} on={support === t.uid} label={`${t.name} · ${t.m} m${t.climbers ? ` · ${t.climbers} on it` : ''}`} onPress={() => set({ support: t.uid })} />)}
+              {trees.map((t) => <Chip key={t.uid} c={c} on={support === t.uid} label={`${t.name} · ${u.len(t.m)}${t.climbers ? ` · ${t.climbers} on it` : ''}`} onPress={() => set({ support: t.uid })} />)}
               <Chip c={c} on={support === ''} label="No tree" onPress={() => set({ support: '' })} />
             </View>)}
-          {d.at && <Text style={{ color: c.muted, fontSize: 13 }}>{!trees.length ? 'No tree within 15 m.' : autoTree ? 'The nearest free tree is chosen: change it if it went up another.' : 'No tree within 3 m, so none is chosen: pick the one it climbs.'}</Text>}
+          {d.at && <Text style={{ color: c.muted, fontSize: 13 }}>{!trees.length ? `No tree within ${u.len(15)}.` : autoTree ? 'The nearest free tree is chosen: change it if it went up another.' : `No tree within ${u.len(3)}, so none is chosen: pick the one it climbs.`}</Text>}
         </View>)}
 
       <View style={{ gap: 6 }}>
@@ -304,7 +306,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
 
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-end' }}>
         <View style={{ gap: 6 }}>
-          <Field c={c} label="Height now (m)" value={d.height} onChangeText={(t) => set({ height: t })} keyboardType="decimal-pad" placeholder="optional" onFocus={kb.focus} style={{ width: 120 }} />
+          <Field c={c} label={`Height now (${u.unit})`} value={d.height} onChangeText={(t) => set({ height: t })} keyboardType="decimal-pad" placeholder="optional" onFocus={kb.focus} style={{ width: 120 }} />
           <Pressable onPress={() => setMeasuring(true)} accessibilityRole="button" accessibilityLabel="Measure its height with the camera" hitSlop={6}>
             <Text style={{ color: c.brand, fontWeight: '600', fontSize: 14 }}>📐 Measure it</Text>
           </Pressable>
@@ -319,7 +321,7 @@ export function PlantForm({ c, draft, where, onSave, onCancel, onPick }: {
       <Field c={c} label="Its own name (optional)" value={d.name} onChangeText={(t) => set({ name: t })} placeholder="You can name it later" maxLength={60} onFocus={kb.focus} />
       <Field c={c} label="Note" value={d.notes} onChangeText={(t) => set({ notes: t })} multiline placeholder="With compost, mulched…" onFocus={kb.focus} />
       <Modal visible={measuring} animationType="slide" onRequestClose={() => setMeasuring(false)}>
-        <HeightMeasure c={c} name={d.name.trim() || undefined} onCancel={() => setMeasuring(false)} onDone={(m) => { set({ height: String(m) }); setMeasuring(false) }} />
+        <HeightMeasure c={c} name={d.name.trim() || undefined} onCancel={() => setMeasuring(false)} onDone={(m) => { set({ height: u.box(m) }); setMeasuring(false) }} />
       </Modal>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Btn c={c} ghost label="Cancel" onPress={cancel} />

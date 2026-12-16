@@ -1,6 +1,7 @@
 // A plant's story as the computer keeps it (plantings.json from /farm/all.json, kept at sync), and the words for each
 // moment (shared with the desktop's plant panel: shared/storyWords.ts).
-import { farmMap, getSetting, plantEdits } from '../db'
+import { farmMap, getSetting, localPlants, plantEdits, plantMoments } from '../db'
+import { waitingPlants, type Held, type WaitingPlant } from './waiting'
 
 export { KIND_LABEL, describe, kindIcon, kindLabel } from '../../../shared/storyWords'
 
@@ -11,30 +12,57 @@ export type Planting = {
   support_uid: string | null; mother_uid: string | null; common_name: string | null; scientific_name: string | null
   canopy_layer: string | null; native_status?: string | null; growth_form?: string | null; count?: number | null
   functions?: string[]; to_check?: boolean; support: string | null; mother: string | null; area: string | null; events: StoryEvent[]
-  /** changed on this phone: still to send, or waiting for the owner's OK */
-  waits?: 'send' | 'owner'
+  /** made or changed on this phone: still to send, on its way, waiting for the owner's OK, or not taken */
+  waits?: 'send' | 'sent' | 'owner' | 'refused'
+  /** the farm doesn't have this plant yet (lib/waiting.ts); `refused` says why it was not taken */
+  isNew?: boolean; refused?: string | null
+  /** put somewhere else on this phone, and not on the farm's map yet: [lon, lat] */
+  moved?: [number, number]
 }
 
 /** The farm's plants as the last sync brought them, with this phone's own changes on top: those still to send, and those
  * that wait for the owner's OK. */
 export function plantings(): Record<string, Planting> {
   const all = farmMap<Record<string, Planting>>('plantings') ?? {}
-  for (const e of waitingEdits()) if (all[e.planting]) all[e.planting] = changed(all[e.planting], e.set, e.sent ? 'owner' : 'send')
+  for (const e of waitingEdits()) if (all[e.planting]) all[e.planting] = changed(all[e.planting], e.set, e.waits)
   return all
 }
 
-type Edit = { planting: string; set: Record<string, unknown>; sent: boolean }
-function waitingEdits(): Edit[] {
-  let held: { what?: string; at: string; body?: { planting?: string; set?: Record<string, unknown> } }[] = []
-  try { held = (JSON.parse(getSetting('approvals_mine') || '{}') as { waiting?: typeof held }).waiting ?? [] } catch { /* none */ }
-  return [...held.filter((h) => h.what === 'plant_edit' && h.body?.planting && h.body.set).reverse()   // sent newest first
-    .map((h) => ({ planting: h.body!.planting!, set: h.body!.set!, sent: true })),
-    ...plantEdits().map((e) => ({ planting: e.planting, set: e.set, sent: false }))]
+/** This phone's new plants that the farm doesn't have yet. */
+export function newPlants(farm: Record<string, Planting>): Record<string, WaitingPlant> {
+  const all = waitingPlants({ local: localPlants(), held: held(), asked: getSetting('approvals_at'), farm, moments: plantMoments })
+  for (const e of waitingEdits()) { const at = all[e.planting] && placeOf(e.set); if (at) all[e.planting] = { ...all[e.planting], at } }
+  return all
 }
 
-function changed(p: Planting, set: Record<string, unknown>, waits: 'send' | 'owner'): Planting {
-  const { kind, health, ...rest } = set
-  const n = { ...p, ...(rest as Partial<Planting>), waits }
+/** Every plant this phone can show: the farm's, and its own new ones that wait. */
+export function everyPlant(): Record<string, Planting> {
+  const farm = plantings()
+  return { ...newPlants(farm), ...farm }
+}
+
+/** What waits for the owner's OK, newest first, as the last sync told it. */
+function held(): Held[] {
+  try { return (JSON.parse(getSetting('approvals_mine') || '{}') as { waiting?: Held[] }).waiting ?? [] } catch { return [] }
+}
+
+type Edit = { planting: string; set: Record<string, unknown>; waits: 'send' | 'sent' | 'owner' }
+function waitingEdits(): Edit[] {
+  const asked = getSetting('approvals_at')
+  return [...held().filter((h) => h.what === 'plant_edit' && h.body?.planting && h.body.set).reverse()
+    .map((h): Edit => ({ planting: h.body!.planting, set: h.body!.set, waits: 'owner' })),
+    ...(asked ? plantEdits(asked).map((e): Edit => ({ ...e, waits: 'sent' })) : []),
+    ...plantEdits().map((e): Edit => ({ ...e, waits: 'send' }))]
+}
+
+const placeOf = (set: Record<string, unknown>): [number, number] | undefined => {
+  const m = set.move as { lon?: number; lat?: number } | undefined
+  return typeof m?.lon === 'number' && typeof m.lat === 'number' ? [m.lon, m.lat] : undefined
+}
+
+function changed(p: Planting, set: Record<string, unknown>, waits: Edit['waits']): Planting {
+  const { kind, health, move: _, ...rest } = set
+  const n: Planting = { ...p, ...(rest as Partial<Planting>), waits, moved: placeOf(set) ?? p.moved }
   // a new kind's number, type and layer come from the computer
   if (kind && kind !== p.common_name) Object.assign(n, { common_name: kind, label: kind, number: null, scientific_name: null, canopy_layer: null, native_status: null, growth_form: null })
   if (set.status === 'alive') { n.ended_on = null; n.end_reason = null }
@@ -75,7 +103,7 @@ export function findPlants(q: string, limit = 30): [string, Planting][] {
   if (!s) return []
   const words = s.replace('#', ' ').split(/\s+/).filter(Boolean)
   const out: [string, Planting][] = []
-  for (const [uid, p] of Object.entries(plantings())) {
+  for (const [uid, p] of Object.entries(everyPlant())) {
     const hay = [p.nickname, p.common_name, p.label, p.scientific_name, p.area, p.number != null ? `#${p.number} ${p.number}` : ''].filter(Boolean).join(' ').toLowerCase()
     if (words.every((w) => (/^\d+$/.test(w) ? p.number === Number(w) || hay.includes(w) : hay.includes(w)))) out.push([uid, p])
   }

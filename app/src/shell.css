@@ -52,6 +52,7 @@ html[data-os="windows"] .sb-drag { height: 12px; }
 .plant-hits button { display: block; width: 100%; text-align: left; font: .875rem var(--ui); color: var(--ink); background: none; border: 0;
   padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .plant-hits button:hover, .plant-hits button:focus-visible { background: light-dark(rgba(31, 111, 74, .1), rgba(238, 243, 230, .1)); }
+.plant-hits small { color: var(--faint); }
 .plant-hits .faint { font: .78rem var(--ui); color: var(--faint); padding: 4px 8px; }
 .sidebar nav { flex: 1; overflow: auto; margin-top: 10px; }
 .sb-group { margin-bottom: 14px; }
@@ -1871,6 +1872,8 @@ button.ghost[aria-busy="true"]::after { border-color: var(--brand); border-right
 .mf-x { background: none; border: 0; cursor: pointer; font-size: 1.375rem; line-height: 1; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
 .mf-x:hover { background: var(--brand-wash); }
 .mf-count { margin: 4px 0 8px; color: var(--muted); font-size: .9375rem; }
+/* .mf-some: some kinds are unticked, so a plant may be missing from the map */
+.mf-some { margin: -2px 0 10px; padding: 7px 10px; border-radius: 10px; background: var(--brand-wash); font-size: .875rem; }
 .mf-count b { color: var(--brand); font-size: 1.0625rem; }
 .mf section { border-top: 1px solid var(--line); padding: 10px 0 6px; }
 .mf h4 { margin: 0 0 6px; font: 600 .9375rem var(--ui); display: flex; align-items: center; justify-content: space-between; gap: 8px; }

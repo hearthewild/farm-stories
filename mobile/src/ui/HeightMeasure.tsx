@@ -11,6 +11,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera'
 import type { Palette } from '../theme'
 import { DONE, DoneBar } from './DoneBar'
 import { Btn, Chip } from './formBits'
+import { useLength } from './useLength'
 
 const STEP_M = 0.75
 const deg = (r: number) => (r * 180) / Math.PI
@@ -36,6 +37,7 @@ export function heightFrom(distance: number, foot: number, top: number): number 
 
 export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?: string; onDone: (m: number) => void; onCancel: () => void }) {
   const inset = useSafeAreaInsets()
+  const u = useLength(), feet = u.unit === 'ft'
   const [perm, ask] = useCameraPermissions()
   const [step, setStep] = useState<'distance' | 'aim'>('distance')
   const [dist, setDist] = useState('')
@@ -45,7 +47,7 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
   const [top, setTop] = useState<number | null>(null)
   const smooth = useRef<number | null>(null)
 
-  const metres = Number(dist.replace(',', '.'))
+  const metres = u.metres(dist)
   useEffect(() => {
     if (step !== 'aim') return
     Accelerometer.setUpdateInterval(50)
@@ -68,7 +70,7 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
       <Text style={{ color: c.ink, fontSize: 24, fontWeight: '600' }}>Measure {name ? `${name}'s` : 'its'} height</Text>
       <View style={{ gap: 4 }}>
         <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How it works</Text>
-        <Text style={{ color: c.muted, fontSize: 15 }}>1. Say how far you are from its foot, in metres or in steps.</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>1. Say how far you are from its foot, in {feet ? 'feet' : 'metres'} or in steps.</Text>
         <Text style={{ color: c.muted, fontSize: 15 }}>2. Aim the line on the camera at its foot, then at its very top.</Text>
         <Text style={{ color: c.muted, fontSize: 15 }}>3. The phone’s tilt gives the height. No signal needed.</Text>
       </View>
@@ -80,16 +82,16 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
       </View>
       <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How far are you from its foot?</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {[3, 5, 10, 15, 20].map((m) => <Chip key={m} c={c} on={metres === m} label={`${m} m`} onPress={() => { setDist(String(m)); setSteps('') }} />)}
+        {(feet ? [10, 15, 30, 50, 65] : [3, 5, 10, 15, 20]).map((m) => <Chip key={m} c={c} on={dist === String(m)} label={`${m} ${u.unit}`} onPress={() => { setDist(String(m)); setSteps('') }} />)}
       </View>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <TextInput inputAccessoryViewID={DONE} value={dist} onChangeText={(t) => { setDist(t); setSteps('') }} keyboardType="decimal-pad" placeholder="metres"
-          placeholderTextColor={c.faint} accessibilityLabel="Distance in metres" style={[box(c), { width: 120 }]} />
+        <TextInput inputAccessoryViewID={DONE} value={dist} onChangeText={(t) => { setDist(t); setSteps('') }} keyboardType="decimal-pad" placeholder={feet ? 'feet' : 'metres'}
+          placeholderTextColor={c.faint} accessibilityLabel={`Distance in ${feet ? 'feet' : 'metres'}`} style={[box(c), { width: 120 }]} />
         <Text style={{ color: c.muted }}>or</Text>
         <TextInput inputAccessoryViewID={DONE} value={steps} keyboardType="number-pad" placeholder="steps" placeholderTextColor={c.faint} accessibilityLabel="Steps counted"
-          onChangeText={(t) => { setSteps(t); const n = parseInt(t, 10); setDist(n > 0 ? String(Math.round(n * STEP_M * 10) / 10) : '') }} style={[box(c), { width: 100 }]} />
+          onChangeText={(t) => { setSteps(t); const n = parseInt(t, 10); setDist(n > 0 ? u.box(n * STEP_M) : '') }} style={[box(c), { width: 100 }]} />
       </View>
-      <Text style={{ color: c.muted, fontSize: 13 }}>A step is about {STEP_M} m: 10 steps is about 7.5 m.</Text>
+      <Text style={{ color: c.muted, fontSize: 13 }}>{feet ? 'A step is about 2½ ft: 10 steps is about 25 ft.' : `A step is about ${STEP_M} m: 10 steps is about 7.5 m.`}</Text>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 'auto', paddingBottom: inset.bottom }}>
         <Btn c={c} ghost label="Cancel" onPress={onCancel} />
         <Btn c={c} label="Next: aim" disabled={!(metres > 0)} onPress={() => { setStep('aim'); if (perm && !perm.granted && perm.canAskAgain) void ask() }} />
@@ -110,8 +112,8 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
       <View pointerEvents="none" style={{ position: 'absolute', left: '50%', top: '50%', width: 22, height: 22, marginLeft: -11, marginTop: -11, borderRadius: 11, borderWidth: 2, borderColor: '#f4a261' }} />
 
       <View style={[ov.top, { paddingTop: inset.top + 12 }]}>
-        <Text style={ov.big}>{aimingAt === 'foot' ? 'Aim the line at its foot' : aimingAt === 'top' ? 'Now at its very top' : typeof result === 'number' ? `About ${result} m tall` : 'Measure again'}</Text>
-        <Text style={ov.small}>{angle == null ? 'Hold the phone upright, screen towards you.' : `${deg(angle) >= 0 ? '↑' : '↓'} ${Math.abs(deg(angle)).toFixed(0)}° · ${metres} m away`}</Text>
+        <Text style={ov.big}>{aimingAt === 'foot' ? 'Aim the line at its foot' : aimingAt === 'top' ? 'Now at its very top' : typeof result === 'number' ? `About ${u.len(result)} tall` : 'Measure again'}</Text>
+        <Text style={ov.small}>{angle == null ? 'Hold the phone upright, screen towards you.' : `${deg(angle) >= 0 ? '↑' : '↓'} ${Math.abs(deg(angle)).toFixed(0)}° · ${u.len(metres)} away`}</Text>
         {typeof result === 'string' && <Text style={[ov.small, { color: '#ffd29a' }]}>{result}</Text>}
       </View>
 
@@ -123,7 +125,7 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
           </Pressable>
         ) : typeof result === 'number' ? (
           <Pressable onPress={() => onDone(result)} accessibilityRole="button" style={({ pressed }) => [ov.shoot, pressed && { opacity: 0.7 }]}>
-            <Text style={ov.shootText}>Use {result} m</Text>
+            <Text style={ov.shootText}>Use {u.len(result)}</Text>
           </Pressable>
         ) : null}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

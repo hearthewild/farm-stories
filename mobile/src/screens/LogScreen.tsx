@@ -5,6 +5,7 @@ import { Alert, FlatList, Image, Pressable, ScrollView, Text, TextInput, View } 
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { noFixWhy, quickFix } from '../ui/formBits'
+import { useLength } from '../ui/useLength'
 import { Directory, File, Paths } from 'expo-file-system'
 import { usePalette } from '../theme'
 import { LogEntry, Plant, nearestPlants, plantCount, recentEntries, saveEntry, searchPlants, uid } from '../db'
@@ -56,6 +57,7 @@ async function getFix(waitSeconds = 20, onWait?: (n: number) => void): Promise<F
 export function LogScreen() {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
+  const u = useLength()
   const kb = useKeyboardScroll()
   const [kind, setKind] = useState('observation')
   const [mode, setMode] = useState<Mode>('moment')
@@ -201,7 +203,7 @@ export function LogScreen() {
           <TextInput key={asked ?? ''} inputAccessoryViewID={DONE} style={s.input} value={subject}
             onChangeText={(t) => { setSubject(t); setPicked(false); setPickedUid(null) }}
             placeholder="e.g. Black Pepper 12, Mango Grove" placeholderTextColor={c.faint} autoCapitalize="words" />
-          {[...near.map((p) => ({ p, hint: `${Math.round(p.metres)} m` })), ...suggestions.map((p) => ({ p, hint: p.species ?? '' }))]
+          {[...near.map((p) => ({ p, hint: u.acc(p.metres) })), ...suggestions.map((p) => ({ p, hint: p.species ?? '' }))]
             .slice(0, 6).map(({ p, hint }) => (
               <Pressable key={p.uid} onPress={() => choose(p.label, p.uid)} style={s.suggest}>
                 <Text style={s.suggestText}>{p.label}</Text>
@@ -255,7 +257,7 @@ export function LogScreen() {
             {(() => { const k = KINDS.find(([x]) => x === item.kind); return k ? `${k[2]}  ${k[1]}` : item.kind })()}{item.subject_label ? ` · ${item.subject_label}` : ''}
           </Text>
           <Text style={s.entryMeta}>
-            {new Date(item.at).toLocaleString()} · {item.lat != null ? `GPS ±${Math.round(item.accuracy_m ?? 0)} m` : 'no GPS'}
+            {new Date(item.at).toLocaleString()} · {item.lat != null ? `GPS ±${u.acc(item.accuracy_m ?? 0)}` : 'no GPS'}
             {item.media.length ? ` · ${item.media.length} media` : ''} · {item.synced ? 'on computer' : 'on phone'}
           </Text>
           {item.notes ? <Text style={s.body}>{item.notes}</Text> : null}

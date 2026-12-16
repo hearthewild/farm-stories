@@ -9,29 +9,31 @@
 // Advanced's copy of the computer's map, and a plant opens in Lite's own sheet. One map for both (beta feedback).
 // Tap a plant to read its story; search finds one by name or number and shows it.
 import { DoneBar } from './ui/DoneBar'
-import { Btn, Chip, Field, metres, noFixWhy, quickFix, sayDay, steadyFix, waitingWords, type Fix } from './ui/formBits'
+import { Btn, Chip, Field, metres, noFixWhy, quickFix, steadyFix, type Fix } from './ui/formBits'
 import { PlantForm, keptDraft, newDraft, type PlantDraft } from './screens/PlantHere'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
-import { findPlants, plantName, plantings } from './lib/story'
+import { everyPlant, findPlants, newPlants, plantName, plantings } from './lib/story'
 import { searchPlaces, type Place } from './lib/places'
 import { Camera, GeoJSONSource, Layer, Map, NativeUserLocation, type CameraRef } from '@maplibre/maplibre-react-native'
-import { farmMap, getSetting, localPlants, localShapes, saveShape, setSetting, uid, type Geo } from './db'
+import { farmMap, getSetting, localPlants, localShapes, movePlant, saveShape, setSetting, uid, type Geo } from './db'
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
 import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
 import { useBack } from './ui/useBack'
 import { useRefresh } from './lib/live'
 import { recent, useFix } from './lib/fix'
 import { FORMS, OTHER_POINT, POINTS, formOf } from './ui/mapKinds'
+import { useLength } from './ui/useLength'
+import { scaleBar, type Lengths } from './lib/feet'
 import { useT, type Key } from './i18n/index.ts'
 import { useFarmTick } from './simple/bits'
 import { addShape as liteShape, farmMapData, farmPlace } from './simple/data'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
 type FC = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: Geo; properties: Record<string, unknown> }[] }
-type Tool = null | 'walk' | 'tap' | 'pick'   // pick: tap the spot for a new plant
+type Tool = null | 'walk' | 'tap' | 'pick' | 'move'   // pick: tap the spot for a new plant; move: tap where a plant really stands
 
 // What the map can show, kind by kind (the desktop's kinds and order): every kind the farm can have is listed, with how
 // many it has, so one emptied stays in the list
@@ -40,9 +42,19 @@ const SHOW: { tbl: 'areas' | 'lines' | 'spots'; title: string; kinds: [string, s
   { tbl: 'lines', title: 'Lines', kinds: [['fence', 'Fences'], ['path', 'Paths'], ['irrigation_line', 'Pipes'], ['swale', 'Swales and trenches'], ['hedge', 'Hedges'], ['stream', 'Streams']] },
   { tbl: 'spots', title: 'Points', kinds: [['tank', 'Tanks'], ['borewell', 'Borewells and wells'], ['valve', 'Valves'], ['sensor', 'Sensors'], ['hive', 'Bee hives'], ['gate', 'Gates'], ['equipment', 'Equipment'], ['marker', 'Markers'], ['nest', 'Nests']] },
 ]
-const PLANTS = 'plants'
-/** The key a kind is hidden under: "areas:grove"; the plants are "plants". */
-const kindKey = (tbl: string, layer: string) => (tbl === 'spots' && (layer === 'plant_spot' || layer === '') ? PLANTS : `${tbl}:${layer}`)
+const PLANTS = 'plants', GONE = 'gone'
+/** The key a feature is hidden under: "areas:grove"; the plants are "plants", dead and gone ones "gone". One that waits
+ * (a worker's change to dead, say) is a plant until the farm has taken it. */
+const kindKey = (tbl: string, pr: Record<string, unknown>) => {
+  const layer = String(pr?.layer ?? '')
+  return tbl === 'spots' && (layer === 'plant_spot' || layer === '') ? (pr?.form === 'dead' && !pr.waits ? GONE : PLANTS) : `${tbl}:${layer}`
+}
+const WAITS = '#e8590c'   // the ring of a plant that waits: for the next sync, or for the owner's OK
+/** What is hidden, as kept on the phone. Dead plants start hidden (16 Dec), also on a phone that chose before that. */
+const keptHide = () => {
+  const n = new Set((getSetting('map_hide_kinds') ?? '').split(',').filter(Boolean))
+  return getSetting('map_gone_asked') ? n : n.add(GONE)
+}
 
 const KINDS = {
   areas: [['plot', 'Plot'], ['grove', 'Grove'], ['bed', 'Bed'], ['land', 'Farm boundary'], ['water', 'Pond or water'], ['building', 'Building'], ['compost', 'Compost place'], ['nursery', 'Nursery'], ['wild', 'Left wild']],
@@ -58,12 +70,12 @@ const metresToPx = (m: number, lat: number) => {
   return ['interpolate', ['exponential', 2], ['zoom'], 0, at0, 24, at0 * 2 ** 24]
 }
 
-function sizeOf(pts: [number, number][], area: boolean, acres = 'acres'): string {
+function sizeOf(pts: [number, number][], area: boolean, u: Lengths, acres = 'acres'): string {
   if (pts.length < 2) return ''
   if (!area) {
     let m = 0
     for (let i = 1; i < pts.length; i++) m += metres(pts[i - 1], pts[i])
-    return `${Math.round(m)} m`
+    return u.acc(m)
   }
   if (pts.length < 3) return ''
   const lat0 = pts.reduce((s, p) => s + p[1], 0) / pts.length
@@ -71,13 +83,14 @@ function sizeOf(pts: [number, number][], area: boolean, acres = 'acres'): string
   let a = 0
   pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; a += p[0] * kx * q[1] * ky - q[0] * kx * p[1] * ky })
   const m2 = Math.abs(a) / 2
-  return m2 > 4000 ? `${(m2 / 4046.86).toFixed(2)} ${acres} (${Math.round(m2)} m²)` : `${Math.round(m2)} m²`
+  return m2 > 4000 ? `${(m2 / 4046.86).toFixed(2)} ${acres} (${u.land(m2)})` : u.land(m2)
 }
 
 export type LiteMap = { openPlant: (planting: string) => void; addPlant: () => void }
 export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteMap }) {
   const c = usePalette()
   const t = useT()
+  const u = useLength()
   const farmTick = useFarmTick()   // Lite: any save in its farm file
   /** A kind's name in the farm's language ("Fences"), else the English one given. */
   const kn = (layer: string, en: string) => { const k = `kind_${layer}`; const v = t(k as Key); return v === k ? en : v }
@@ -85,6 +98,10 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const s = useMemo(() => styles(c), [c])
   const cam = useRef<CameraRef>(null)
   const [panelH, setPanelH] = useState(180)   // the action panel's height: the map's own buttons sit just above it
+  // the map's own scale bar goes by the phone's country, not by the choice in Settings, so one is drawn here from the zoom
+  const [view, setView] = useState<{ zoom: number; lat: number } | null>(null)
+  const look = (e: { nativeEvent: { zoom: number; center: number[] } }) => setView({ zoom: e.nativeEvent.zoom, lat: e.nativeEvent.center[1] })
+  const bar = view ? scaleBar(u.unit, view.zoom, view.lat, 90) : null
   const [finding, setFinding] = useState(false)
   /** Fly the map to where the phone is (the blue GPS dot). */
   const showMe = async () => {
@@ -156,7 +173,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     else cam.current?.flyTo({ center: [p.lon, p.lat], zoom: 15, duration: 900 })
   }
   const typing = (t: string) => { setQ(t); setPlaces(null); setPlaceErr('') }
-  const { show, at } = useLocalSearchParams<{ show?: string; at?: string }>()   // at: each tap its own, so the same plant can be shown again
+  const { show, move, at } = useLocalSearchParams<{ show?: string; move?: string; at?: string }>()   // at: each tap its own, so the same plant can be shown again
   useEffect(() => { pausedRef.current = paused }, [paused])   // read by the GPS callback, not while drawing
 
   // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet.
@@ -174,7 +191,8 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
       const f = (fc?.features ?? []).filter((x) => x.geometry && x.geometry.type === ({ areas: 'Polygon', lines: 'LineString', spots: 'Point' } as Record<string, string>)[tbl])
         .map((x) => ({ ...x, geometry: { ...x.geometry, coordinates: flat(x.geometry.coordinates) } }))
       for (const x of local) if (x.tbl === tbl && !x.synced) f.push({ type: 'Feature', geometry: x.geometry, properties: { uid: x.uid, layer: x.layer, name: x.name, mine: 1 } })
-      if (tbl === 'spots') for (const p of plants) if (!p.synced) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { uid: p.spot_uid, layer: 'plant_spot', status: 'alive', species: p.species, planted_on: p.planted_on, mine: 1 } })
+      // a plant the farm has, put on the map here and not sent yet
+      if (tbl === 'spots') for (const p of plants) if (!p.synced && p.extra?.place) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { uid: p.spot_uid, planting_uid: p.planting_uid, layer: 'plant_spot', status: 'alive', species: p.species, waits: 1 } })
       return { type: 'FeatureCollection', features: f }
     }
     // each plant's form; where a climber grows on a tree, the spot shows the tree
@@ -184,8 +202,15 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     spots.features = spots.features.map((x) => {
       const pr = x.properties ?? {}
       if (pr.layer !== 'plant_spot' && pr.layer) return x
-      return { ...x, properties: { ...pr, form: pr.status && pr.status !== 'alive' ? 'dead' : form[String(pr.uid)] ?? 'plant' } }
+      const p = pl[String(pr.planting_uid ?? pr.last_planting_uid ?? '')]
+      const status = p?.waits ? p.status : pr.status
+      const look = status && status !== 'alive' && status !== 'planned' ? 'dead' : form[String(pr.uid)] ?? 'plant'
+      return { ...x, geometry: p?.moved ? { type: 'Point', coordinates: p.moved } as Geo : x.geometry, properties: { ...pr, form: look, ...(p?.waits ? { waits: 1, label: plantName(p) } : {}) } }
     })
+    // New plants of this phone that the farm doesn't have yet, sent or not: a worker's stay here while they wait
+    for (const [u, p] of Object.entries(newPlants(pl)))
+      spots.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p.at }, properties: { uid: p.spot_uid, planting_uid: u, layer: 'plant_spot', status: 'alive',
+        label: plantName(p), species: p.common_name, form: formOf(p.growth_form), waits: 1, isNew: 1 } })
     return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots }
   }, [tick])
 
@@ -199,15 +224,16 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
       .map((f) => ({ uid: String(f.properties.planting_uid), name: String(f.properties.label), meta: '' }))
   }, [q, data, lite])
   // What the map shows: some like only the plants, or only the pipes; kept on the phone
-  const [hide, setHideRaw] = useState<Set<string>>(() => new Set((getSetting('map_hide_kinds') ?? '').split(',').filter(Boolean)))
+  const [hide, setHideRaw] = useState<Set<string>>(keptHide)
   const [showPick, setShowPick] = useState(false)
-  const setHide = (n: Set<string>) => { setHideRaw(n); setSetting('map_hide_kinds', [...n].join(',')) }
+  const setHide = (n: Set<string>) => { setHideRaw(n); setSetting('map_hide_kinds', [...n].join(',')); setSetting('map_gone_asked', '1') }
+  const showAll = () => setHide(new Set(hide.has(GONE) ? [GONE] : []))   // dead ones have their own tick
   const toggle = (k: string) => { const n = new Set(hide); if (n.has(k)) n.delete(k); else n.add(k); setHide(n) }
   // how many of each kind the farm has, and the kinds it has that the list doesn't name
   const counts = useMemo(() => {
     const n: Record<string, number> = {}
     for (const tbl of ['areas', 'lines', 'spots'] as const) for (const f of data[tbl].features) {
-      const k = kindKey(tbl, String(f.properties?.layer ?? '')); n[k] = (n[k] ?? 0) + 1
+      const k = kindKey(tbl, f.properties); n[k] = (n[k] ?? 0) + 1
     }
     return n
   }, [data])
@@ -217,24 +243,25 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
       .map((k): [string, string] => [k.slice(g.tbl.length + 1), k.slice(g.tbl.length + 1).replace(/_/g, ' ')])
     return { ...g, kinds: [...g.kinds, ...other] }
   }), [counts])
-  const allKeys = useMemo(() => [PLANTS, ...groups.flatMap((g) => g.kinds.map(([k]) => `${g.tbl}:${k}`))], [groups])
+  const allKeys = useMemo(() => [PLANTS, GONE, ...groups.flatMap((g) => g.kinds.map(([k]) => `${g.tbl}:${k}`))], [groups])
   const shownData = useMemo(() => {
-    const keep = (fc: FC, tbl: string): FC => ({ ...fc, features: fc.features.filter((f) => !hide.has(kindKey(tbl, String(f.properties?.layer ?? '')))) })
+    const keep = (fc: FC, tbl: string): FC => ({ ...fc, features: fc.features.filter((f) => !hide.has(kindKey(tbl, f.properties)) || (!!found && (f.properties.planting_uid === found || f.properties.last_planting_uid === found))) })
     return { areas: keep(data.areas, 'areas'), lines: keep(data.lines, 'lines'), spots: keep(data.spots, 'spots') }
-  }, [data, hide])
+  }, [data, hide, found])
   // Tapping kinds in the key shows only those kinds of dot (the trees and the climbers, say); tapping one again takes
   // it off; none picked shows them all (beta feedback: one at a time was too few)
   const [only, setOnlyRaw] = useState<Set<string>>(() => new Set())
   const pickKind = (k: string) => setOnlyRaw((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })
-  const dotKey = (pr: Record<string, unknown>) => (pr.form ? `f:${pr.form}` : `p:${pr.layer}`)
-  const spotsShown: FC = useMemo(() => (only.size ? { ...shownData.spots, features: shownData.spots.features.filter((f) => only.has(dotKey(f.properties ?? {}))) } : shownData.spots), [shownData, only])
+  // a plant that waits is under its own form and under "Waiting"
+  const dotKeys = (pr: Record<string, unknown>) => [pr.form ? `f:${pr.form}` : `p:${pr.layer}`, ...(pr.waits ? ['w'] : [])]
+  const spotsShown: FC = useMemo(() => (only.size ? { ...shownData.spots, features: shownData.spots.features.filter((f) => dotKeys(f.properties ?? {}).some((k) => only.has(k))) } : shownData.spots), [shownData, only])
 
   // the key at the foot of the map: only the kinds of dot this farm has, as they are shown now
   const key = useMemo(() => {
     const n: Record<string, number> = {}
-    for (const f of shownData.spots.features) { const pr = f.properties ?? {}; const k = pr.form ? `f:${pr.form}` : `p:${pr.layer}`; n[k] = (n[k] ?? 0) + 1 }
+    for (const f of shownData.spots.features) for (const k of dotKeys(f.properties ?? {})) n[k] = (n[k] ?? 0) + 1
     const known = new Set(POINTS.map(([k]) => `p:${k}`))
-    return [...FORMS.map(([k, l, col]) => [`f:${k}`, k === 'dead' ? t('map_gone') : k === 'plant' ? l : t(`form_${k}` as Key), col]), ...POINTS.map(([k, l, col]) => [`p:${k}`, kn(k, l), col]),
+    return [['w', t('map_waits'), '#ffffff'], ...FORMS.map(([k, l, col]) => [`f:${k}`, k === 'dead' ? t('map_gone') : k === 'plant' ? l : t(`form_${k}` as Key), col]), ...POINTS.map(([k, l, col]) => [`p:${k}`, kn(k, l), col]),
       ...Object.keys(n).filter((k) => k.startsWith('p:') && !known.has(k)).map((k) => [k, k.slice(2).replace(/_/g, ' '), OTHER_POINT])]
       .filter(([k]) => n[k]) as [string, string, string][]
   }, [shownData, t])
@@ -271,25 +298,32 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const goTo = (planting: string) => { Keyboard.dismiss(); setQ(''); setFound(planting); fly(planting) }   // the keyboard hid the map and the plant
   const [shown, setShown] = useState<string | undefined>()
   const [story, setStory] = useState<string | null>(null)   // "On the map": Back returns to that plant's page
-  if (at !== shown) { setShown(at); if (show) { setFound(show); setStory(show) } }      // "On the map" from a plant's story
-  useEffect(() => { if (show) fly(show) }, [show, at])   // eslint-disable-line react-hooks/exhaustive-deps
+  // "Move it on the map" from a plant's page: where it really stands is tapped, or is where the phone is
+  const [moving, setMoving] = useState<{ uid: string; name: string; acc: number | null; how: 'gps' | 'tapped' } | null>(null)
+  const endMove = () => { setMoving(null); setPickAt(null); setTool(null) }
+  if (at !== shown) {
+    setShown(at)
+    if (show) { setFound(show); setStory(show) }      // "On the map" from a plant's story
+    const p = move && !tool ? everyPlant()[move] : undefined
+    if (move && p) { setFound(move); setMoving({ uid: move, name: plantName(p), acc: null, how: 'tapped' }); setPickAt(null); setTool('move') }
+  }
+  useEffect(() => { const u = show ?? move; if (u) fly(u) }, [show, move, at])   // eslint-disable-line react-hooks/exhaustive-deps
   // The ring and "Read its story" follow the plant last tapped, and a tap on open ground takes them away (15 Dec: a
   // plant shown by "On the map" stayed ringed whatever was tapped next).
   const dotAt = useRef(0)
   const letGo = () => { if (!tool && Date.now() - dotAt.current > 400) setFound(null) }   // the map hears a tap on a dot too
   useFocusEffect(useCallback(() => () => setStory(null), []))
-  useBack(story && story === found && !tool ? () => { setStory(null); router.push({ pathname: '/plant/[uid]', params: { uid: story } }) } : undefined)
+  useBack(tool === 'move' ? endMove : story && story === found && !tool ? () => { setStory(null); router.push({ pathname: '/plant/[uid]', params: { uid: story } }) } : undefined)
   const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
     if (tool) return
     dotAt.current = Date.now()
     if (lite) { const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid); setFound(f ? String(f.properties!.planting_uid) : null); if (f) lite.openPlant(String(f.properties!.planting_uid)); return }
-    // saved on this phone and not on the computer yet: no story to open, so say what it is
+    // a point saved on this phone and not on the computer yet: no story to open, so say what it is
     const mine = e.nativeEvent.features.find((x) => x.properties?.mine)
     if (mine) {
       setFound(null)
       const pr = mine.properties ?? {}
-      return Alert.alert(pr.layer === 'plant_spot' ? String(pr.species ?? t('map_a_plant')) : String(pr.name || t('map_it')),
-        `${pr.planted_on ? `${sayDay(String(pr.planted_on))}. ` : ''}${t('map_mine')}`)
+      return Alert.alert(String(pr.name || t('map_it')), t('map_mine'))
     }
     const f = e.nativeEvent.features.find((x) => x.properties?.planting_uid || x.properties?.last_planting_uid)
     const u = f?.properties?.planting_uid || f?.properties?.last_planting_uid
@@ -340,9 +374,23 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   // where each living plant stands, for the trees a new climber can go up
   const where = useMemo(() => {
     const w: Record<string, [number, number]> = {}
-    for (const f of data.spots.features) { const u = f.properties.planting_uid; if (typeof u === 'string') w[u] = f.geometry.coordinates as [number, number] }
+    for (const f of data.spots.features) { const u = f.properties.planting_uid; if (typeof u === 'string' && !f.properties.isNew) w[u] = f.geometry.coordinates as [number, number] }
     return w
   }, [data])
+  const moveHere = async () => {
+    setBusy(t('map_finding_you'))
+    const f = await steadyFix(5, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
+    setBusy('')
+    if (!f) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
+    setPickAt([f.lon, f.lat]); setMoving((m) => m && { ...m, acc: f.acc, how: 'gps' })
+    cam.current?.flyTo({ center: [f.lon, f.lat], zoom: 19.5, duration: 700 })
+  }
+  const saveMove = () => {
+    if (!moving || !pickAt) return
+    const was = spotOf(moving.uid)
+    if (!was || metres(was, pickAt) >= 0.5) movePlant(moving.uid, moving.name, { lon: pickAt[0], lat: pickAt[1], accuracy_m: moving.acc, how: moving.how })
+    endMove(); saved(moving.name, pickAt)
+  }
   const pointHere = async () => {
     setBusy(t('map_finding_you'))
     const f = await steadyFix(4, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
@@ -359,12 +407,14 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
 
   return (
     <View style={{ flex: 1 }}>
-      <Map style={{ flex: 1 }} mapStyle={STYLE} compass scaleBar attribution logo={false}
-        compassPosition={{ top: 72, right: 14 }} scaleBarPosition={{ top: 78, left: 16 }} attributionPosition={{ bottom: panelH + 20, left: 12 }}
+      <Map style={{ flex: 1 }} mapStyle={STYLE} compass scaleBar={false} attribution logo={false}
+        compassPosition={{ top: 72, right: 14 }} attributionPosition={{ bottom: panelH + 20, left: 12 }}
+        onRegionIsChanging={u.unit === 'ft' ? look : undefined} onRegionDidChange={look}
         onPress={(e) => {
           letGo()
           if (tool === 'tap') setPts((x) => [...x, e.nativeEvent.lngLat as [number, number]])
-          if (tool === 'pick') setPickAt(e.nativeEvent.lngLat as [number, number])
+          if (tool === 'pick' || tool === 'move') setPickAt(e.nativeEvent.lngLat as [number, number])
+          if (tool === 'move') setMoving((m) => m && { ...m, acc: null, how: 'tapped' })
         }}>
         <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : place ? { center: [place.lon, place.lat], zoom: 17 } : { center: [76.5, 12.5], zoom: 6 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
@@ -378,12 +428,13 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
         <GeoJSONSource id="lines" data={shownData.lines as any}>
           <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="spots" data={spotsShown as any} onPress={tool === 'pick' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
-          <Layer id="spots-dot" type="circle" paint={{
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 19, 7],
-            'circle-color': ['case', ['has', 'form'], ['match', ['get', 'form'], ...FORMS.flatMap(([k, , col]) => [k, col]), '#52796f'],
+        <GeoJSONSource id="spots" data={spotsShown as any} onPress={tool === 'pick' || tool === 'move' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
+          {/* a plant that waits has an orange ring; a new one is white inside, as the farm doesn't have it yet */}
+          <Layer id="spots-dot" type="circle" layout={{ 'circle-sort-key': ['coalesce', ['get', 'waits'], 0] }} paint={{
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['has', 'waits'], 4, 2.5], 19, ['case', ['has', 'waits'], 8, 7]],
+            'circle-color': ['case', ['has', 'isNew'], '#ffffff', ['has', 'form'], ['match', ['get', 'form'], ...FORMS.flatMap(([k, , col]) => [k, col]), '#52796f'],
               ['match', ['get', 'layer'], ...POINTS.flatMap(([k, , col]) => [k, col]), OTHER_POINT]] as any,
-            'circle-stroke-color': ['case', ['==', ['get', 'mine'], 1], '#f4a261', '#ffffff'], 'circle-stroke-width': ['case', ['==', ['get', 'mine'], 1], 2.5, 1] }} />
+            'circle-stroke-color': ['case', ['has', 'waits'], WAITS, ['==', ['get', 'mine'], 1], '#f4a261', '#ffffff'], 'circle-stroke-width': ['case', ['has', 'waits'], 3.5, ['==', ['get', 'mine'], 1], 2.5, 1] }} />
           {/* names close up: a plant "Teak #3", a point its own name (beta feedback) */}
           <Layer id="spots-name" type="symbol" minzoom={17} layout={{ 'text-field': ['coalesce', ['get', 'label'], ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'],
             'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
@@ -395,7 +446,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           <Layer id="drawing-line" type="line" paint={{ 'line-color': '#f4a261', 'line-width': 3, 'line-dasharray': [2, 1] }} />
           <Layer id="drawing-pts" type="circle" filter={['==', ['geometry-type'], 'Point']} paint={{ 'circle-radius': 4, 'circle-color': '#f4a261', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 }} />
         </GeoJSONSource>
-        {tool === 'pick' && pickAt && (
+        {(tool === 'pick' || tool === 'move') && pickAt && (
           <GeoJSONSource id="pick" data={{ type: 'Feature', geometry: { type: 'Point', coordinates: pickAt }, properties: {} } as any}>
             <Layer id="pick-ring" type="circle" paint={{ 'circle-radius': 14, 'circle-color': 'rgba(45,106,79,0.2)', 'circle-stroke-color': '#2d6a4f', 'circle-stroke-width': 2 }} />
             <Layer id="pick-dot" type="circle" paint={{ 'circle-radius': 6, 'circle-color': '#2d6a4f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 }} />
@@ -415,6 +466,12 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
         )}
       </Map>
 
+      {bar && (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 76, left: 16 }}>
+          <Text style={s.barText}>{bar.label}</Text>
+          <View style={{ width: bar.px, height: 5, borderWidth: 1.5, borderTopWidth: 0, borderColor: '#14281c' }} />
+        </View>
+      )}
       <View style={s.top} pointerEvents="box-none">
       {!tool && (
         <View style={s.search}>
@@ -466,7 +523,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
         </Pressable>
       )}
       <Pressable onPress={() => setShowPick((v) => !v)} accessibilityRole="button" accessibilityLabel={t('map_choose')}
-        style={({ pressed }) => [s.meBtn, { bottom: panelH + (bounds ? 142 : 82), opacity: pressed ? 0.6 : 1 }, hide.size > 0 && { borderWidth: 2, borderColor: c.brand }]}>
+        style={({ pressed }) => [s.meBtn, { bottom: panelH + (bounds ? 142 : 82), opacity: pressed ? 0.6 : 1 }, [...hide].some((k) => k !== GONE) && { borderWidth: 2, borderColor: c.brand }]}>
         <Text style={s.farmIcon}>☰</Text>
       </Pressable>
       {showPick && (
@@ -480,6 +537,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           </View>
           <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
             <ShowTick c={c} on={!hide.has(PLANTS)} label={t('map_plants')} n={counts[PLANTS] ?? 0} onPress={() => toggle(PLANTS)} />
+            <ShowTick c={c} on={!hide.has(GONE)} label={t('map_dead')} n={counts[GONE] ?? 0} onPress={() => toggle(GONE)} />
             {groups.map((g) => {
               const keys = g.kinds.map(([k]) => `${g.tbl}:${k}`)
               return (
@@ -501,7 +559,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           <View style={{ flexDirection: 'row', gap: 14, paddingTop: 8 }}>
             <Pressable onPress={() => setHide(new Set(allKeys.filter((k) => k !== PLANTS)))} accessibilityRole="button">
               <Text style={{ color: c.brand, fontSize: 14 }}>{t('map_only_plants')}</Text></Pressable>
-            <Pressable onPress={() => setHide(new Set())} accessibilityRole="button">
+            <Pressable onPress={showAll} accessibilityRole="button">
               <Text style={{ color: c.brand, fontSize: 14 }}>{t('map_show_all')}</Text></Pressable>
           </View>
         </View>
@@ -514,7 +572,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
             <Pressable key={k} onPress={() => pickKind(k)} accessibilityRole="checkbox" accessibilityState={{ checked: only.has(k) }} accessibilityLabel={label}
               style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: only.has(k) ? c.brand : c.card, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7,
                 elevation: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, opacity: pressed ? 0.7 : only.size && !only.has(k) ? 0.55 : 1 }]}>
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: col, borderWidth: 1, borderColor: '#ffffff' }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: col, borderWidth: k === 'w' ? 2.5 : 1, borderColor: k === 'w' ? WAITS : '#ffffff' }} />
               <Text style={{ color: only.has(k) ? c.onBrand : c.ink, fontSize: 12, fontWeight: only.has(k) ? '700' : '400' }}>{only.has(k) ? '✓ ' : ''}{label}</Text>
             </Pressable>))}
           {only.size > 0 && (
@@ -539,10 +597,20 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
               <Btn c={c} label={t('map_use_spot')} disabled={!pickAt} onPress={() => backToForm(pickAt)} />
             </View>
           </>
+        ) : tool === 'move' && moving ? (
+          <>
+            <Text style={s.panelTitle}>{t('map_move_title', { what: moving.name })}</Text>
+            <Text style={s.panelSub}>{pickAt && moving.acc != null ? t('map_move_gps', { m: u.acc(moving.acc) }) : t(pickAt ? 'map_pick_again' : 'map_move_hint')}</Text>
+            <View style={s.row}><Btn c={c} ghost label={`📡 ${t('map_move_here')}`} onPress={moveHere} /></View>
+            <View style={s.row}>
+              <Btn c={c} ghost label={t('cancel')} onPress={endMove} />
+              <Btn c={c} label={t('map_move_save')} disabled={!pickAt} onPress={saveMove} />
+            </View>
+          </>
         ) : tool ? (
           <>
             <Text style={s.panelTitle}>{tool === 'walk' ? t(paused ? 'map_paused' : 'map_walking') : t('map_tapping')}</Text>
-            <Text style={s.panelSub}>{t('map_n_points', { n: pts.length })}{pts.length > 1 ? t('map_long', { len: sizeOf(pts, false) }) : ''}{pts.length > 2 ? t('map_as_area', { a: sizeOf(pts, true, t('map_acres')) }) : ''}{tool === 'walk' && worst ? ` · GPS ±${worst} m` : ''}</Text>
+            <Text style={s.panelSub}>{t('map_n_points', { n: pts.length })}{pts.length > 1 ? t('map_long', { len: sizeOf(pts, false, u) }) : ''}{pts.length > 2 ? t('map_as_area', { a: sizeOf(pts, true, u, t('map_acres')) }) : ''}{tool === 'walk' && worst ? ` · GPS ±${u.acc(worst)}` : ''}</Text>
             <View style={s.row}>
               {tool === 'walk' && <Btn c={c} ghost label={t(paused ? 'map_go_on' : 'map_pause')} onPress={() => setPaused(!paused)} />}
               <Btn c={c} ghost label={t('map_undo')} disabled={!pts.length} onPress={() => setPts((x) => x.slice(0, -1))} />
@@ -590,6 +658,7 @@ function ShapeForm({ c, lite, tbl: start, canSwitch, pts, geometry, acc, how, on
 }) {
   const kb = useKeyboardScroll()
   const t = useT()
+  const u = useLength()
   const kn = (layer: string, en: string) => { const k = `kind_${layer}`; const v = t(k as Key); return v === k ? en : v }
   const [tbl, setTbl] = useState(start)
   const [layer, setLayer] = useState<string>(KINDS[start][0][0])
@@ -607,7 +676,7 @@ function ShapeForm({ c, lite, tbl: start, canSwitch, pts, geometry, acc, how, on
   return (
     <ScrollView {...kb.scroll} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
       <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>{t(tbl === 'spots' ? 'map_what_here' : tbl === 'areas' ? 'map_save_area' : 'map_save_line')}</Text>
-      {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas', t('map_acres'))}{acc ? ` · GPS ±${acc} m` : ''}</Text>}
+      {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas', u, t('map_acres'))}{acc ? ` · GPS ±${u.acc(acc)}` : ''}</Text>}
       {canSwitch && (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {(['areas', 'lines'] as const).map((w) => <Chip key={w} c={c} on={tbl === w} label={t(w === 'areas' ? 'map_area_closed' : 'map_line_open')} onPress={() => { setTbl(w); setLayer(KINDS[w][0][0]) }} />)}
@@ -624,6 +693,7 @@ function ShapeForm({ c, lite, tbl: start, canSwitch, pts, geometry, acc, how, on
 
 const styles = (c: Palette) => StyleSheet.create({
   meBtn: { position: 'absolute', right: 14, width: 48, height: 48, borderRadius: 24, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 10, elevation: 5 },
+  barText: { color: '#14281c', fontSize: 11, fontWeight: '600', textShadowColor: '#fbf7ee', textShadowRadius: 3 },
   farmIcon: { fontSize: 26, lineHeight: 30, color: '#2d6a4f', fontWeight: '700' },
   meIcon: { fontSize: 26, lineHeight: 30, color: '#1f7fc4', fontWeight: '700' },
   panel: { position: 'absolute', left: 10, right: 10, bottom: 10, backgroundColor: c.card, borderRadius: 18, padding: 8, gap: 8, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, elevation: 6 },

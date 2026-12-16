@@ -5,7 +5,7 @@ import { useFocusEffect } from 'expo-router'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
 import { diaryPending, getSetting, mapPending, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
-import { clean, syncNow, syncedWhere, type SyncResult } from '../sync'
+import { clean, keptFile, syncNow, syncedWhere, type SyncResult } from '../sync'
 
 export type Pairing = { base: string; code: string }
 
@@ -144,6 +144,7 @@ const base = (path: string) => path.split('/').pop() ?? path
 
 /** A photo of a plant's story: the copy kept on the phone, else fetched (smaller) from the computer when in reach. */
 export async function photoUri(path: string): Promise<string | null> {
+  if (path.includes('/Documents/') || path.startsWith('file:')) { const f = keptFile(path); return f.exists ? f.uri : null }   // taken on this phone
   const name = base(path)
   if (!/^[A-Za-z0-9_-]{1,80}\.[A-Za-z0-9]{2,5}$/.test(name)) return null
   const kept = new File(photoDir, name)

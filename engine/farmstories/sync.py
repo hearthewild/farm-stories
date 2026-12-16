@@ -17,7 +17,8 @@ list below is the engine's overview.
   PUT  /plants/<uid>               change a plant {kind, nickname ("" takes it away), number, count, variety, planted_on,
                                    status (alive|stressed|planned|dead|removed), health, ended_on, end_reason, source,
                                    notes, shade_tree, functions, support, mother, layer and native (for its whole kind),
-                                   checked: here|gone (a plant only farmOS knew of, checked on the ground)};
+                                   checked: here|gone (a plant only farmOS knew of, checked on the ground),
+                                   move: {lon, lat, accuracy_m, how} (it stands somewhere else)};
                                    kept in its story as a "changed" (or "died") moment
   DELETE /plants/<uid>/moments/<event uid>   take a moment added by hand back out of its story (marked deleted)
   DELETE /plants/<uid>             a plant added by mistake (marked deleted, with its spot; undo brings it back)
@@ -548,9 +549,12 @@ class FarmSync:
         con = sqlite3.connect(_places.sqlite_uri(self.farm_path), uri=True, timeout=30)
         try:
             data = build_all(con)
+            r = con.execute("SELECT value FROM farm_meta WHERE key='length_unit'").fetchone()
         finally:
             con.close()
         data["farm"] = self.farm_name()
+        if r:
+            data["length"] = r[0]
         return data
 
     def name_ideas(self, planting_uid: str, n: int = 4, shuffle: int = 0,

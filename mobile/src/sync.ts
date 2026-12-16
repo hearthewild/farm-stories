@@ -1,4 +1,5 @@
 import Constants from 'expo-constants'
+import { farmLength } from './ui/useLength'
 import { farmDb, hasFarm, startFarm } from './farm/phone'
 import { changedSince, farmSize, isBare, joinOf, take, type Batch } from './farm/both.ts'
 import { meta } from './farm/store'
@@ -273,6 +274,8 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   const records = await syncRecords(base, code, onStep, refused)
   await syncFarm(base, code, hello.farm, onStep)
 
+  // What waits is asked before the map and kept with it: a plant approved in between is in one or the other, never gone.
+  const mine = await askApprovals(base, code)
   onStep('Getting the plant list and the farm map…')
   // another farm than last time: never keep its tags (the copies on the phone are of the old one)
   if (getSetting('synced_farm') && getSetting('synced_farm') !== hello.farm) { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }
@@ -285,21 +288,29 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   if (places) cacheFarmMap({ places })
   onStep('Getting the farm at a glance…')
   keepGlance(await fetchGlance((path) => call(base, path, code)))
-  await syncApprovals(base, code)
   // the map, and every plant's story, to read in the field with no signal
   if (all) cacheFarmMap({ areas: all['areas.geojson'], lines: all['lines.geojson'], spots: all['spots.geojson'], plantings: all['plantings.json'] ?? {}, farm: all.farm ?? hello.farm })
+  if (all) farmLength(all.length)
+  if (mine) { setSetting('approvals_mine', mine.said); setSetting('approvals_at', mine.at) }
   setSetting('synced_farm', hello.farm)   // the farm this phone syncs with: a quiet sync goes only to it
   return { farm: hello.farm, sent, media: uploaded, plants: plants ? plants.plants.length : plantCount(), mapped, refused, diary, records }
 }
 
-/** What this phone sent that waits for the owner's OK, or was sent back with a reason (engine approvals.py): kept
- * for the Today screen. Entries the worker has cleared ("Got it") are forgotten on the farm. Old farms say 404: none. */
-async function syncApprovals(base: string, code: string): Promise<void> {
+/** What this phone sent that waits for the owner's OK, or was sent back with a reason (engine approvals.py), and when it
+ * was asked: for the Today screen and the map. Entries the worker has cleared ("Got it") are forgotten on the farm. Old
+ * farms say 404: none. No answer: null, and what the phone knew stands. */
+async function askApprovals(base: string, code: string): Promise<{ said: string; at: string } | null> {
   const gone: string[] = JSON.parse(getSetting('approvals_gone') ?? '[]')
   for (const u of gone) await call(base, `/approvals/${u}/forget`, code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null)
-  setSetting('approvals_gone', '[]')
-  const mine = await call<Record<string, unknown>>(base, '/approvals/mine', code).catch(() => null)
-  setSetting('approvals_mine', JSON.stringify(mine ?? {}))
+  const at = new Date().toISOString()
+  try {
+    const mine = await call<Record<string, unknown>>(base, '/approvals/mine', code)
+    setSetting('approvals_gone', '[]')
+    return { said: JSON.stringify(mine), at }
+  } catch (e) {
+    const st = (e as { status?: number }).status
+    return st === 404 || st === 403 ? { said: '{}', at } : null
+  }
 }
 
 const NAMES: Record<string, string> = { harvest_lots: 'harvest', work_days: 'work day', expenses: 'expense', plant_edit: 'change to a plant' }
@@ -313,10 +324,17 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
     onStep(`Sending harvests, work and money (${i + 1} of ${list.length})…`)
     if (!r.synced) {
       try {
-        if (r.kind === 'plant_edit') await call(base, `/plants/${String(r.body.planting)}`, code, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(r.body.set as object), edit_uid: r.uid }),
-        })
-        else await call(base, r.kind === 'expenses' ? '/expenses' : `/book/${r.kind}`, code, {
+        if (r.kind === 'plant_edit') {
+          const said = await call<{ moves?: boolean }>(base, `/plants/${String(r.body.planting)}`, code, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(r.body.set as object), edit_uid: r.uid }),
+          })
+          // an older Farm Stories takes the rest and leaves the new place out without a word
+          if ('move' in (r.body.set as object) && !said.moves) {
+            const why = 'the plant was not moved: the farm’s computer needs a newer Farm Stories'
+            recordRefused(r.uid, why); refused.push(`A ${NAMES[r.kind]} (${String(r.body.name ?? '')}): ${why}`)
+            continue
+          }
+        } else await call(base, r.kind === 'expenses' ? '/expenses' : `/book/${r.kind}`, code, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r.body),
         })
       } catch (e) {

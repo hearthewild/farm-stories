@@ -194,7 +194,7 @@ function UnitsCard() {
   const put = (u: Units) => { setUn(u); setUnits(u); setMsg('✓ Saved') }
   return (
     <>
-      <p className="hint">How numbers are shown on this computer. The farm file always keeps metric, so this never changes a record.</p>
+      <p className="hint">How numbers are shown on this computer. The farm file always keeps metric, so this never changes a record. The farm’s phones follow this choice of metres or feet, unless a phone chooses its own.</p>
       <div className="units-quick">
         <button type="button" className={`ghost small ${JSON.stringify(un) === JSON.stringify(METRIC) ? 'on' : ''}`} onClick={() => put(METRIC)}>All metric</button>
         <button type="button" className={`ghost small ${JSON.stringify(un) === JSON.stringify(IMPERIAL) ? 'on' : ''}`} onClick={() => put(IMPERIAL)}>All imperial</button>

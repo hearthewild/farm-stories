@@ -23,7 +23,8 @@ import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { RecentChanges, UndoHost } from './Changes'
 import { isNews, type Stamp } from './lib/news'
-import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, type Settings, type ShapeRef } from './farm'
+import { getUnits, unitsChosen } from './lib/units'
+import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, shareLength, type Settings, type ShapeRef } from './farm'
 import { Home } from './Home'
 import { JournalView } from './Journal'
 import { Nature } from './Nature'
@@ -291,6 +292,16 @@ export default function App() {
       .finally(() => setLoading(false))
   }, [settings, hostTick, hostUp])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(refresh, [refresh])
+  // Feet or metres, chosen here, is told to the farm for its phones: on a change, and once for a choice made before 16 Dec
+  const farmLength = data?.length
+  useEffect(() => {
+    if (!live) return
+    let told = farmLength
+    const tell = () => { const l = getUnits().length; if (l !== told) { told = l; shareLength(settings, l).catch(() => { told = undefined }) } }
+    if (!farmLength && unitsChosen()) tell()
+    window.addEventListener('units', tell)
+    return () => window.removeEventListener('units', tell)
+  }, [live, settings, farmLength])
   // News from elsewhere (the copy's, a phone's sync, another computer) reloads the open page only while nobody has used
   // it. One that was clicked, typed in or scrolled stays as it is, with a button to load the news: a reload builds the
   // page afresh, and closed "Arrange" (and would lose a half-filled form or a report's choices) (15 Dec).
@@ -423,9 +434,12 @@ export default function App() {
     const t = query.trim().toLowerCase()
     if (!t || byName[query.trim()]) return []
     const words = t.split(/\s+/)
-    return Object.entries(byName).filter(([n]) => words.every((w) => n.toLowerCase().includes(w)))
-      .sort((a, b) => Number(!a[0].toLowerCase().startsWith(t)) - Number(!b[0].toLowerCase().startsWith(t)) || a[0].localeCompare(b[0], undefined, { numeric: true }))
-  }, [query, byName])
+    // plants that died or were taken out come last, and say so: their story is still there to read (16 Dec)
+    const ended = Object.entries(plantings).filter(([, p]) => p.status !== 'alive' && (p.label || p.nickname)).map(([uid, p]): [string, string, string] =>
+      [p.nickname ? fullName(p) : tagOf(p), uid, [p.status === 'dead' ? 'died' : p.status === 'removed' ? 'taken out' : String(p.status), p.status === 'planned' ? '' : String(p.ended_on ?? '').slice(0, 4)].filter(Boolean).join(' ')])
+    return [...Object.entries(byName).map(([n, uid]): [string, string, string] => [n, uid, '']), ...ended].filter(([n]) => words.every((w) => n.toLowerCase().includes(w)))
+      .sort((a, b) => Number(!!a[2]) - Number(!!b[2]) || Number(!a[0].toLowerCase().startsWith(t)) - Number(!b[0].toLowerCase().startsWith(t)) || a[0].localeCompare(b[0], undefined, { numeric: true }))
+  }, [query, byName, plantings])
   const hits = allHits.slice(0, 8)
   const hitsMore = allHits.length - hits.length
   const pickHit = (uid: string) => { setQuery(''); openPlant(uid) }
@@ -540,10 +554,11 @@ export default function App() {
               if (e.key === 'Escape') setQuery('')
             }} />
           {searching && hits.length > 0 && <ul id="plant-hits" className="plant-hits" role="listbox" aria-label="Plants that match">
-            {hits.map(([name, uid]) => <li key={uid} role="option" aria-selected={false}>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickHit(uid)}>{name}</button></li>)}
+            {hits.map(([name, uid, ended]) => <li key={uid} role="option" aria-selected={false}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickHit(uid)}>{name}{ended && <small> · {ended}</small>}</button></li>)}
             {hitsMore > 0 && <li className="faint">and {hitsMore} more: type more of the name</li>}
           </ul>}
+          {searching && live && query.trim().length > 1 && hits.length === 0 && !byName[query.trim()] && <ul className="plant-hits"><li className="faint" role="status">No plant matches “{query.trim()}”</li></ul>}
         </>} />
       <div className="content" key={pageTick}>
       {news && <button type="button" className="farm-news" onClick={reload} title="Loads this page again with what changed. Finish what you are doing here first.">The farm has news · <b>Show</b></button>}

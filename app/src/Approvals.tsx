@@ -2,6 +2,7 @@
 // wait. Approve makes it a record (photos too); Send back asks why, and the worker's phone shows the reason.
 import { useEffect, useState } from 'react'
 import { approveEntry, getApprovals, sendBackEntry, type Approvals, type HeldEntry, type Settings } from './farm'
+import { said, useUnits } from './lib/units'
 
 const when = (t: string) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -10,6 +11,7 @@ export function WaitingForOk({ settings, live, stamp }: { settings: Settings; li
   const [back, setBack] = useState<{ uid: string; text: string } | null>(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const u = useUnits()
   useEffect(() => {
     if (!live) return
     getApprovals(settings).then(setA).catch(() => setA(null))   // a worker's or manager's computer, an older farm: nothing
@@ -17,7 +19,11 @@ export function WaitingForOk({ settings, live, stamp }: { settings: Settings; li
   if (!a || a.waiting.length === 0) return null
   const act = async (e: HeldEntry, fn: () => Promise<Approvals>) => {
     setBusy(e.uid); setErr('')
-    try { setA(await fn()); setBack(null) } catch (x) { setErr((x as Error).message) } finally { setBusy('') }
+    try {
+      setA(await fn()); setBack(null)
+      // this window's own saves are not news (App.tsx), so ask for the farm again: an approved plant belongs on the map now
+      window.dispatchEvent(new CustomEvent('farmstories-copied'))
+    } catch (x) { setErr((x as Error).message) } finally { setBusy('') }
   }
   return (
     <section className="fcard ok-wait" aria-label="Waiting for your OK">
@@ -30,7 +36,7 @@ export function WaitingForOk({ settings, live, stamp }: { settings: Settings; li
         {a.waiting.map((e) => (
           <li key={e.uid}>
             <div>
-              <b>{e.line}</b>
+              <b>{said(e.line, u)}</b>
               <small>{e.by ?? 'A phone'} · {when(e.at)}{e.media.length ? ` · 📷 ${e.media.length}` : ''}</small>
             </div>
             {back?.uid === e.uid

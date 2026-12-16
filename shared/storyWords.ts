@@ -44,7 +44,7 @@ export function describeChanges(e: Moment): string {
     : /_on$/.test(k) ? niceDay(String(v)) : Array.isArray(v) ? v.map((x) => JOBS[String(x)] ?? String(x).replace(/_/g, ' ')).join(', ')
     : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v)
   return Object.entries(ch).filter(([k]) => k !== 'label').map(([k, pair]) =>
-    k === 'notes' ? 'notes' : `${FIELD[k] ?? k}: ${show(k, pair?.[0])} → ${show(k, pair?.[1])}`).join(' · ')
+    k === 'notes' ? 'notes' : k === 'place' ? String(pair?.[1]) : `${FIELD[k] ?? k}: ${show(k, pair?.[0])} → ${show(k, pair?.[1])}`).join(' · ')
 }
 
 /** The short line after a moment's label: "2.1 m tall, healthy", "from the nursery", "4 kg · lot 12 · sold". */

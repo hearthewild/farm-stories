@@ -149,3 +149,10 @@ def save(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
         after["refetch"] = True
     con.commit()
     return after
+
+
+def save_length(con: sqlite3.Connection, unit: str) -> None:
+    """What lengths and heights are shown in on the farm's phones ("m" or "ft"), as chosen on the computer. Every number
+    in the file stays in metres."""
+    con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('length_unit', ?)", (unit,))
+    con.commit()

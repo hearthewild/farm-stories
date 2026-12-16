@@ -151,6 +151,32 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(put(edit_uid="edit-0003-cccc", kind="Breadfruit", variety="")[1]["held"], False)   # as it was
         self.assertEqual(len(self.ask("/approvals", device=BOSS)[1]["waiting"]), 0)
 
+    def test_a_worker_moves_a_plant(self):
+        self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant(kind="Breadfruit")]})
+        self.turn_on()
+        p = self.plant()
+        to = {"lon": p["lon"], "lat": p["lat"] + 20 / 110540, "how": "tapped"}
+        r = self.ask("/plants/plant-0001-aaaa", body={"edit_uid": "edit-0001-aaaa", "move": to}, method="PUT")[1]
+        self.assertEqual((r["held"], r["moves"]), (True, True))
+        w = self.ask("/approvals", device=BOSS)[1]["waiting"]
+        self.assertEqual(w[0]["line"], "Change Breadfruit #1: place moved 20 m north")
+        self.assertEqual(self.ask("/approvals/edit-0001-aaaa/approve", device=BOSS, body={})[0], 200)
+        spots = self.ask("/farm/all.json", device=BOSS)[1]["spots.geojson"]["features"]
+        self.assertEqual(len(spots), 1)
+        self.assertAlmostEqual(spots[0]["geometry"]["coordinates"][1], to["lat"], 7)
+
+    def test_a_worker_moves_a_plant_that_still_waits(self):
+        self.turn_on()
+        p = self.plant()
+        self.ask("/sync/shapes", body={"device_uid": PHONE, "plants": [p]})
+        to = {"lon": p["lon"], "lat": p["lat"] + 20 / 110540, "how": "tapped"}
+        self.assertEqual(self.ask("/plants/plant-0001-aaaa", body={"move": to}, method="PUT")[0], 200)
+        self.assertEqual(len(self.ask("/approvals", device=BOSS)[1]["waiting"]), 1)
+        self.assertEqual(self.ask("/plants/plant-0001-aaaa", body={"move": {"lon": 1}}, method="PUT")[0], 400)
+        self.ask("/approvals/plant-0001-aaaa/approve", device=BOSS, body={})
+        spots = self.ask("/farm/all.json", device=BOSS)[1]["spots.geojson"]["features"]
+        self.assertAlmostEqual(spots[0]["geometry"]["coordinates"][1], to["lat"], 7)
+
     def test_a_workers_change_is_checked_and_limited(self):
         self.ask("/sync/shapes", device=BOSS, body={"device_uid": BOSS, "plants": [self.plant(kind="Breadfruit")]})
         put = lambda **b: self.ask("/plants/plant-0001-aaaa", body=b, method="PUT")

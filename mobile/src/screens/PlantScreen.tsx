@@ -8,11 +8,12 @@ import { router } from 'expo-router'
 import { usePalette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { Badge, Chip, Rise } from '../ui/look'
-import { age, describe, kindIcon, kindLabel, latestHealth, niceDate, plantName, plantings, type Planting } from '../lib/story'
-import { photoUri, useLive } from '../lib/live'
+import { age, describe, kindIcon, kindLabel, everyPlant, latestHealth, niceDate, plantName, type Planting } from '../lib/story'
+import { photoUri, useLive, useRefresh } from '../lib/live'
 import { HeightMeasure } from '../ui/HeightMeasure'
 import { forgetRecord, refusedEdit, saveEntry, uid as newUid } from '../db'
 import { PlantEdit } from './PlantEdit'
+import { useLength } from '../ui/useLength'
 
 function Photo({ path, c }: { path: string; c: ReturnType<typeof usePalette> }) {
   const [uri, setUri] = useState<string | null | undefined>(undefined)
@@ -32,12 +33,17 @@ function Fact({ k, v, s }: { k: string; v: string | null | undefined; s: ReturnT
 
 const words = (x: string | null | undefined) => (x ? x.replace(/_/g, ' ').replace(/^./, (a) => a.toUpperCase()) : null)
 
+const NEW = { send: 'Goes to the farm at the next sync', sent: 'Sent to the farm', owner: 'Waiting for the owner’s OK', refused: 'Not taken' }
+const CHANGE = { send: 'Your change goes at the next sync', sent: 'Your change was sent', owner: 'Your change waits for the owner’s OK', refused: 'Not taken' }
+
 export function PlantScreen({ uid }: { uid: string }) {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const live = useLive()
+  const u = useLength()
   const [edits, setEdits] = useState(0)
-  const all = useMemo(() => plantings(), [edits])   // eslint-disable-line react-hooks/exhaustive-deps
+  const synced = useRefresh()   // the owner's OK came while this page was open
+  const all = useMemo(() => everyPlant(), [edits, synced])   // eslint-disable-line react-hooks/exhaustive-deps
   const no = useMemo(() => refusedEdit(uid), [uid, edits])   // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(false)
   const p: Planting | undefined = all[uid]
@@ -50,7 +56,7 @@ export function PlantScreen({ uid }: { uid: string }) {
     saveEntry({ uid: newUid(), at: new Date().toISOString(), kind: 'measured', subject_label: plantName(p), subject_uid: uid,
       notes: null, lat: null, lon: null, accuracy_m: null, height_m: m, media: [] })
     setMeasured(m)
-    Alert.alert(`${m} m kept`, 'It goes into its story at the next sync.')
+    Alert.alert(`${u.len(m)} kept`, 'It goes into its story at the next sync.')
   }
   useEffect(() => { Keyboard.dismiss() }, [])   // opened from the map's search, the keyboard covered its buttons
   const open = (u: string | null) => { if (u && all[u]) router.push({ pathname: '/plant/[uid]', params: { uid: u } }) }
@@ -87,9 +93,10 @@ export function PlantScreen({ uid }: { uid: string }) {
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             {p.status !== 'alive' && <Chip c={c} text={p.ended_on ? `${words(p.status)} ${niceDate(p.ended_on)}` : words(p.status) ?? ''} />}
             {p.to_check && <Chip c={c} text="To check on the ground" />}
-            {p.waits && <Chip c={c} text={p.waits === 'send' ? 'Your change goes at the next sync' : 'Your change waits for the owner’s OK'} />}
-            {live && <Chip c={c} text="● Live from your computer" />}
+            {p.waits && <Chip c={c} text={`${p.waits === 'refused' ? '✕' : '⏳'} ${(p.isNew ? NEW : CHANGE)[p.waits]}`} />}
+            {live && !p.isNew && <Chip c={c} text="● Live from your computer" />}
           </View>
+          {p.isNew && <Text style={s.hint}>{p.refused ? `The farm didn’t take it: ${p.refused}` : 'You can put it in the right place now. Change its details or log about it once it is on the farm.'}</Text>}
         </Rise>
 
         <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -119,25 +126,29 @@ export function PlantScreen({ uid }: { uid: string }) {
             <Text style={[s.body, { color: c.warn }]}>Your last change wasn’t taken: {no.why}</Text>
             <Pressable hitSlop={8} accessibilityRole="button" onPress={() => { forgetRecord(no.uid); setEdits((n) => n + 1) }}><Text style={s.link}>Got it</Text></Pressable>
           </View>)}
-        <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
+        {!p.isNew && <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
           onPress={() => setEditing(true)}>
           <Text style={s.btnText}>✏️ Change its details</Text>
-        </Pressable>
+        </Pressable>}
         <Modal visible={editing} animationType="slide" onRequestClose={() => setEditing(false)}>
           <PlantEdit c={c} uid={uid} p={p} onDone={(saved) => { setEditing(false); if (saved) setEdits((n) => n + 1) }} />
         </Modal>
-        <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
+        {!p.isNew && <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
           accessibilityLabel="Measure its height with the camera" onPress={() => setMeasuring(true)}>
-          <Text style={s.btnText}>📐 Measure its height{measured != null ? ` · ${measured} m kept` : ''}</Text>
-        </Pressable>
+          <Text style={s.btnText}>📐 Measure its height{measured != null ? ` · ${u.len(measured)} kept` : ''}</Text>
+        </Pressable>}
+        {p.waits !== 'refused' && p.status === 'alive' && (p.spot_uid || p.isNew) && <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
+          onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { move: uid, at: String(Date.now()) } }) }}>
+          <Text style={s.btnText}>📍 Wrong place? Move it on the map</Text>
+        </Pressable>}
         <Modal visible={measuring} animationType="slide" onRequestClose={() => setMeasuring(false)}>
           <HeightMeasure c={c} name={p ? plantName(p) : undefined} onCancel={() => setMeasuring(false)} onDone={keepHeight} />
         </Modal>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Pressable style={({ pressed }) => [s.save, { flex: 1, marginTop: 0 }, pressed && s.pressed]} accessibilityRole="button"
+          {!p.isNew && <Pressable style={({ pressed }) => [s.save, { flex: 1, marginTop: 0 }, pressed && s.pressed]} accessibilityRole="button"
             onPress={() => { router.back(); router.navigate({ pathname: '/log', params: { plant: uid, at: String(Date.now()) } }) }}>
             <Text style={s.saveText}>Log something</Text>
-          </Pressable>
+          </Pressable>}
           <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} accessibilityRole="button"
             onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { show: uid, at: String(Date.now()) } }) }}>
             <Text style={s.btnText}>On the map</Text>
@@ -150,7 +161,7 @@ export function PlantScreen({ uid }: { uid: string }) {
           {story.map((e, i) => (
             <View key={e.uid ?? `${e.at}-${i}`} style={[s.entry, { gap: 6 }]}>
               <Text style={s.entryMeta}>{niceDate(e.at.slice(0, 10))}</Text>
-              <Text style={s.entryTitle}>{kindIcon(e.kind)} {kindLabel(e.kind)}{describe(e) ? <Text style={{ fontWeight: '400', color: c.muted }}>{'  ' + describe(e)}</Text> : null}</Text>
+              <Text style={s.entryTitle}>{kindIcon(e.kind)} {kindLabel(e.kind)}{describe(e) ? <Text style={{ fontWeight: '400', color: c.muted }}>{'  ' + u.said(describe(e))}</Text> : null}</Text>
               {e.notes ? <Text style={s.body}>{e.notes}</Text> : null}
               {(e.media ?? []).filter((m) => /\.(jpe?g|png|webp|heic)$/i.test(m)).slice(0, 4).map((m) => <Photo key={m} path={m} c={c} />)}
             </View>
