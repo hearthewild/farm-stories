@@ -6,7 +6,7 @@ import { Alert, Modal, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, kg, money, useT } from '../i18n/index.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
 import { addHarvest, crops, dropLot, lots, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -22,7 +22,7 @@ export function HarvestScreen() {
   const h = all.harvest
   const ls = lots(first, last)
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <MonthPick c={c} month={month} set={setMonth} />
       <ExcelButton period={month} />
       <Card c={c}>
@@ -78,17 +78,23 @@ function HarvestFormBody({ onClose }: { onClose: () => void }) {
     if (h.sale) setSold(true)
     if (h.amount && (h.sale || h.kg)) { setPrice(String(h.amount)); setSold(true) }
   }
-  const save = () => {
+  const leave = () => askLeave(!!(crop.trim() !== (known[0] ?? '') || w.trim() || price.trim() || buyer.trim()), onClose)
+  const save = (anyway = false) => {
     const k = num(w), p = num(price)
     if (!crop.trim()) { Alert.alert(t('say_crop')); return }
     if (!k || k <= 0) { Alert.alert(t('say_kg')); return }
-    try { addHarvest({ day, crop: crop.trim(), kg: k, soldFor: sold && p ? p : null, buyer: buyer.trim() }); onClose() }
+    if (sold && price.trim() && p == null) { Alert.alert(t('say_amount')); return }
+    if (sold && !p && !anyway) { Alert.alert(t('sold_no_price'), undefined, [{ text: t('cancel'), style: 'cancel' }, { text: t('save_anyway'), onPress: () => save(true) }]); return }
+    try { addHarvest({ day, crop: crop.trim(), kg: k, sold, soldFor: sold && p ? p : null, buyer: buyer.trim() }); onClose() }
     catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={leave}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <SheetScroll>
+        <SheetScroll foot={<>
+            <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={leave} /></View>
+            <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={() => save()} /></View>
+        </>}>
           <Title c={c}>{t('add_harvest')}</Title>
           <VoiceButton c={c} onHeard={heard} />
           <Label c={c}>{t('crop')}</Label>
@@ -99,16 +105,12 @@ function HarvestFormBody({ onClose }: { onClose: () => void }) {
           <Chips c={c} items={[['kept', t('kept')], ['sold', t('sold_some')]]} on={sold ? 'sold' : 'kept'} set={(v) => setSold(v === 'sold')} />
           {sold && <>
             <Label c={c}>{t('sold_for')}</Label>
-            <Input c={c} big value={price} onChangeText={setPrice} keyboardType="decimal-pad" placeholder="₹ 0" />
+            <Input c={c} big value={price} onChangeText={setPrice} keyboardType="decimal-pad" placeholder={money(0)} />
             <Label c={c}>{t('buyer')}</Label>
             <Input c={c} value={buyer} onChangeText={setBuyer} placeholder={t('optional')} />
           </>}
           <Label c={c}>{t('day')}</Label>
           <DayPick c={c} day={day} set={setDay} />
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-            <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
-            <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
-          </View>
         </SheetScroll>
       </SafeAreaView>
     </Modal>

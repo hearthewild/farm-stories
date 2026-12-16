@@ -1,18 +1,20 @@
 // The pieces Simple mode's screens share: big clear numbers, chips to pick from, a money field, a day picker, and a
 // hook that redraws a screen whenever the farm on the phone changes.
+import { readNumber } from '../lib/number.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { usePalette, TITLE, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { DayCalendar } from '../ui/DayCalendar'
 import { useKeyboardHeight } from '../ui/keyboard'
 import { shiftDay, today } from '../ui/formBits'
-import { dateIn, dayName, getLang, useT } from '../i18n/index.ts'
+import { dateIn, dayName, getLang, t as say, useT } from '../i18n/index.ts'
 import { hasFarm } from '../farm/phone'
+import { refreshMoney } from './currency'
 
 // ---- the farm changed (a save, a sync, a restore): screens that show it draw again
 const watchers = new Set<() => void>()
-export const farmChanged = () => watchers.forEach((f) => f())
+export const farmChanged = () => { refreshMoney(); watchers.forEach((f) => f()) }
 /** Be told of every change to the phone's farm; returns the way to stop. */
 export const onFarmChange = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f) } }
 /** A Simple tab's page, drawn only once there is a farm on the phone (every tab is drawn when the app opens). */
@@ -83,11 +85,8 @@ export function Input({ c, big, ...p }: { c: Palette; big?: boolean } & React.Co
   )
 }
 
-/** A number typed by hand: 1,250.50 or 1250,5 → 1250.5. */
-export const num = (s: string): number | null => {
-  const v = parseFloat(s.replace(/[₹\s]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.'))
-  return isNaN(v) ? null : v
-}
+/** A number typed by hand: 1,250.50 · 1,20,000 · 2,5 · ೧೨೦. */
+export const num = readNumber
 
 export function DayPick({ c, day, set }: { c: Palette; day: string; set: (d: string) => void }) {
   const t = useT()
@@ -186,7 +185,7 @@ export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (
           <Pressable onPress={() => setYears(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 32 }}>
             <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 16, maxHeight: 460 }}>
               <Title c={c}>{t('pick_year')}</Title>
-              <ScrollView>
+              <ScrollView keyboardShouldPersistTaps="handled">
                 {Array.from({ length: 30 }, (_, i) => String(Number(thisYear) - i)).map((y) => (
                   <Pressable key={y} onPress={() => { set(kind === 'month' ? (y === thisYear ? now : `${y}-12`) : y); setYears(false) }}
                     style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line }} accessibilityRole="button">
@@ -201,7 +200,14 @@ export function MonthPick({ c, month, set }: { c: Palette; month: string; set: (
     </View>
   )
 }
-export const monthSpan = (m: string): [string, string] => (m === 'all' ? ['', '9999'] : m.includes('~') ? m.split('~') as [string, string] : m.length === 4 ? [`${m}-01-01`, `${m}-12-31`] : [`${m}-01`, `${m}-31`])
+const lastOf = (m: string) => `${m}-${String(new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate()).padStart(2, '0')}`
+export const monthSpan = (m: string): [string, string] => (m === 'all' ? ['', '9999'] : m.includes('~') ? m.split('~') as [string, string] : m.length === 4 ? [`${m}-01-01`, `${m}-12-31`] : [`${m}-01`, lastOf(m)])
+
+/** Closing a form with something typed in it asks first: Back, Cancel and a swipe down all come here. */
+export function askLeave(typed: boolean, close: () => void): void {
+  if (!typed) return close()
+  Alert.alert(say('leave_form_q'), undefined, [{ text: say('keep_going'), style: 'cancel' }, { text: say('leave'), style: 'destructive', onPress: close }])
+}
 
 /** In a year's view: the year month by month, one line each (what `say` gives for that month's span), newest first;
  *  tapping a month shows it. Months with nothing in them are left out. */
@@ -224,11 +230,20 @@ export function YearMonths({ c, year, say, pick }: { c: Palette; year: string; s
 /** A form sheet's scrolling body. The app is drawn edge to edge, so the keyboard covers the bottom of a sheet: this
  *  adds the keyboard's height at the foot, so every box and button can be scrolled above it (beta feedback: the
  *  plant form's spot button and Save were stuck under the keyboard). */
-export function SheetScroll({ children, gap = 10 }: { children: ReactNode; gap?: number }) {
+/** `foot`: the buttons, always in sight under the form (a long form hid Save below the screen) and above the keyboard. */
+export function SheetScroll({ children, gap = 10, foot }: { children: ReactNode; gap?: number; foot?: ReactNode }) {
   const kb = useKeyboardHeight()
-  return (
+  if (!foot) return (
     <ScrollView contentContainerStyle={{ padding: 16, gap, paddingBottom: 60 + kb }} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
+  )
+  return (
+    <View style={{ flex: 1, paddingBottom: kb }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+      <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingVertical: 10 }}>{foot}</View>
+    </View>
   )
 }

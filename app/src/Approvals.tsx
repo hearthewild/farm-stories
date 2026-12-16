@@ -3,24 +3,27 @@
 import { useEffect, useState } from 'react'
 import { approveEntry, getApprovals, sendBackEntry, type Approvals, type HeldEntry, type Settings } from './farm'
 import { said, useUnits } from './lib/units'
+import { HeldDetails } from './HeldDetails'
+import type { FarmData } from './types'
 
 const when = (t: string) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-export function WaitingForOk({ settings, live, stamp }: { settings: Settings; live: boolean; stamp?: unknown }) {
+export function WaitingForOk({ settings, live, data }: { settings: Settings; live: boolean; data: FarmData | null }) {
   const [a, setA] = useState<Approvals | null>(null)
   const [back, setBack] = useState<{ uid: string; text: string } | null>(null)
   const [busy, setBusy] = useState('')
+  const [open, setOpen] = useState<string | null>(null)   // whose details show
   const [err, setErr] = useState('')
   const u = useUnits()
   useEffect(() => {
     if (!live) return
     getApprovals(settings).then(setA).catch(() => setA(null))   // a worker's or manager's computer, an older farm: nothing
-  }, [settings, live, stamp])
+  }, [settings, live, data])
   if (!a || a.waiting.length === 0) return null
   const act = async (e: HeldEntry, fn: () => Promise<Approvals>) => {
     setBusy(e.uid); setErr('')
     try {
-      setA(await fn()); setBack(null)
+      setA(await fn()); setBack((b) => (b?.uid === e.uid ? null : b))   // a reason being typed for another entry stays
       // this window's own saves are not news (App.tsx), so ask for the farm again: an approved plant belongs on the map now
       window.dispatchEvent(new CustomEvent('farmstories-copied'))
     } catch (x) { setErr((x as Error).message) } finally { setBusy('') }
@@ -38,6 +41,8 @@ export function WaitingForOk({ settings, live, stamp }: { settings: Settings; li
             <div>
               <b>{said(e.line, u)}</b>
               <small>{e.by ?? 'A phone'} · {when(e.at)}{e.media.length ? ` · 📷 ${e.media.length}` : ''}</small>
+              <button type="button" className="link ok-more" aria-expanded={open === e.uid} onClick={() => setOpen(open === e.uid ? null : e.uid)}>
+                {open === e.uid ? 'Hide details' : e.what === 'plant' || e.what === 'plant_edit' ? 'See details and the map' : 'See details'}</button>
             </div>
             {back?.uid === e.uid
               ? <form className="ok-back" onSubmit={(ev) => { ev.preventDefault(); void act(e, () => sendBackEntry(settings, e.uid, back.text)) }}>
@@ -51,6 +56,7 @@ export function WaitingForOk({ settings, live, stamp }: { settings: Settings; li
                   <button type="button" className="solid" disabled={busy === e.uid} onClick={() => act(e, () => approveEntry(settings, e.uid))}>Approve</button>
                   <button type="button" className="ghost" disabled={busy === e.uid} onClick={() => setBack({ uid: e.uid, text: '' })}>Send back…</button>
                 </div>}
+            {open === e.uid && <HeldDetails settings={settings} e={e} data={data} />}
           </li>))}
       </ol>
     </section>

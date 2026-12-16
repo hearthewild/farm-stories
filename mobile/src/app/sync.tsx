@@ -24,3 +24,5 @@ export default function Sync() {
     </SafeAreaView>
   )
 }
+
+export { Broken as ErrorBoundary } from '../ui/Broken'

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { addMoment, plantHere, plantsNear, type KindInfo, type NearPlant, type Settings } from '../farm'
 import { metresBetween, photoFacts, type PhotoFacts } from '../lib/photoGps'
 import { fullName } from '../lib/plantName'
-import { useUnits } from '../lib/units'
+import { fmt, useUnits } from '../lib/units'
 import type { Planting } from '../types'
 import { kindLine, KindPicker, useKinds } from './KindPicker'
 import { isClimber, SOURCES, SOURCE_WHO, sourceText } from './PlantTools'
@@ -123,9 +123,9 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
         <label>Climbs on
           <select value={support} onChange={(e) => setSupport(e.target.value)}>
             <option value="">No tree</option>
-            {(near ?? []).map((x) => <option key={x.uid} value={x.uid}>{x.nickname ? `${x.nickname} (${x.name})` : x.name} · {x.metres} m{x.climbers ? ` · ${x.climbers} on it` : ''}</option>)}
+            {(near ?? []).map((x) => <option key={x.uid} value={x.uid}>{x.nickname ? `${x.nickname} (${x.name})` : x.name} · {fmt(u).len(x.metres)}{x.climbers ? ` · ${x.climbers} on it` : ''}</option>)}
           </select>
-          <small className="np-note">{near === null ? 'Looking for trees nearby…' : near.length ? 'The nearest free tree is chosen: change it if it went up another.' : 'No tree within 15 m: put it next to the tree it climbs.'}</small>
+          <small className="np-note">{near === null ? 'Looking for trees nearby…' : near.length ? 'The nearest free tree is chosen: change it if it went up another.' : `No tree within ${fmt(u).len(15)}: put it next to the tree it climbs.`}</small>
         </label>
       )}
 
@@ -145,7 +145,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
                 : photoAt && away != null && away > 2000 ? <small>Taken {away >= 10000 ? `${Math.round(away / 1000)} km` : `${(away / 1000).toFixed(1)} km`} away from here: not on the farm, so the plant stays where you clicked.</small>
                 : photoAt ? (
                   <>
-                    <small>📍 It knows where it was taken: {away! < 1 ? 'right where you clicked' : `${Math.round(away!)} m from where you clicked`}. A phone's GPS is good to about 5 m.</small>
+                    <small>📍 It knows where it was taken: {away! < 1 ? 'right where you clicked' : `${fmt(u).len(away!)} from where you clicked`}. A phone's GPS is good to about {fmt(u).len(5)}.</small>
                     <span className="np-photo-use" role="radiogroup" aria-label="Where to put the plant">
                       <button type="button" role="radio" aria-checked={usingPhoto} className={usingPhoto ? 'on' : ''} onClick={() => onMove?.(photoAt)}>Where the photo was taken</button>
                       <button type="button" role="radio" aria-checked={!usingPhoto} className={!usingPhoto ? 'on' : ''} onClick={() => onMove?.(clicked)}>Where I clicked</button>

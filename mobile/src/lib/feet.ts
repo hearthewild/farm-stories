@@ -1,5 +1,7 @@
 // Lengths and heights in metres or feet, as chosen in Settings. The phone and the farm always keep metres; only what is
-// shown and typed changes. Nothing is imported, so tests/feet.test.ts checks it as it is; screens use ui/useLength.ts.
+// shown and typed changes. tests/feet.test.ts checks it as it is; screens use ui/useLength.ts.
+import { readNumber } from './number.ts'
+
 export type LengthUnit = 'm' | 'ft'
 const FT = 3.28084
 const tidy = (v: number) => String(v < 10 ? Math.round(v * 10) / 10 : Math.round(v))
@@ -15,7 +17,7 @@ function make(unit: LengthUnit) {
     /** metres as a number to put in a box being typed in */
     box: (m: number) => String(Math.round(m * per * 10) / 10),
     /** what was typed, in metres (to a centimetre); NaN when it isn't a number */
-    metres: (typed: string) => (typed.trim() ? Math.round((Number(typed.replace(',', '.')) / per) * 100) / 100 : NaN),
+    metres: (typed: string) => Math.round(((readNumber(typed) ?? NaN) / per) * 100) / 100,
     land: (m2: number) => (unit === 'ft' ? `${Math.round(m2 * FT * FT).toLocaleString('en-IN')} sq ft` : `${Math.round(m2)} m²`),
     /** the farm's own words, always in metres: "2.1 m tall", "moved 12 m north" */
     said: (text: string) => (unit === 'm' ? text : text.replace(/^([\d.]+) m(?= tall)/, (_, v) => `${tidy(Number(v) * FT)} ft`).replace(/(moved )([\d.]+) m\b/g, (_, w, v) => `${w}${tidy(Number(v) * FT)} ft`)),

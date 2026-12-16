@@ -33,7 +33,7 @@ export function farmSheets(period: string): Sheet[] {
     ] },
     { name: t('tab_plants'), rows: [
       [t('plant_planted_col'), t('xl_plant'), t('xl_count'), t('xl_plot'), t('xl_status'), t('xl_ended'), t('xl_why'), t('xl_spot')],
-      ...plants.map((p) => [p.day, p.label || p.name, p.count, p.plot, p.status === 'alive' ? t('xl_alive') : p.status === 'dead' ? t('plant_dead') : t('plant_removed'),
+      ...plants.map((p) => [p.day, p.label || p.name, p.count, p.plot, p.status === 'alive' ? t('xl_alive') : p.status === 'dead' ? t('plant_dead') : p.status === 'finished' ? t('plant_finished') : t('plant_removed'),
         p.ended_on, p.why, p.at ? yes : no]),
     ] },
   ]
@@ -45,6 +45,6 @@ export async function shareExcel(period: string): Promise<void> {
   const f = new File(Paths.cache, name)
   if (f.exists) f.delete()
   f.create()
-  f.write(xlsx(farmSheets(period)))
+  f.writeSync(xlsx(farmSheets(period)))
   await shareFile(f.uri, { mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', UTI: 'org.openxmlformats.spreadsheetml.sheet', title: name })
 }

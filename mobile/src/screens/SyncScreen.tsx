@@ -5,8 +5,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useT } from '../i18n/index.ts'
 import { usePalette } from '../theme'
 import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, setSetting } from '../db'
-import { runSync } from '../lib/live'
-import { syncedWhere } from '../sync'
+import { runSync, syncWords, waiting } from '../lib/live'
 import { appStyles } from '../ui/styles'
 import { Hero, Rise } from '../ui/look'
 import { useKeyboardScroll } from '../ui/keyboard'
@@ -22,19 +21,20 @@ export function SyncScreen() {
   const [done, setDone] = useState(false)   // a sync that worked: "Sync completed", and Done goes back to logging
   const [status, setStatus] = useState(getSetting('last_sync') ?? '')
   const [pending, setPending] = useState(pendingCount())
-  const waitingNow = pending.events + pending.media + diaryPending() + mapPending() + recordsPending()
+  const waitingNow = waiting()
   useFocusEffect(useCallback(() => setPending(pendingCount()), []))
 
   const run = async () => {
     Keyboard.dismiss()   // the keyboard covered the progress and the result
     if (!address.trim() || !code.trim()) return Alert.alert('Enter the computer address and pairing code shown on the computer.')
-    setSetting('laptop_address', address.trim())
+    const at = address.trim()
+    setSetting('laptop_address', at)
     setSetting('pairing_code', code.trim())
     setBusy(true)
     setDone(false)
     try {
-      const r = await runSync(address, code.trim(), setStatus)
-      const msg = `Synced with ${r.farm} on ${syncedWhere(address)} at ${new Date().toLocaleTimeString()}: ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent. ${r.plants} plants and places on this phone.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`
+      const r = await runSync(at, code.trim(), setStatus)
+      const msg = syncWords(r, address)
       setStatus(msg)
       setSetting('last_sync', msg)
       setDone(true)
@@ -49,7 +49,7 @@ export function SyncScreen() {
   return (
     <ScrollView {...kb.scroll}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 16 + kb.inset }} keyboardShouldPersistTaps="handled">
-      <Hero eyebrow="Phone ⇄ your farm" title={waitingNow ? `${waitingNow} ${waitingNow === 1 ? 'thing is' : 'things are'} waiting to go to the computer.` : 'Everything on this phone is on the computer.'}>
+      <Hero eyebrow="Phone ⇄ your farm" title={waitingNow ? `${waitingNow} ${waitingNow === 1 ? 'thing is' : 'things are'} still only on this phone.` : getSetting('last_sync_at') ? 'All sent. Nothing is waiting on this phone.' : 'Join this phone to your farm.'}>
         <Text style={{ color: 'rgba(244,239,226,0.8)', fontSize: 15, lineHeight: 21 }}>
           Use the address and pairing code from Settings › Your farm on your computer, or your own server&apos;s address. Nothing goes anywhere else.
         </Text>
@@ -75,7 +75,8 @@ export function SyncScreen() {
       )}
       {status ? <Text style={s.body} accessibilityLiveRegion="polite">{status}</Text> : null}
       </Rise>
-      <Text style={s.hint}>Waiting on this phone: {pending.events} records, {pending.media} photos/videos, {diaryPending()} journal changes and photos, {mapPending()} map changes, {recordsPending()} harvests, work days and money.</Text>
+      {waitingNow > 0 && <Text style={s.hint}>Waiting on this phone: {[[mapPending(), 'plant or place', 'plants and places'], [pending.events, 'moment', 'moments'], [recordsPending(), 'harvest, work or money entry', 'harvest, work and money entries'], [diaryPending(), 'journal change', 'journal changes'], [pending.media, 'photo or video', 'photos and videos']]
+        .filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}.</Text>}
     </ScrollView>
   )
 }

@@ -198,6 +198,7 @@ from . import talk as _talk
 from . import whatsapp as _whatsapp
 from . import homecopy as _hc
 from . import ids as _ids
+from . import counts as _c
 from . import __version__ as _version
 from . import daybook as _daybook
 from . import plants as _plants
@@ -393,6 +394,7 @@ class FarmSync:
         con = self._con()
         try:
             upgrade(con)
+            _approvals.schema(con)   # before the watch: undoing an approval puts its entry back to waiting too
             # undo for the whole app: the log tables, and which tables (and columns) a save is recorded on
             _changes.schema(con)
             self.watched = _changes.watch(con)
@@ -1180,81 +1182,103 @@ class FarmSync:
             raise SyncError("events must be a list")
         accepted: List[str] = []
         need_media: List[str] = []
+        refused: Dict[str, str] = {}
+        # the phone asks for its batch to be taken one by one, so one bad record doesn't hold back the rest; else all or nothing
+        each = payload.get("each") is True
         now = _now()
         with self.lock:
             con = self._con()
             try:
                 for e in events:
-                    uid = str(e.get("uid", ""))
-                    if not UID_RE.match(uid):
-                        raise SyncError("bad event uid")
-                    kind = str(e.get("kind", "note"))
-                    if kind not in KINDS:
-                        kind = "note"
-                    at = str(e.get("at") or now)[:40]
-                    label = (e.get("subject_label") or None)
-                    label = str(label)[:200] if label else None
-                    notes = e.get("notes")
-                    notes = str(notes)[:10000] if notes else None
-                    lat, lon = e.get("lat"), e.get("lon")
-                    geom = None
-                    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
-                        geom = _point(lon, lat)
-                    exists = con.execute("SELECT 1 FROM events WHERE uid=?", (uid,)).fetchone()
-                    if not exists:
-                        stype, suid = self._subject(con, label)
-                        given = str(e.get("subject_uid") or "")
-                        if UID_RE.match(given) and con.execute(
-                                "SELECT 1 FROM plantings WHERE uid=? AND deleted_at IS NULL", (given,)).fetchone():
-                            stype, suid = "planting", given
-                        attrs = {"subject_label": label} if label else {}
-                        nickname = _names.clean(e.get("name")) if kind == "named" else None
-                        if kind == "named" and not (nickname and stype == "planting"):
-                            raise SyncError("a name needs a plant and some text")
-                        if nickname:
-                            attrs["name"] = nickname
-                        if kind == "measured":
-                            # a plant's height, in metres; every one is kept, so its growth can be drawn over time
-                            try:
-                                attrs["height_m"] = _plants.height(e.get("height_m"))
-                            except ValueError as ex:
-                                raise SyncError(str(ex))
-                            if e.get("health") in _plants.HEALTH:  # how it looked then (QGIS kept the same field)
-                                attrs["health_status"] = e["health"]
-                        if isinstance(e.get("accuracy_m"), (int, float)):
-                            attrs["gps_accuracy_m"] = round(float(e["accuracy_m"]), 1)
-                        con.execute(
-                            "INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, "
-                            "subject_uid, notes, origin, attrs, geom) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                            (uid, now, now, device, at, kind, stype, suid, notes, "manual",
-                             json.dumps(attrs, ensure_ascii=False), geom))
-                        if kind == "died" and stype == "planting":
-                            con.execute(
-                                "UPDATE plantings SET status='dead', ended_on=?, end_reason=COALESCE(?, end_reason), "
-                                "updated_at=?, device_uid=? WHERE uid=? AND status='alive'",
-                                (at[:10], notes, now, device, suid))
-                        if nickname:
-                            con.execute("UPDATE plantings SET nickname=?, updated_at=?, device_uid=? WHERE uid=?",
-                                        (nickname, now, device, suid))
-                    for m in e.get("media") or []:
-                        muid = str(m.get("uid", ""))
-                        ext = str(m.get("ext", "")).lower().lstrip(".")
-                        if not UID_RE.match(muid) or ext not in MEDIA_EXT:
-                            raise SyncError("bad media entry")
-                        path = "%s/%s.%s" % (os.path.basename(self.media_dir), muid, ext)
-                        row = con.execute("SELECT sha256 FROM media WHERE uid=?", (muid,)).fetchone()
-                        if not row:
-                            con.execute(
-                                "INSERT INTO media (uid, created_at, updated_at, device_uid, event_uid, kind, path, taken_at) "
-                                "VALUES (?,?,?,?,?,?,?,?)",
-                                (muid, now, now, device, uid, MEDIA_EXT[ext], path, at))
-                        if not row or not row["sha256"]:
-                            need_media.append("%s.%s" % (muid, ext))
-                    accepted.append(uid)
+                    if each:
+                        con.execute("SAVEPOINT one_event")
+                    try:
+                        need_media += self._merge_event(con, e, device, now)
+                        accepted.append(str(e.get("uid", "")))
+                    except SyncError as ex:
+                        if not each:
+                            raise
+                        con.execute("ROLLBACK TO one_event")
+                        refused[str(e.get("uid", "") if isinstance(e, dict) else "")] = str(ex)
+                    if each:
+                        con.execute("RELEASE one_event")
                 con.commit()
             finally:
                 con.close()
-        return {"accepted": accepted, "need_media": need_media}
+        return {"accepted": accepted, "need_media": need_media, "refused": refused}
+
+    def _merge_event(self, con: sqlite3.Connection, e: Any, device: str, now: str) -> List[str]:
+        """One moment from a phone or the computer, merged by its uid. Returns the photos it still waits for."""
+        need_media: List[str] = []
+        if not isinstance(e, dict):
+            raise SyncError("bad event")
+        uid = str(e.get("uid", ""))
+        if not UID_RE.match(uid):
+            raise SyncError("bad event uid")
+        kind = str(e.get("kind", "note"))
+        if kind not in KINDS:
+            kind = "note"
+        at = str(e.get("at") or now)[:40]
+        label = (e.get("subject_label") or None)
+        label = str(label)[:200] if label else None
+        notes = e.get("notes")
+        notes = str(notes)[:10000] if notes else None
+        lat, lon = e.get("lat"), e.get("lon")
+        geom = None
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
+            geom = _point(lon, lat)
+        exists = con.execute("SELECT 1 FROM events WHERE uid=?", (uid,)).fetchone()
+        if not exists:
+            stype, suid = self._subject(con, label)
+            given = str(e.get("subject_uid") or "")
+            if UID_RE.match(given):
+                # the plant it names, or none: never another of the same kind
+                there = con.execute("SELECT 1 FROM plantings WHERE uid=? AND deleted_at IS NULL", (given,)).fetchone()
+                stype, suid = ("planting", given) if there else ("farm", None)
+            attrs = {"subject_label": label} if label else {}
+            nickname = _names.clean(e.get("name")) if kind == "named" else None
+            if kind == "named" and not (nickname and stype == "planting"):
+                raise SyncError("a name needs a plant and some text")
+            if nickname:
+                attrs["name"] = nickname
+            if kind == "measured":
+                # a plant's height, in metres; every one is kept, so its growth can be drawn over time
+                try:
+                    attrs["height_m"] = _plants.height(e.get("height_m"))
+                except ValueError as ex:
+                    raise SyncError(str(ex))
+                if e.get("health") in _plants.HEALTH:  # how it looked then (QGIS kept the same field)
+                    attrs["health_status"] = e["health"]
+            if isinstance(e.get("accuracy_m"), (int, float)):
+                attrs["gps_accuracy_m"] = round(float(e["accuracy_m"]), 1)
+            con.execute(
+                "INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, "
+                "subject_uid, notes, origin, attrs, geom) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (uid, now, now, device, at, kind, stype, suid, notes, "manual",
+                 json.dumps(attrs, ensure_ascii=False), geom))
+            if kind == "died" and stype == "planting":
+                con.execute(
+                    "UPDATE plantings SET status='dead', ended_on=?, end_reason=COALESCE(?, end_reason), "
+                    "updated_at=?, device_uid=? WHERE uid=? AND status='alive'",
+                    (_c.local_day(at, _c.tz_minutes(con)), notes, now, device, suid))
+            if nickname:
+                con.execute("UPDATE plantings SET nickname=?, updated_at=?, device_uid=? WHERE uid=?",
+                            (nickname, now, device, suid))
+        for m in e.get("media") or []:
+            muid = str(m.get("uid", ""))
+            ext = str(m.get("ext", "")).lower().lstrip(".")
+            if not UID_RE.match(muid) or ext not in MEDIA_EXT:
+                raise SyncError("bad media entry")
+            path = "%s/%s.%s" % (os.path.basename(self.media_dir), muid, ext)
+            row = con.execute("SELECT sha256 FROM media WHERE uid=?", (muid,)).fetchone()
+            if not row:
+                con.execute(
+                    "INSERT INTO media (uid, created_at, updated_at, device_uid, event_uid, kind, path, taken_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (muid, now, now, device, uid, MEDIA_EXT[ext], path, at))
+            if not row or not row["sha256"]:
+                need_media.append("%s.%s" % (muid, ext))
+        return need_media
 
     def put_media(self, name: str, data: bytes) -> Dict[str, Any]:
         m = re.match(r"^([A-Za-z0-9-]{8,64})\.([a-z0-9]{2,5})$", name)

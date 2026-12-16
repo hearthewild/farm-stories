@@ -23,7 +23,7 @@ import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { RecentChanges, UndoHost } from './Changes'
 import { isNews, type Stamp } from './lib/news'
-import { getUnits, unitsChosen } from './lib/units'
+import { getUnits, said, unitsChosen } from './lib/units'
 import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, shareLength, type Settings, type ShapeRef } from './farm'
 import { Home } from './Home'
 import { JournalView } from './Journal'
@@ -283,12 +283,15 @@ export default function App() {
 
   // The desktop app loads its farm only once it has started it; before that a try finds nothing there.
   const hostUp = !hasHost() || !!host?.running
+  const shownFarm = useRef('')
   const refresh = useCallback(() => {
     if (!hostUp) return
+    const key = JSON.stringify([settings, hostTick])
     setLoading(true)
     loadFarm(settings)
-      .then((r) => { setData(r.data); setLive(r.live); setLoadErr('') })
-      .catch((e: Error) => { setData(null); setLoadErr(e.message) })
+      .then((r) => { setData(r.data); setLive(r.live); setLoadErr(''); shownFarm.current = key })
+      // out of reach for a moment (a server over a weak line): the farm on the screen stays, with a word about it
+      .catch((e: Error) => { if (shownFarm.current !== key) setData(null); setLoadErr(e.message) })
       .finally(() => setLoading(false))
   }, [settings, hostTick, hostUp])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(refresh, [refresh])
@@ -354,7 +357,8 @@ export default function App() {
     window.addEventListener('farmstories-change', mine)
     return () => { stop = true; window.clearInterval(t); window.removeEventListener('focus', tick); window.removeEventListener('farmstories-change', mine) }
   }, [live, settings])
-  const afterUndo = useCallback(() => { refresh(); setPageTick((t) => t + 1) }, [refresh])
+  // the map draws itself again from the data; starting it afresh would lose the place and the zoom
+  const afterUndo = useCallback(() => { refresh(); if (view !== 'map') setPageTick((t) => t + 1) }, [refresh, view])
   const checkPlant = async (how: 'here' | 'gone') => {
     if (!selected) return
     setChecking(how); setCheckErr('')
@@ -432,7 +436,7 @@ export default function App() {
   // Every plant whose name, kind or number has the words typed, best first (a name that starts with them).
   const allHits = useMemo(() => {
     const t = query.trim().toLowerCase()
-    if (!t || byName[query.trim()]) return []
+    if (!t) return []
     const words = t.split(/\s+/)
     // plants that died or were taken out come last, and say so: their story is still there to read (16 Dec)
     const ended = Object.entries(plantings).filter(([, p]) => p.status !== 'alive' && (p.label || p.nickname)).map(([uid, p]): [string, string, string] =>
@@ -444,11 +448,8 @@ export default function App() {
   const hitsMore = allHits.length - hits.length
   const pickHit = (uid: string) => { setQuery(''); openPlant(uid) }
 
-  const search = (q: string) => {
-    setQuery(q)
-    const uid = byName[q.trim()] ?? Object.entries(byName).find(([k]) => k.toLowerCase() === q.trim().toLowerCase())?.[1]
-    if (uid) { setSelected(uid); setRenaming(false); setView('map') }
-  }
+  // typing only lists what matches: "Pepper #1" is also the start of "Pepper #14" (Enter or a click opens one)
+  const search = setQuery
 
 
   const stats = useMemo(() => {
@@ -558,9 +559,10 @@ export default function App() {
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickHit(uid)}>{name}{ended && <small> · {ended}</small>}</button></li>)}
             {hitsMore > 0 && <li className="faint">and {hitsMore} more: type more of the name</li>}
           </ul>}
-          {searching && live && query.trim().length > 1 && hits.length === 0 && !byName[query.trim()] && <ul className="plant-hits"><li className="faint" role="status">No plant matches “{query.trim()}”</li></ul>}
+          {searching && live && query.trim().length > 1 && hits.length === 0 && <ul className="plant-hits"><li className="faint" role="status">No plant matches “{query.trim()}”</li></ul>}
         </>} />
       <div className="content" key={pageTick}>
+      {loadErr && <button type="button" className="farm-news" onClick={refresh} title={loadErr}>The farm can’t be reached just now: what you see may be old · <b>Try again</b></button>}
       {news && <button type="button" className="farm-news" onClick={reload} title="Loads this page again with what changed. Finish what you are doing here first.">The farm has news · <b>Show</b></button>}
       <Toolbar title={TITLES[view]}>
         {view === 'map' && (
@@ -660,7 +662,7 @@ export default function App() {
             {p && selected && (
               <article>
                 <div className="sp-bar">
-                  {sameKind.length > 1 && <>
+                  {sameKind.length > 1 && at >= 0 && <>
                     <button className="sp-step" disabled={!prevOf} onClick={() => prevOf && choosePlant(prevOf)} title={prevOf ? `${title(plantings[prevOf])} (←)` : ''} aria-label="The one before">‹</button>
                     <span className="sp-of">{at + 1} of {sameKind.length}</span>
                     <button className="sp-step" disabled={!nextOf} onClick={() => nextOf && choosePlant(nextOf)} title={nextOf ? `${title(plantings[nextOf])} (→)` : ''} aria-label="The one after">›</button>
@@ -764,7 +766,7 @@ export default function App() {
                   {[...p.events].reverse().map((e, i) => (
                     <li key={i} className={`k-${e.kind}`}>
                       <div className="when">{niceDate(e.at)}{e.origin === 'import' ? ' · from QGIS' : ''}</div>
-                      <div className="what">{KIND_LABEL[e.kind] ?? e.kind} <span>{describe(e)}</span></div>
+                      <div className="what">{KIND_LABEL[e.kind] ?? e.kind} <span>{said(describe(e), getUnits())}</span></div>
                       {e.notes && <div className="note">{e.notes}</div>}
                       {e.media.map((m) => <Photo key={m} path={m} settings={settings} live={live} />)}
                       {live && removable(e) && <button className="link pt-out" onClick={() => takeOut(settings, selected, e, refresh)}>take out</button>}

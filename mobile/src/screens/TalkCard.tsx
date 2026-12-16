@@ -10,6 +10,7 @@ import { appStyles } from '../ui/styles'
 import { Badge, Rise } from '../ui/look'
 import { pairing } from '../lib/live'
 import { call, who } from '../sync'
+import { useDraft } from '../lib/draft'
 
 type Draft = { kind: string; line: string; state: 'draft' | 'saved' | 'held' | 'dropped' | 'failed'; error?: string }
 type Msg = { role: 'person' | 'assistant'; text: string; heard?: { lang: string | null }; drafts?: Draft[] }
@@ -20,7 +21,8 @@ export function TalkCard({ live }: { live: boolean }) {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const [t, setT] = useState<Talk | null>(null)
-  const [text, setText] = useState('')
+  const [{ text }, setDraft] = useDraft('talk', { text: '' })   // another tab, or no signal, doesn't lose what was typed
+  const setText = (x: string) => setDraft({ text: x })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY)
@@ -37,14 +39,14 @@ export function TalkCard({ live }: { live: boolean }) {
 
   const run = async (fn: () => Promise<{ messages: Msg[] }>) => {
     setBusy(true); setErr('')
-    try { const r = await fn(); setT((o) => (o ? { ...o, messages: r.messages } : o)) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+    try { const r = await fn(); setT((o) => (o ? { ...o, messages: r.messages } : o)); return true } catch (e) { setErr((e as Error).message); return false } finally { setBusy(false) }
   }
   const post = (path: string, body: unknown) => {
     const p = pairing()
     if (!p) return Promise.reject(new Error('Pair the phone with the farm first.'))
     return call<{ messages: Msg[] }>(p.base, path, p.code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 120000)
   }
-  const send = () => { const w = text.trim(); if (w) { setText(''); run(() => post('/talk', { text: w })) } }
+  const send = async () => { const w = text.trim(); if (w && await run(() => post('/talk', { text: w }))) setText('') }   // kept in the box when it couldn't be sent
   const mic = async () => {
     setErr('')
     if (rec.isRecording) {

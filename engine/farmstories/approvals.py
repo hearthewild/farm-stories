@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import mimetypes
 import os
 import re
 import sqlite3
@@ -122,6 +123,7 @@ def hold(con: sqlite3.Connection, what: str, body: Dict[str, Any], device: str, 
         if not all(isinstance(body.get(k), (int, float)) for k in ("lat", "lon")):
             raise ValueError("where was it planted?")
         body = {**body, "uid": body.get("planting_uid")}
+        _try_plant(con, body, device)
     elif what != "draft":
         raise ValueError("that can't wait for the owner's OK")
     uid = str(body.get("uid") or "") if what != "draft" else ""
@@ -130,12 +132,28 @@ def hold(con: sqlite3.Connection, what: str, body: Dict[str, Any], device: str, 
     uid = uid or uuid.uuid4().hex
     have = _get(con, uid)
     if have:                                   # a phone sending again what got through last time
+        if what == "plant" and have["state"] == "waiting" and (have["device"] or "") == (device or ""):
+            # the answer was lost, and the plant was put right on the phone since: it waits as it is now
+            was = json.loads(have["body"])
+            con.execute("UPDATE held_entries SET body=? WHERE uid=?",
+                        (json.dumps({**body, **({"moments": was["moments"]} if was.get("moments") else {})}, ensure_ascii=False), uid))
+            con.commit()
         return {"held": True, "uid": uid, "state": have["state"]}
     con.execute("INSERT INTO held_entries (uid, what, body, device, by, at) VALUES (?,?,?,?,?,?)",
                 (uid, what, json.dumps(body, ensure_ascii=False), device or None, (by or "")[:80] or None, _now()))
     con.commit()
     return {"held": True, "uid": uid, "state": "waiting",
             "message": "Sent to the owner for their OK. It becomes a record when they approve it."}
+
+
+def _try_plant(con: sqlite3.Connection, body: Dict[str, Any], device: str) -> None:
+    """Plant it and take it back: what the farm would say no to is told to the worker now, not to the owner later."""
+    from . import shapes as _shp
+    con.commit()
+    try:
+        _shp.plant_here(con, {k: v for k, v in body.items() if k not in ("moments", "uid")}, device, commit=False)
+    finally:
+        con.rollback()
 
 
 def hold_edit(con: sqlite3.Connection, planting: str, body: Dict[str, Any], device: str, by: str) -> Dict[str, Any]:
@@ -177,6 +195,9 @@ def hold_edit(con: sqlite3.Connection, planting: str, body: Dict[str, Any], devi
     if not would.get("changes"):               # put back as it was
         con.commit()
         return {"held": False, "uid": uid, "changed": [], "moves": "move" in sets}
+    ended = (would["changes"].get("ended_on") or [None, None])[1]
+    if ended and not sets.get("ended_on"):     # the day it was said, not the day the owner answers
+        sets["ended_on"] = ended
     keep = {"uid": uid, "planting": planting, "name": name, "set": sets, "changes": would["changes"]}
     con.execute("INSERT INTO held_entries (uid, what, body, device, by, at) VALUES (?,?,?,?,?,?)",
                 (uid, "plant_edit", json.dumps(keep, ensure_ascii=False), device or None, (by or "")[:80] or None, _now()))
@@ -229,6 +250,11 @@ def is_waiting(con: sqlite3.Connection, uid: str) -> bool:
     return bool(h and h["state"] == "waiting")
 
 
+def is_sent_back(con: sqlite3.Connection, uid: str) -> bool:
+    h = _get(con, uid)
+    return bool(h and h["state"] == "sent_back")
+
+
 def hold_draft(con: sqlite3.Connection, d: Dict[str, Any], device: str, by: str) -> str:
     """The farm assistant's draft for a worker, held: returns its entry's uid."""
     keep = {k: v for k, v in d.items() if k not in ("state", "saved_as", "error")}
@@ -255,11 +281,11 @@ def hold_moment(con: sqlite3.Connection, ev: Dict[str, Any]) -> None:
     con.commit()
 
 
-def plant_for_media(con: sqlite3.Connection, muid: str) -> Optional[str]:
-    """The waiting plant a photo belongs to, by the photo's uid."""
+def plant_for_media(con: sqlite3.Connection, muid: str, state: str = "waiting") -> Optional[str]:
+    """The waiting (or sent back) plant a photo belongs to, by the photo's uid."""
     schema(con)
-    for uid, body in con.execute("SELECT uid, body FROM held_entries WHERE state='waiting' AND what='plant' "
-                                 "AND body LIKE ?", ("%" + muid + "%",)).fetchall():
+    for uid, body in con.execute("SELECT uid, body FROM held_entries WHERE state=? AND what='plant' "
+                                 "AND body LIKE ?", (state, "%" + muid + "%")).fetchall():
         for m in json.loads(body).get("moments") or []:
             if any(str(x.get("uid")) == muid for x in m.get("media") or []):
                 return uid
@@ -292,8 +318,13 @@ def _plant_moments(con: sqlite3.Connection, media_dir: str, planting: str, momen
         for m in e.get("media") or []:
             muid, ext = str(m.get("uid") or ""), str(m.get("ext") or "").lower().lstrip(".")
             name = "%s.%s" % (muid, ext)
-            if not UID_RE.match(muid) or ext not in MEDIA_EXT or name not in files:
-                continue   # a photo that never came: the moment stands without it
+            if not UID_RE.match(muid) or ext not in MEDIA_EXT:
+                continue
+            path = "%s/%s" % (os.path.basename(media_dir), name)
+            if name not in files:   # not here yet: its line waits for it, so the phone can still send it
+                con.execute("INSERT OR IGNORE INTO media (uid, created_at, updated_at, device_uid, event_uid, kind, path, "
+                            "taken_at) VALUES (?,?,?,?,?,?,?,?)", (muid, now, now, device, uid, MEDIA_EXT[ext], path, at))
+                continue
             src = os.path.join(media_dir, "held", files[name])
             try:
                 with open(src, "rb") as f:
@@ -306,11 +337,30 @@ def _plant_moments(con: sqlite3.Connection, media_dir: str, planting: str, momen
             import hashlib
             con.execute("INSERT OR IGNORE INTO media (uid, created_at, updated_at, device_uid, event_uid, kind, path, "
                         "taken_at, sha256) VALUES (?,?,?,?,?,?,?,?,?)",
-                        (muid, now, now, device, uid, MEDIA_EXT[ext], "%s/%s" % (os.path.basename(media_dir), name), at,
+                        (muid, now, now, device, uid, MEDIA_EXT[ext], path, at,
                          hashlib.sha256(data).hexdigest()))
 
 
 # ------------------------------------------------------------------ deciding
+_TABLES = {"expenses": "expenses", "plant": "plantings", **{"book:" + k: k for k in BOOK}}
+
+
+def _bring_back(con: sqlite3.Connection, what: str, uid: str) -> Optional[str]:
+    """Approved before and then undone: its records are there, marked removed. They come back as they were, with what
+    came with them (the point, the photo, a new kind). Returns the record's uid, or None when it was never saved."""
+    t = _TABLES.get(what)
+    if not t or not con.execute("SELECT 1 FROM %s WHERE uid=? AND deleted_at IS NOT NULL" % t, (uid,)).fetchone():
+        return None
+    now = _now()
+    con.execute("UPDATE %s SET deleted_at=NULL, updated_at=? WHERE uid=?" % t, (now, uid))
+    key = con.execute("SELECT action_key FROM change_rows WHERE tbl=? AND k=? AND op='i' ORDER BY id LIMIT 1", (t, uid)).fetchone()
+    for tbl, k in con.execute("SELECT DISTINCT tbl, k FROM change_rows WHERE action_key=? AND op='i'", (key[0],)).fetchall() if key else []:
+        cols = {c[1] for c in con.execute('PRAGMA table_info("%s")' % tbl)}
+        if {"uid", "deleted_at", "updated_at"} <= cols:
+            con.execute('UPDATE "%s" SET deleted_at=NULL, updated_at=? WHERE uid=? AND deleted_at IS NOT NULL' % tbl, (now, k))
+    return uid
+
+
 def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> Dict[str, Any]:
     from . import book as _book, expenses as _exp, talk as _talk
     h = _get(con, uid)
@@ -321,11 +371,17 @@ def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> 
     body = json.loads(h["body"])
     media = json.loads(h["media"] or "[]")
     what = h["what"]
-    if what == "expenses":
+    back = _bring_back(con, what, uid)
+    if back:
+        saved = back
+    elif what == "expenses":
         saved = _exp.add(con, body)["uid"]
     elif what == "plant":
         from . import shapes as _shp
         p = {k: v for k, v in body.items() if k not in ("moments", "uid")}
+        for k in ("support_uid", "mother_uid"):   # the tree it climbs may have gone while it waited: the plant stands
+            if p.get(k) and not con.execute("SELECT 1 FROM plantings WHERE uid=? AND deleted_at IS NULL", (p[k],)).fetchone():
+                p[k] = None
         saved = _shp.plant_here(con, p, h["device"] or "", commit=False)["planting_uid"]
         _plant_moments(con, media_dir, saved, body.get("moments") or [],
                        {m["name"]: m["file"] for m in media}, h["device"] or "")
@@ -429,6 +485,15 @@ def _said(k: str, v: List[Any]) -> str:
     return "%s %s" % (word, cut(now)) + (" (was %s)" % cut(was) if was not in (None, "") else "")
 
 
+def _day(d: Optional[str]) -> str:
+    """2026-12-16 as people say it: 16 Dec 2026."""
+    try:
+        x = dt.date.fromisoformat(str(d)[:10])
+    except ValueError:
+        return d or "?"
+    return "%d %s" % (x.day, x.strftime("%b %Y"))
+
+
 def line(e: Dict[str, Any], con: Optional[sqlite3.Connection] = None) -> str:
     """The entry in a few words, for the owner's list and the worker's phone."""
     from . import talk as _talk
@@ -438,14 +503,14 @@ def line(e: Dict[str, Any], con: Optional[sqlite3.Connection] = None) -> str:
     if what == "expenses":
         return "%s %s%s on %s" % ("Sold" if b.get("kind") == "sale" else "Spent", b.get("amount"),
                                   " for %s" % (b.get("what") or b.get("category")) if (b.get("what") or b.get("category")) else "",
-                                  b.get("day") or "?")
+                                  _day(b.get("day")))
     if what == "plant":
         n = b.get("count") or 1
         photos = sum(len(m.get("media") or []) for m in b.get("moments") or [])
         return "Plant: %s%s%s%s, planted %s" % (b.get("species") or "?", " (%s)" % b["variety"] if b.get("variety") else "",
                                                 " × %s" % n if n != 1 else "",
                                                 " “%s”" % b["nickname"] if b.get("nickname") else "",
-                                                b.get("planted_on") or "?") + (", with a photo" if photos == 1 else
+                                                _day(b.get("planted_on"))) + (", with a photo" if photos == 1 else
                                                                                 ", with %d photos" % photos if photos else "")
     if what == "plant_edit":
         return "Change %s: %s" % (b.get("name") or "a plant", "; ".join(_said(k, v) for k, v in (b.get("changes") or {}).items()
@@ -454,11 +519,11 @@ def line(e: Dict[str, Any], con: Optional[sqlite3.Connection] = None) -> str:
     if kind == "work_days":
         return "Work: %s, %s day%s%s on %s" % (b.get("person") or "someone", b.get("days") or 1,
                                                "" if (b.get("days") or 1) == 1 else "s",
-                                               ", %s" % b["task"] if b.get("task") else "", b.get("day") or "?")
+                                               ", %s" % b["task"] if b.get("task") else "", _day(b.get("day")))
     if kind == "harvest_lots":
         amt = "%s kg" % b["weight_kg"] if b.get("weight_kg") else "%s picked" % (b.get("count") or "?")
-        return "Harvest: %s of %s on %s" % (amt, b.get("crop") or "?", b.get("day") or "?")
-    return "%s on %s" % (kind.replace("_", " ").capitalize(), b.get("day") or "?")
+        return "Harvest: %s of %s on %s" % (amt, b.get("crop") or "?", _day(b.get("day")))
+    return "%s on %s" % (kind.replace("_", " ").capitalize(), _day(b.get("day")))
 
 
 def state(con: sqlite3.Connection) -> Dict[str, Any]:
@@ -493,30 +558,40 @@ def intercept(sync: Any, h: Any, method: str) -> bool:
     kept with it). True when answered here."""
     from urllib.parse import unquote
     role = h._role()
-    if role != "worker":
-        return False
     dev = str(h.headers.get("X-Device") or "")
     path = h.path
-    if method == "POST" and path == "/sync/shapes" and sync.read(needs_ok, role, dev):
-        return _shapes(sync, h, dev)
-    m = re.fullmatch(r"/plants/([0-9A-Za-z_-]{8,64})", path) if method == "PUT" else None
-    if m:
-        return _edit(sync, h, m.group(1), dev)
-    if method == "POST" and path == "/sync/events" and sync.read(_has_waiting_plant, dev):
-        return _events(sync, h)
+    # What belongs to an entry that waits stays with it, also when the phone has become a manager's since
+    if method == "POST" and path == "/sync/events" and (sync.read(_has_held_plant, dev) or sync.read(needs_ok, role, dev)):
+        return _events(sync, h, sync.read(needs_ok, role, dev), dev)
     if method == "PUT" and path.startswith("/sync/media/"):
         name = unquote(path[len("/sync/media/"):])
-        held = sync.read(plant_for_media, name.split(".")[0]) if re.fullmatch(r"[A-Za-z0-9-]{8,64}\.[a-z0-9]{2,5}", name) else None
-        if not held:
+        if not re.fullmatch(r"[A-Za-z0-9-]{8,64}\.[a-z0-9]{2,5}", name):
+            return False
+        held = sync.read(plant_for_media, name.split(".")[0])
+        if not held and not sync.read(plant_for_media, name.split(".")[0], "sent_back"):
             return False
         raw = h._body(200 * 1024 * 1024)
         if raw is None:
+            return True
+        if not held:
+            h._send(200, {"dropped": True})      # its plant was sent back: nothing to keep it for, and nothing to send again
             return True
         try:
             h._send(200, sync.write(hold_media, sync.media_dir, held, name, raw))
         except (KeyError, ValueError) as ex:
             h._send(400, {"error": str(ex)})
         return True
+    if method in ("PUT", "POST"):
+        m = _EXP_MEDIA.match(path) or _BOOK_MEDIA.match(path)
+        if m:
+            return _photo(sync, h, m)
+    if role != "worker":
+        return False
+    if method == "POST" and path == "/sync/shapes" and sync.read(needs_ok, role, dev):
+        return _shapes(sync, h, dev)
+    m = re.fullmatch(r"/plants/([0-9A-Za-z_-]{8,64})", path) if method == "PUT" else None
+    if m:
+        return _edit(sync, h, m.group(1), dev)
     if method == "POST" and (path == "/expenses" or _BOOK_PATH.match(path)):
         if not sync.read(needs_ok, role, dev):
             return False
@@ -529,28 +604,34 @@ def intercept(sync: Any, h: Any, method: str) -> bool:
         except ValueError as ex:
             h._send(400, {"error": str(ex)})
         return True
-    if method in ("PUT", "POST"):
-        m = _EXP_MEDIA.match(path) or _BOOK_MEDIA.match(path)
-        if not m:
-            return False
-        uid = m.group(1) if m.re is _EXP_MEDIA else m.group(2)
-        if not sync.read(is_waiting, uid):
-            return False
-        raw = h._body(200 * 1024 * 1024)
-        if raw is None:
-            return True
-        try:
-            if m.re is _EXP_MEDIA:
-                h._send(200, sync.write(hold_media, sync.media_dir, uid, unquote(m.group(2)), raw))
-            else:
-                h._send(200, sync.write(hold_media, sync.media_dir, uid, unquote(m.group(3)), raw,
-                                        unquote(m.group(4)) if m.group(4) else None, m.group(5)))
-        except KeyError:
-            h._send(404, {"error": "no such entry"})
-        except ValueError as ex:
-            h._send(400, {"error": str(ex)})
-        return True
     return False
+
+
+def _photo(sync: Any, h: Any, m: Any) -> bool:
+    """The photo of a bill, harvest or work day that waits: kept with it. One sent back needs it no more."""
+    from urllib.parse import unquote
+    receipt = m.re is _EXP_MEDIA
+    uid = m.group(1) if receipt else m.group(2)
+    waits = sync.read(is_waiting, uid)
+    if not waits and not sync.read(is_sent_back, uid):
+        return False
+    raw = h._body(200 * 1024 * 1024)
+    if raw is None:
+        return True
+    if not waits:
+        h._send(200, {"dropped": True})
+        return True
+    try:
+        if receipt:
+            h._send(200, sync.write(hold_media, sync.media_dir, uid, unquote(m.group(2)), raw))
+        else:
+            h._send(200, sync.write(hold_media, sync.media_dir, uid, unquote(m.group(3)), raw,
+                                    unquote(m.group(4)) if m.group(4) else None, m.group(5)))
+    except KeyError:
+        h._send(404, {"error": "no such entry"})
+    except ValueError as ex:
+        h._send(400, {"error": str(ex)})
+    return True
 
 
 def _edit(sync: Any, h: Any, planting: str, dev: str) -> bool:
@@ -560,7 +641,7 @@ def _edit(sync: Any, h: Any, planting: str, dev: str) -> bool:
     if body is None:
         return True
     try:
-        if sync.read(needs_ok, "worker", dev):
+        if sync.read(needs_ok, "worker", dev) or sync.read(waiting_plant, planting):
             h._send(200, sync.write(hold_edit, planting, body, dev[:64], h._who_name()))
         else:
             h._send(200, sync.write(_pl.edit, planting, {k: body[k] for k in PLANT_FIELDS if k in body}, dev[:64]))
@@ -571,10 +652,28 @@ def _edit(sync: Any, h: Any, planting: str, dev: str) -> bool:
     return True
 
 
-def _has_waiting_plant(con: sqlite3.Connection, device: str) -> bool:
+def _has_held_plant(con: sqlite3.Connection, device: str) -> bool:
     schema(con)
-    return bool(con.execute("SELECT 1 FROM held_entries WHERE state='waiting' AND what='plant' AND device=? LIMIT 1",
-                            (device,)).fetchone())
+    return bool(con.execute("SELECT 1 FROM held_entries WHERE state IN ('waiting', 'sent_back') AND what='plant' AND device=? "
+                            "LIMIT 1", (device,)).fetchone())
+
+
+def _held_plant(con: sqlite3.Connection, uid: str) -> bool:
+    h = _get(con, uid)
+    return bool(h and h["state"] in ("waiting", "sent_back") and h["what"] == "plant")
+
+
+def _died(sync: Any, h: Any, e: Dict[str, Any], dev: str) -> Dict[str, Any]:
+    """A worker logs that a plant died: that is a change to the plant, so it waits for the owner like the same change made
+    on the plant's page. What they saw (the note, the photo) goes into its story now."""
+    from . import counts as _c
+    day = _c.local_day(str(e.get("at") or _now()), sync.read(_c.tz_minutes))
+    sets = {"edit_uid": str(e.get("uid") or ""), "status": "dead", "ended_on": day, **({"end_reason": str(e["notes"])[:300]} if e.get("notes") else {})}
+    try:
+        sync.write(hold_edit, str(e["subject_uid"]), sets, dev[:64], h._who_name())
+    except (KeyError, ValueError):
+        return e
+    return {**e, "kind": "observation", "notes": "Looks dead" + (": %s" % e["notes"] if e.get("notes") else "")}
 
 
 def _shapes(sync: Any, h: Any, dev: str) -> bool:
@@ -607,7 +706,7 @@ def _shapes(sync: Any, h: Any, dev: str) -> bool:
     return True
 
 
-def _events(sync: Any, h: Any) -> bool:
+def _events(sync: Any, h: Any, ask: bool, dev: str) -> bool:
     """Moments sent with a plant that waits go into its entry; the rest are saved as before."""
     from .sync import SyncError
     body = h._json()
@@ -620,9 +719,12 @@ def _events(sync: Any, h: Any) -> bool:
     kept, rest = [], []
     for e in events:
         su = str((e or {}).get("subject_uid") or "")
-        if su and sync.read(waiting_plant, su):
-            sync.write(hold_moment, e)
+        if su and sync.read(_held_plant, su):
+            sync.write(hold_moment, e)       # (dropped, when its plant was sent back)
             kept.append(str(e.get("uid")))
+        elif ask and su and e.get("kind") == "died" and sync.read(lambda con: con.execute(
+                "SELECT 1 FROM plantings WHERE uid=? AND status='alive' AND deleted_at IS NULL", (su,)).fetchone()):
+            rest.append(_died(sync, h, e, dev))
         else:
             rest.append(e)
     try:
@@ -630,7 +732,7 @@ def _events(sync: Any, h: Any) -> bool:
     except (SyncError, ValueError) as ex:
         h._send(400, {"error": str(ex)})
         return True
-    h._send(200, {"accepted": r["accepted"] + kept, "need_media": r["need_media"]})
+    h._send(200, {**r, "accepted": r["accepted"] + kept})
     return True
 
 
@@ -640,6 +742,21 @@ def handle_get(sync: Any, h: Any, path: str) -> bool:
         return True
     if path == "/approvals":
         h._send(200, sync.read(state))
+        return True
+    m = re.fullmatch(r"/approvals/([0-9A-Za-z_-]{8,64})/photo/([^/]{1,400})", path)
+    if m:                                      # a photo of an entry that waits, for the owner to look at before deciding
+        from urllib.parse import unquote
+        if h._role() == "worker":
+            h._send(403, {"error": "Only the owner or a manager can do this."})
+            return True
+        e = sync.read(_get, m.group(1))
+        name = unquote(m.group(2))
+        file = next((x.get("file") for x in json.loads((e or {}).get("media") or "[]") if x.get("name") == name), None)
+        full = os.path.join(sync.media_dir, "held", os.path.basename(file)) if file else ""
+        if not full or not os.path.isfile(full):
+            h._send(404, {"error": "no such photo"})
+        else:
+            h._send_file(full, mimetypes.guess_type(full)[0] or "application/octet-stream")
         return True
     return False
 

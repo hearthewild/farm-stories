@@ -18,6 +18,7 @@ export type LogEntry = {
   height_m?: number | null
   media: { uid: string; kind: 'photo' | 'video'; path: string }[]
   synced: boolean
+  refused?: string | null
 }
 
 const db = SQLite.openDatabaseSync('farmstories-phone.db')
@@ -37,6 +38,15 @@ db.execSync(`
 
 if (!db.getAllSync<{ name: string }>('PRAGMA table_info(events)').some((c) => c.name === 'height_m'))
   db.execSync('ALTER TABLE events ADD COLUMN height_m REAL')
+// refused: the farm said no to this one, and why. It is not sent again, so it never holds back the rest (16 Dec).
+for (const t of ['events', 'media'])
+  if (!db.getAllSync<{ name: string }>(`PRAGMA table_info(${t})`).some((c) => c.name === 'refused')) db.execSync(`ALTER TABLE ${t} ADD COLUMN refused TEXT`)
+
+// the count of what waits, and the lists, are drawn again when something is kept here (not only when a page opens:
+// a plant saved offline left Today saying "0, all sent", 16 Dec)
+const keepers = new Set<() => void>()
+export function onKept(f: () => void): () => void { keepers.add(f); return () => { keepers.delete(f) } }
+const kept = () => setTimeout(() => keepers.forEach((f) => f()), 0)
 
 export const uid = () => Crypto.randomUUID().replace(/-/g, '')
 
@@ -61,12 +71,13 @@ export function saveEntry(e: Omit<LogEntry, 'synced'>): void {
       db.runSync('INSERT INTO media (uid, event_uid, kind, path, created_at) VALUES (?, ?, ?, ?, ?)',
         m.uid, e.uid, m.kind, m.path, now)
   })
+  kept()
 }
 
 export function recentEntries(limit = 50): LogEntry[] {
   const rows = db.getAllSync<{
     uid: string; at: string; kind: string; subject_label: string | null; subject_uid: string | null; notes: string | null
-    lat: number | null; lon: number | null; accuracy_m: number | null; height_m: number | null; synced_at: string | null
+    lat: number | null; lon: number | null; accuracy_m: number | null; height_m: number | null; synced_at: string | null; refused: string | null
   }>('SELECT * FROM events ORDER BY at DESC LIMIT ?', limit)
   return rows.map((r) => ({
     ...r,
@@ -82,6 +93,28 @@ export function plantMoments(planting: string): { uid: string; at: string; kind:
     'SELECT uid, at, kind, notes, height_m FROM events WHERE subject_uid = ? ORDER BY at', planting)
     .map((r) => ({ uid: r.uid, at: r.at, kind: r.kind, notes: r.notes, origin: 'manual', attrs: r.height_m != null ? { height_m: r.height_m } : {},
       media: db.getAllSync<{ path: string }>('SELECT path FROM media WHERE event_uid = ?', r.uid).map((m) => m.path) }))
+}
+
+/** What this phone logged about plants that the farm may not show yet: still to send, or sent after `asked`. */
+export function freshMoments(asked: string | null): { planting: string; uid: string; at: string; kind: string }[] {
+  return db.getAllSync<{ planting: string; uid: string; at: string; kind: string }>(
+    `SELECT subject_uid AS planting, uid, at, kind FROM events WHERE subject_uid IS NOT NULL AND refused IS NULL AND (synced_at IS NULL OR synced_at > ?) ORDER BY at`, asked ?? '')
+}
+
+/** The place of a record saved a moment ago, found after it was saved. Until then it waits here, not sent without it. */
+const placing = new Set<string>()
+export const waitForPlace = (id: string) => placing.add(id)
+export function setEntryPlace(id: string, at: { lat: number; lon: number; acc: number | null } | null): void {
+  if (at) db.runSync('UPDATE events SET lat = ?, lon = ?, accuracy_m = ? WHERE uid = ? AND synced_at IS NULL', at.lat, at.lon, at.acc, id)
+  placing.delete(id)
+}
+/** Take out a record that hasn't gone to the farm yet (or that it said no to). Returns its photos' files. */
+export function forgetEntry(id: string): string[] {
+  const files = db.getAllSync<{ path: string }>('SELECT path FROM media WHERE event_uid = ?', id).map((m) => m.path)
+  const r = db.runSync('DELETE FROM events WHERE uid = ? AND synced_at IS NULL', id)
+  if (!r.changes) return []
+  db.runSync('DELETE FROM media WHERE event_uid = ?', id)
+  return files
 }
 
 // ---------------------------------------------------------------- sync support
@@ -133,14 +166,14 @@ export function nearestPlants(lat: number, lon: number, limit = 3): (Plant & { m
 }
 
 export function unsyncedEntries(): LogEntry[] {
-  const uids = db.getAllSync<{ uid: string }>('SELECT uid FROM events WHERE synced_at IS NULL ORDER BY at')
+  const uids = db.getAllSync<{ uid: string }>('SELECT uid FROM events WHERE synced_at IS NULL AND refused IS NULL ORDER BY at')
   const all = recentEntries(100000)
-  const want = new Set(uids.map((u) => u.uid))
+  const want = new Set(uids.map((u) => u.uid).filter((u) => !placing.has(u)))
   return all.filter((e) => want.has(e.uid))
 }
 
 export function unsyncedMedia(): { uid: string; path: string }[] {
-  return db.getAllSync<{ uid: string; path: string }>('SELECT uid, path FROM media WHERE synced_at IS NULL')
+  return db.getAllSync<{ uid: string; path: string }>('SELECT m.uid, m.path FROM media m JOIN events e ON e.uid = m.event_uid WHERE m.synced_at IS NULL AND m.refused IS NULL AND e.synced_at IS NOT NULL')
 }
 
 export function markEventsSynced(uids: string[]): void {
@@ -154,10 +187,16 @@ export function markMediaSynced(uid: string): void {
   db.runSync('UPDATE media SET synced_at = ? WHERE uid = ?', new Date().toISOString(), uid)
 }
 
+export const eventRefused = (id: string, why: string) => {
+  db.runSync('UPDATE events SET refused = ? WHERE uid = ?', why.slice(0, 300), id)
+  db.runSync('UPDATE media SET refused = ? WHERE event_uid = ? AND synced_at IS NULL', why.slice(0, 300), id)
+}
+export const mediaRefused = (id: string, why: string) => db.runSync('UPDATE media SET refused = ? WHERE uid = ?', why.slice(0, 300), id)
+
 export function pendingCount(): { events: number; media: number } {
   return {
-    events: db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM events WHERE synced_at IS NULL')?.n ?? 0,
-    media: db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM media WHERE synced_at IS NULL')?.n ?? 0,
+    events: db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM events WHERE synced_at IS NULL AND refused IS NULL')?.n ?? 0,
+    media: db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM media WHERE synced_at IS NULL AND refused IS NULL')?.n ?? 0,
   }
 }
 
@@ -184,6 +223,7 @@ export type NewPlant = { planting_uid: string; spot_uid: string; species: string
 export function saveShape(x: Omit<Shape, 'synced' | 'refused' | 'at'>): void {
   db.runSync('INSERT OR REPLACE INTO shapes (uid, tbl, layer, name, notes, geometry, how, accuracy_m, at) VALUES (?,?,?,?,?,?,?,?,?)',
     x.uid, x.tbl, x.layer, x.name, x.notes, JSON.stringify(x.geometry), x.how, x.accuracy_m, new Date().toISOString())
+  kept()
 }
 
 if (!db.getAllSync<{ name: string }>('PRAGMA table_info(new_plants)').some((c) => c.name === 'extra'))
@@ -192,6 +232,7 @@ if (!db.getAllSync<{ name: string }>('PRAGMA table_info(new_plants)').some((c) =
 export function savePlant(x: Omit<NewPlant, 'synced' | 'synced_at' | 'refused' | 'at'>): void {
   db.runSync('INSERT INTO new_plants (planting_uid, spot_uid, species, variety, count, planted_on, lat, lon, accuracy_m, notes, extra, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     x.planting_uid, x.spot_uid, x.species, x.variety, x.count, x.planted_on, x.lat, x.lon, x.accuracy_m, x.notes, x.extra ? JSON.stringify(x.extra) : null, new Date().toISOString())
+  kept()
 }
 
 type ShapeRow = Omit<Shape, 'geometry' | 'synced'> & { geometry: string; synced_at: string | null }
@@ -210,9 +251,13 @@ export function localPlants(onlyUnsynced = false): NewPlant[] {
 export function removeLocalShape(uid: string): void {
   db.runSync('DELETE FROM shapes WHERE uid=? AND synced_at IS NULL', uid)
   db.runSync('DELETE FROM new_plants WHERE planting_uid=? AND synced_at IS NULL', uid)
+  kept()
 }
 
-export function markMapSynced(accepted: string[], refused: Record<string, string>): void {
+/** `sent`: the plants as they were sent. One moved here while it was on its way is sent again as a move. */
+export function markMapSynced(accepted: string[], refused: Record<string, string>, sent: NewPlant[] = []): void {
+  const moved = sent.filter((p) => accepted.includes(p.planting_uid)).map((p) => [p, localPlants(true).find((x) => x.planting_uid === p.planting_uid)] as const)
+    .filter(([p, n]) => n && (n.lat !== p.lat || n.lon !== p.lon))
   const now = new Date().toISOString()
   db.withTransactionSync(() => {
     for (const u of accepted) {
@@ -224,6 +269,7 @@ export function markMapSynced(accepted: string[], refused: Record<string, string
       db.runSync('UPDATE new_plants SET refused=? WHERE planting_uid=?', why, u)
     }
   })
+  for (const [, n] of moved) movePlant(n!.planting_uid, n!.species, { lon: n!.lon, lat: n!.lat, accuracy_m: n!.accuracy_m, how: n!.extra?.how ?? 'tapped' })
 }
 
 export function cacheFarmMap(parts: Record<string, unknown>): void {
@@ -355,12 +401,14 @@ export function writeDiary(x: { uid?: string; at: string; text: string; starred:
         m.uid, id, m.kind, m.path, m.taken ?? null, now)
     for (const m of x.dropPhotos ?? []) db.runSync('DELETE FROM journal_media WHERE uid = ? AND synced_at IS NULL', m)
   })
+  kept()
   return id
 }
 
 export function starDiary(id: string, on: boolean): void {
   db.runSync("UPDATE journal SET starred = ?, pending = CASE WHEN pending = 'new' THEN 'new' ELSE 'change' END, updated_at = ? WHERE uid = ?",
     on ? 1 : 0, new Date().toISOString(), id)
+  kept()
 }
 
 /** Delete: an entry never sent just goes; one the computer has is deleted there at the next sync. */
@@ -374,6 +422,7 @@ export function dropDiary(id: string): string[] {
     return files
   }
   db.runSync("UPDATE journal SET pending = 'delete', updated_at = ? WHERE uid = ?", new Date().toISOString(), id)
+  kept()
   return []
 }
 
@@ -484,6 +533,7 @@ export type PhoneRecord = { uid: string; kind: RecordKind; body: Record<string, 
 export function saveRecord(kind: RecordKind, body: Record<string, unknown>, photo: string | null): string {
   const id = kind === 'expenses' ? Crypto.randomUUID() : uid()     // the computer's receipt route wants an expense's id in that form
   db.runSync('INSERT INTO records (uid, kind, body, photo, at) VALUES (?, ?, ?, ?, ?)', id, kind, JSON.stringify({ ...body, uid: id }), photo, new Date().toISOString())
+  kept()
   return id
 }
 
@@ -515,6 +565,7 @@ export function movePlant(planting: string, name: string, at: { lon: number; lat
   if (mine) db.runSync('UPDATE new_plants SET lat=?, lon=?, accuracy_m=?, extra=? WHERE planting_uid=? AND synced_at IS NULL',
     at.lat, at.lon, at.accuracy_m, JSON.stringify({ ...mine.extra, how: at.how }), planting)
   else savePlantEdit(planting, name, { move: at })
+  kept()
 }
 /** A change to this plant the computer said no to, and why. */
 export function refusedEdit(planting: string): { uid: string; why: string } | null {
@@ -534,10 +585,13 @@ export const forgetRecord = (id: string) => db.runSync('DELETE FROM records WHER
 export const recordsPending = () => db.getFirstSync<{ n: number }>('SELECT count(*) AS n FROM records WHERE refused IS NULL AND (synced_at IS NULL OR (photo IS NOT NULL AND photo_sent = 0))')?.n ?? 0
 
 /** A task ticked done on the phone, told to the computer at the next sync. */
-export const tickTask = (id: string) => db.runSync('INSERT OR IGNORE INTO done_tasks (uid, at) VALUES (?, ?)', id, new Date().toISOString())
+export const tickTask = (id: string) => { db.runSync('INSERT OR IGNORE INTO done_tasks (uid, at) VALUES (?, ?)', id, new Date().toISOString()); kept() }
 export const tickedTasks = (): string[] => db.getAllSync<{ uid: string }>('SELECT uid FROM done_tasks').map((r) => r.uid)
 export const unsentTicks = (): string[] => db.getAllSync<{ uid: string }>('SELECT uid FROM done_tasks WHERE synced_at IS NULL').map((r) => r.uid)
 export const tickSent = (id: string) => db.runSync('UPDATE done_tasks SET synced_at = ? WHERE uid = ?', new Date().toISOString(), id)
+export const untickTask = (id: string) => { db.runSync('DELETE FROM done_tasks WHERE uid = ? AND synced_at IS NULL', id); kept() }
+/** Ticks the farm was told before `asked`: its own list says now what is done, so a task opened again shows again. */
+export const forgetTicks = (asked: string) => db.runSync('DELETE FROM done_tasks WHERE synced_at IS NOT NULL AND synced_at < ?', asked)
 
 // ---- the diary in a backup (src/simple/backup.ts): entries and their photos, photos by their path under Documents
 export type DiaryDump = { journal: Record<string, unknown>[]; media: Record<string, unknown>[] }

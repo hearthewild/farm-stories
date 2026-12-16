@@ -38,7 +38,7 @@ export default function TabsLayout() {
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="money" hidden={!simple}>
           <NativeTabs.Trigger.Label>{t('tab_money')}</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf="indianrupeesign.circle.fill" md="currency_rupee" />
+          <NativeTabs.Trigger.Icon sf="banknote.fill" md="payments" />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="work" hidden={!simple}>
           <NativeTabs.Trigger.Label>{t('tab_work')}</NativeTabs.Trigger.Label>

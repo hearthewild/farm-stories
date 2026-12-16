@@ -83,10 +83,10 @@ export function crops(): string[] {
   return db().all<{ crop: string }>('SELECT crop, count(*) AS n FROM harvest_lots WHERE deleted_at IS NULL GROUP BY crop ORDER BY n DESC LIMIT 12').map((r) => r.crop)
 }
 /** A harvest, and when some was sold, the sale in the books too (category: the crop's, else Other produce). */
-export function addHarvest(b: { day: string; crop: string; kg: number; soldFor?: number | null; soldKg?: number | null; buyer?: string }) {
+export function addHarvest(b: { day: string; crop: string; kg: number; sold?: boolean; soldFor?: number | null; soldKg?: number | null; buyer?: string }) {
   const d = db()
   d.tx(() => {
-    add(d, 'harvest_lots', { day: b.day, crop: b.crop, weight_kg: b.kg, ...(b.soldFor ? { fate: 'sold' } : {}) }, deviceUid())
+    add(d, 'harvest_lots', { day: b.day, crop: b.crop, weight_kg: b.kg, ...(b.sold || b.soldFor ? { fate: 'sold' } : {}) }, deviceUid())
     if (b.soldFor) addExpense(d, { day: b.day, kind: 'sale', amount: b.soldFor, category: saleCategory(b.crop),
       what: `${b.crop}, ${b.soldKg ?? b.kg} kg`, supplier: b.buyer || null, attrs: { crop: b.crop } })
   })

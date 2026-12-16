@@ -2,6 +2,7 @@
 // screens say everything through t(); a word missing in a language falls back to English. Numbers keep the digits
 // farmers write in notebooks (0–9) with Indian grouping (₹1,25,000).
 import { useEffect, useState } from 'react'
+import { grouped, signOf } from '../lib/currency.ts'
 import { en } from './en.ts'
 import { kn } from './kn.ts'
 import { ta } from './ta.ts'
@@ -53,28 +54,27 @@ export function useT(): typeof t {
   return t
 }
 
-/** ₹1,25,000 or ₹1,250.50: Indian grouping, paise only when there are some. */
-export function money(x: number, sign = false): string {
-  const neg = x < 0
-  const v = Math.abs(Math.round(x * 100) / 100)
-  const [whole, frac] = v.toFixed(2).split('.')
-  const last3 = whole.slice(-3), rest = whole.slice(0, -3)
-  const grouped = rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + last3 : last3
-  return `${neg ? '−' : sign ? '+' : ''}₹${grouped}${frac !== '00' ? '.' + frac : ''}`
-}
+let cur = 'INR'
+/** The farm's currency (simple/currency.ts keeps it right). */
+export const setMoneyIn = (code: string): void => { cur = code }
+export const moneyIn = (): string => cur
+
+/** ₹1,25,000 or ₹1,250.50; $125,000 on a farm that counts in dollars. */
+export const money = (x: number, sign = false): string =>
+  `${x < 0 ? '−' : sign && x > 0 ? '+' : ''}${signOf(cur)}${grouped(x, cur)}`
 
 /** 12.5 kg, 1,200 kg. */
-export const kg = (x: number): string => `${money(x).replace('₹', '')} ${t('kg')}`
+export const kg = (x: number): string => `${x < 0 ? '−' : ''}${grouped(x, cur)} ${t('kg')}`
 
 /** "2026-12" → "December 2026" in the farmer's language. */
 export function monthName(m: string): string {
   const d = new Date(`${m}-15T12:00:00`)
   try { return d.toLocaleDateString(LOCALES[lang], { month: 'long', year: 'numeric' }) } catch { return m }
 }
-/** "2026-12-14" → "Mon, 14 Dec". */
+/** "2026-12-14" → "Mon, 14 Dec"; with the year when it isn't this one. */
 export function dayName(day: string): string {
   const d = new Date(`${day}T12:00:00`)
-  try { return d.toLocaleDateString(LOCALES[lang], { weekday: 'short', day: 'numeric', month: 'short' }) } catch { return day }
+  try { return d.toLocaleDateString(LOCALES[lang], { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }) } catch { return day }
 }
 /** A date in the farmer's language, with toLocaleDateString's options. */
 export function dateIn(d: Date | string, o: Intl.DateTimeFormatOptions): string {

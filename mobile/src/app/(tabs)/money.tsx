@@ -7,3 +7,5 @@ export default function Money() {
   const t = useT()
   return <Screen title={t('tab_money')}><NeedsFarm><MoneyScreen /></NeedsFarm></Screen>
 }
+
+export { Broken as ErrorBoundary } from '../../ui/Broken'

@@ -5,3 +5,5 @@ export default function Plant() {
   const { uid } = useLocalSearchParams<{ uid: string }>()
   return <PlantScreen uid={String(uid ?? '')} />
 }
+
+export { Broken as ErrorBoundary } from '../../ui/Broken'

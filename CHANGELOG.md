@@ -2,6 +2,18 @@
 
 ## Next
 
+- **Waiting for your OK** has **See details**: everything the worker entered, the photo, and for a plant its place on the farm's map with what grows near it. A moved plant shows the old place and the new one.
+- A round of testing as farmers and workers use the apps ([docs/TEST-CASES.md](docs/TEST-CASES.md)), and the fixes it led to:
+  - Phone: the first tap on **Save** with the keyboard open only closed the keyboard. It now saves. **Save** and **Cancel** stay in view at the foot of every long form.
+  - Phone: **Measure it** asks how far you are first, so the keyboard no longer hides the box.
+  - Phone, Today: **Added from this phone** shows today, 7 days, 30 days or all, with the number of each; tap a plant to open it. It counts by the day a plant was added, not the day it was planted.
+  - Phone, Today: "0 all sent to the computer" now reads **All sent**, or how many entries are still only on this phone.
+  - Phone: a form asks before it throws away what was typed, and a plant or journal page half written comes back if Android closes the app. Today's numbers change as soon as something is saved, and a sync that failed tries again by itself.
+  - Phone: decimals typed with a comma (3,5 kg) are read right everywhere. Amounts keep the farm's own grouping.
+  - Lite: a farm outside India counts money in its own currency, chosen when the farm is started or in Settings, and its map opens on the world, not on Karnataka.
+  - Phone: one page with a fault shows a message and **Try again**; it no longer closes the whole app.
+  - Computer: plant heights, distances and tank levels follow feet or metres on every page; **Find a plant** and the change form take spaces; what you are typing is kept when the farm syncs; the map's **Undo** covers changes to plants; the Water page no longer fails when the farm connects.
+  - Computer: if the farm can't be reached for a moment, the farm stays on the screen with a note.
 - Computer app: right-click a photo, a bill or a video for **Copy picture** and **Save to Downloads**. The window's own Copy Image and Download Image did nothing. Saving a Word, Excel or other paper from Farm papers goes to Downloads the same way, with a button that shows the file.
 - Phone: a plant you add stays on the phone's map after it is sent, until the owner's OK. It is a white dot with an orange ring; a plant whose change waits keeps its colour and gets the same ring. **Waiting** in the key shows only these. Before, a worker's new plant went from their map once it was sent.
 - Phone: a plant in the wrong place can be moved. On its page, **Wrong place? Move it on the map**, then tap where it stands, or **Use where I stand**. A worker's move waits for the owner's OK like any change ("place moved 12 m north"); a new plant that still waits just gets its new place. The farm's computer or server needs this version too.

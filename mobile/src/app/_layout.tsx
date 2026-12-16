@@ -10,11 +10,13 @@ import { startLiveWatch } from '../lib/live'
 import { getSetting, setSetting } from '../db'
 import { startLang } from '../i18n/index.ts'
 import { PassphraseAsk } from '../simple/Passphrase'
+import { refreshMoney } from '../simple/currency'
 import { startAutoBackup } from '../simple/autoRun'
 
 SplashScreen.preventAutoHideAsync()
 startLook()
 startLang({ get: getSetting, set: setSetting })
+refreshMoney()
 
 export default function Layout() {
   useEffect(() => { SplashScreen.hide() }, [])
@@ -32,3 +34,5 @@ export default function Layout() {
     </SafeAreaProvider>
   )
 }
+
+export { Broken as ErrorBoundary } from '../ui/Broken'

@@ -4,13 +4,14 @@
 // so the height of your eyes doesn't matter. Offline, any phone. Within about 5–10% for a tree when the distance is
 // right and the top is in view; a step is about 0.75 m.
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Accelerometer } from 'expo-sensors'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import type { Palette } from '../theme'
 import { DONE, DoneBar } from './DoneBar'
 import { Btn, Chip } from './formBits'
+import { useKeyboardHeight } from './keyboard'
 import { useLength } from './useLength'
 
 const STEP_M = 0.75
@@ -31,12 +32,13 @@ export function heightFrom(distance: number, foot: number, top: number): number 
   if (top - foot < (2 * Math.PI) / 180) return 'The top has to be above the foot: aim at the very top.'
   if (top > (85 * Math.PI) / 180) return 'Too steep: step back and measure again.'
   const h = distance * (Math.tan(top) - Math.tan(foot))
-  if (!(h > 0.05) || h > 120) return 'That doesn’t look right: measure again.'
+  if (!(h > 0.05) || h > 80) return 'That doesn’t look right: measure again.'
   return Math.round(h * 10) / 10
 }
 
 export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?: string; onDone: (m: number) => void; onCancel: () => void }) {
   const inset = useSafeAreaInsets()
+  const kb = useKeyboardHeight()
   const u = useLength(), feet = u.unit === 'ft'
   const [perm, ask] = useCameraPermissions()
   const [step, setStep] = useState<'distance' | 'aim'>('distance')
@@ -63,23 +65,13 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
   const result = foot != null && top != null ? heightFrom(metres, foot, top) : null
   const again = () => { setFoot(null); setTop(null) }
 
+  // The question comes first and the buttons stay above the keyboard: under the explanation, the box was hidden behind it
   if (step === 'distance') return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.card }} contentContainerStyle={{ flexGrow: 1, padding: 20, paddingTop: inset.top + 20, gap: 14 }}
+    <View style={{ flex: 1, backgroundColor: c.card, paddingBottom: kb && Platform.OS === 'android' ? kb + inset.bottom : kb }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingTop: inset.top + 20, gap: 14 }}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
       <DoneBar />
       <Text style={{ color: c.ink, fontSize: 24, fontWeight: '600' }}>Measure {name ? `${name}'s` : 'its'} height</Text>
-      <View style={{ gap: 4 }}>
-        <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How it works</Text>
-        <Text style={{ color: c.muted, fontSize: 15 }}>1. Say how far you are from its foot, in {feet ? 'feet' : 'metres'} or in steps.</Text>
-        <Text style={{ color: c.muted, fontSize: 15 }}>2. Aim the line on the camera at its foot, then at its very top.</Text>
-        <Text style={{ color: c.muted, fontSize: 15 }}>3. The phone’s tilt gives the height. No signal needed.</Text>
-      </View>
-      <View style={{ gap: 4, padding: 12, borderRadius: 12, backgroundColor: c.paper }}>
-        <Text style={{ color: c.ink, fontSize: 14, fontWeight: '600' }}>For a good answer (within about 5–10%)</Text>
-        <Text style={{ color: c.muted, fontSize: 14 }}>• Stand about as far away as it is tall, where you can see its foot and its very top.</Text>
-        <Text style={{ color: c.muted, fontSize: 14 }}>• Level ground, and the distance measured to its foot, not guessed.</Text>
-        <Text style={{ color: c.muted, fontSize: 14 }}>• Hold the phone upright and steady; press when the line is on the spot.</Text>
-      </View>
       <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How far are you from its foot?</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {(feet ? [10, 15, 30, 50, 65] : [3, 5, 10, 15, 20]).map((m) => <Chip key={m} c={c} on={dist === String(m)} label={`${m} ${u.unit}`} onPress={() => { setDist(String(m)); setSteps('') }} />)}
@@ -92,11 +84,24 @@ export function HeightMeasure({ c, name, onDone, onCancel }: { c: Palette; name?
           onChangeText={(t) => { setSteps(t); const n = parseInt(t, 10); setDist(n > 0 ? u.box(n * STEP_M) : '') }} style={[box(c), { width: 100 }]} />
       </View>
       <Text style={{ color: c.muted, fontSize: 13 }}>{feet ? 'A step is about 2½ ft: 10 steps is about 25 ft.' : `A step is about ${STEP_M} m: 10 steps is about 7.5 m.`}</Text>
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 'auto', paddingBottom: inset.bottom }}>
-        <Btn c={c} ghost label="Cancel" onPress={onCancel} />
-        <Btn c={c} label="Next: aim" disabled={!(metres > 0)} onPress={() => { setStep('aim'); if (perm && !perm.granted && perm.canAskAgain) void ask() }} />
+      <View style={{ gap: 4 }}>
+        <Text style={{ color: c.ink, fontSize: 15, fontWeight: '600' }}>How it works</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>1. Say how far you are from its foot, in {feet ? 'feet' : 'metres'} or in steps.</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>2. Aim the line on the camera at its foot, then at its very top.</Text>
+        <Text style={{ color: c.muted, fontSize: 15 }}>3. The phone’s tilt gives the height. No signal needed.</Text>
+      </View>
+      <View style={{ gap: 4, padding: 12, borderRadius: 12, backgroundColor: c.paper }}>
+        <Text style={{ color: c.ink, fontSize: 14, fontWeight: '600' }}>For a good answer (within about 5–10%)</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>• Stand about as far away as it is tall, where you can see its foot and its very top.</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>• Level ground, and the distance measured to its foot, not guessed.</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>• Hold the phone upright and steady; press when the line is on the spot.</Text>
       </View>
     </ScrollView>
+      <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 10, paddingBottom: kb ? 10 : inset.bottom + 14 }}>
+        <Btn c={c} ghost label="Cancel" onPress={onCancel} />
+        <Btn c={c} label="Next: aim" disabled={!(metres > 0)} onPress={() => { Keyboard.dismiss(); setStep('aim'); if (perm && !perm.granted && perm.canAskAgain) void ask() }} />
+      </View>
+    </View>
   )
 
   const aimingAt = foot == null ? 'foot' : top == null ? 'top' : null

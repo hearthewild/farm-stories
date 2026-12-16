@@ -15,7 +15,7 @@ export function takeTheirs(): string {
   closeFarm()
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
   const kept = new File(farmDir(), `farm-own-${stamp}.gpkg`)
-  farmFile().move(kept)
+  farmFile().moveSync(kept)
   for (const ext of ['-wal', '-shm', '-journal']) { const f = new File(farmFile().uri + ext); if (f.exists) f.delete() }
   fresh()
   return kept.name

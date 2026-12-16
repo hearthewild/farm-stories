@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useFocusEffect } from 'expo-router'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
-import { diaryPending, getSetting, mapPending, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
+import { diaryPending, getSetting, mapPending, onKept, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
 import { clean, keptFile, syncNow, syncedWhere, type SyncResult } from '../sync'
 
 export type Pairing = { base: string; code: string }
@@ -51,8 +51,20 @@ export const isSyncing = () => syncing
 // the header's sync pill follows these: a sync starting, ending, or failing
 const watchers = new Set<() => void>()
 const poke = () => watchers.forEach((f) => f())
+let running: { address: string; code: string; done: Promise<SyncResult> } | null = null
+/** Sync now. One already running with the same farm (the quiet one, say) is waited for: its answer is this one's. */
 export async function runSync(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
-  if (syncing) throw new Error('A sync is already running. Give it a moment.')
+  if (running) {
+    onStep('Syncing…')
+    const same = running.address === address && running.code === code
+    if (same) return running.done
+    await running.done.catch(() => undefined)
+  }
+  const done = oneSync(address, code, onStep)
+  running = { address, code, done }
+  try { return await done } finally { if (running?.done === done) running = null }
+}
+async function oneSync(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
   syncing = true
   poke()
   try {
@@ -75,11 +87,21 @@ export function useSyncStatus(): SyncStatus {
   useEffect(() => {
     const f = () => setV(read())
     watchers.add(f)
+    const off = onKept(f)
     const t = setInterval(f, 30000)
-    return () => { watchers.delete(f); clearInterval(t) }
+    return () => { watchers.delete(f); off(); clearInterval(t) }
   }, [])
   useFocusEffect(useCallback(() => { setV(read()) }, []))
   return v
+}
+
+/** A sync in a farmer's words: what went, and nothing about what didn't. */
+export function syncWords(r: SyncResult, address: string): string {
+  const n = (k: number, one: string, many: string) => (k ? [`${k} ${k === 1 ? one : many}`] : [])
+  const went = [...n(r.mapped, 'plant or place', 'plants and places'), ...n(r.sent, 'moment', 'moments'), ...n(r.records, 'harvest, work or money entry', 'harvest, work and money entries'),
+    ...n(r.diary, 'journal entry', 'journal entries'), ...n(r.media, 'photo or video', 'photos and videos')]
+  const at = new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return `Up to date with ${r.farm} on ${syncedWhere(address)} at ${at}. ${went.length ? `Sent: ${went.join(', ')}.` : 'There was nothing new to send.'}${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`
 }
 
 /** Sync now from anywhere (the header's pill): the farm's news comes in and what waits goes out. */
@@ -89,7 +111,7 @@ export async function syncFromHeader(): Promise<void> {
   lastAuto = Date.now()
   try {
     const r = await runSync(a, p.code, () => {})
-    setSetting('last_sync', `Synced with ${r.farm} on ${syncedWhere(a)} at ${new Date().toLocaleTimeString()}: ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
+    setSetting('last_sync', syncWords(r, a))
   } catch { /* shown on the pill */ }
 }
 // pages showing synced data (the map) redraw after any sync, the quiet one at home included
@@ -100,6 +122,7 @@ export const waiting = () => { const p = pendingCount(); return p.events + p.med
 
 let lastAuto = 0
 const SEND_AFTER = 10000      // something kept on the phone goes to the farm about this long after, by itself
+const AGAIN_AFTER = 30000     // a sync cut short (signal lost on the way) is tried again about this long after
 const LOOK_EVERY = 2 * 60000  // and the farm's news comes in this often (only what changed travels: the farm says 304)
 /** The farm in reach: send what is waiting and bring in what changed, without being asked and without anyone
  *  waiting for it (the screens show the phone's own copy at once). */
@@ -107,11 +130,11 @@ async function quietSync() {
   const p = pairing()
   if (!p || syncing) return
   const since = Date.now() - lastAuto
-  if (!(waiting() > 0 ? since >= SEND_AFTER : since >= LOOK_EVERY)) return
+  if (since < (lastError ? AGAIN_AFTER : waiting() > 0 ? SEND_AFTER : LOOK_EVERY)) return
   lastAuto = Date.now()
   try {
     const r = await runSync(getSetting('laptop_address')!, p.code, () => {})
-    setSetting('last_sync', `Synced with ${r.farm} on ${syncedWhere(getSetting('laptop_address') ?? '')} at ${new Date().toLocaleTimeString()} (on its own): ${r.sent} records, ${r.media} photos/videos, ${r.diary} journal entries, ${r.records} harvests, work days and money, and ${r.mapped} map changes sent.${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`)
+    setSetting('last_sync', syncWords(r, getSetting('laptop_address') ?? ''))
   } catch { /* tried again later */ }
 }
 
@@ -122,7 +145,7 @@ export function startLiveWatch(): () => void {
   knock()
   const t = setInterval(() => { if (AppState.currentState === 'active') knock() }, 60000)
   const soon = setInterval(() => {
-    if (AppState.currentState === 'active' && !syncing && waiting() > 0 && Date.now() - lastAuto >= SEND_AFTER) knock()
+    if (AppState.currentState === 'active' && !syncing && (lastError ? Date.now() - lastAuto >= AGAIN_AFTER : waiting() > 0 && Date.now() - lastAuto >= SEND_AFTER)) knock()
   }, 5000)
   const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { lastAuto = 0; knock() } })
   return () => { clearInterval(t); clearInterval(soon); sub.remove() }
@@ -160,11 +183,12 @@ export async function photoUri(path: string): Promise<string | null> {
   }
 }
 
-/** A number that goes up each time the screen comes into view and after any sync: the tab stays open in the
+/** A number that goes up each time the screen comes into view, after any sync and when something is kept here: the tab stays open in the
  *  background, so a sync made meanwhile (from Today, the Sync sheet or the quiet one at home) shows without a restart. */
 export function useRefresh(): number {
   const [n, setN] = useState(0)
   useFocusEffect(useCallback(() => { setN((x) => x + 1) }, []))
   useEffect(() => onSynced(() => setN((x) => x + 1)), [])
+  useEffect(() => onKept(() => setN((x) => x + 1)), [])
   return n
 }

@@ -32,7 +32,7 @@ export function SettingsScreen() {
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 3000); return () => clearInterval(t) }, [])
   const farm = farmMap<string>('farm')
   const address = getSetting('laptop_address')
-  const last = getSetting('last_sync')
+  const at = getSetting('last_sync_at')
   const p = pendingCount()
   const waiting = p.events + p.media + mapPending() + diaryPending() + recordsPending()
   const pick = (l: Look) => { setL(l); setLook(l) }
@@ -44,7 +44,7 @@ export function SettingsScreen() {
         <Pressable onPress={() => { if (nav.canGoBack()) nav.goBack(); else router.replace('/') }} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('close_settings')}
           style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>{t('done')}</Text></Pressable>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
         <SimpleSettings />
         <Rise style={s.card}>
           <Badge icon="🎨" c={c} />
@@ -66,7 +66,7 @@ export function SettingsScreen() {
           <Text style={s.cardTitle}>Your farm</Text>
           <Row s={s} k="Farm" v={farm ?? 'Not synced yet'} />
           <Row s={s} k="Computer" v={address || 'Not paired yet'} />
-          <Row s={s} k="Last sync" v={last ? (last.startsWith('Synced with') ? last.replace(/^Synced with .*? at /, '').split(': ')[0] : 'Not finished') : 'Never'} />
+          <Row s={s} k="Last sync" v={at ? `${new Date(at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Never'} />
           <Pressable style={({ pressed }) => [s.btn, { marginTop: 6 }, pressed && s.pressedGhost]} onPress={() => router.push('/sync')}>
             <Text style={s.btnText}>Pair or sync</Text>
           </Pressable>

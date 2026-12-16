@@ -29,8 +29,8 @@ waits at the top of **Home** under **Waiting for your OK** instead of becoming a
 
 1. **Approve** makes it a record, photos and all. Like any change, it can be undone.
 2. **Send back…** asks what to fix ("it was one day, not two"). At its next sync the worker's phone shows it on
-   **Today** under **Sent back to do again**, with your reason. They tap **Got it, I'll do it again** and enter it
-   afresh.
+   **Today** under **Sent back by the owner**, with your reason. They tap **Got it** and enter it afresh if it needs
+   doing again. Before deciding, **See details** shows all they entered, the photos, and a plant's place on the map.
 3. Entries still waiting show on the worker's phone as **Waiting for the owner's OK**.
 
 A worker you trust can be ticked **Trust … : save straight away**; their entries are saved as before. On WhatsApp,
@@ -47,6 +47,6 @@ For developers: approvals are `engine/farmstories/approvals.py` (table `held_ent
 photos, and a worker's new plants from `POST /sync/shapes` with their moments (`/sync/events`, subject_uid = the
 plant, kept in the entry's body "moments") and photos (`PUT /sync/media/<uid>.<ext>`), and a worker's change to a plant from `PUT /plants/<uid>` (what `plant_edit`, only
 `PLANT_FIELDS`: never its kind's layer or native status; tried and rolled back when it comes, so the entry says what it
-was and becomes); `GET /approvals`, `/approvals/mine`, `POST /approvals/<uid>/approve|send-back|forget`, `/approvals/settings`).
+was and becomes); `GET /approvals`, `/approvals/mine`, `/approvals/<uid>/photo/<name>` (not for a worker), `POST /approvals/<uid>/approve|send-back|forget`, `/approvals/settings`).
 Roles: `engine/farmstories/roles.py` (the roles, the worker allow-list, kept in farm_meta `device_roles`);
 the gate is `_gate()` in `sync.py`, run on every request after the pairing check.

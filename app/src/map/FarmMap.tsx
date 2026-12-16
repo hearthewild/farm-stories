@@ -4,8 +4,9 @@ import { KEY } from '../lib/paths'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import { baseStyle, lookOf, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
+import { localDay } from '../lib/day'
 import { followScale, fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
-import { mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, removeShape, revertShape, saveShape, shapeInfo, splitArea, type FileOutline,
+import { undoChange, type ChangeNote, mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, removeShape, revertShape, saveShape, shapeInfo, splitArea, type FileOutline,
   type Geom, type Kinds, type MapTable, type Settings, type ShapeRef, type TimeSpan } from '../farm'
 import type { FarmData, Feature } from '../types'
 import { BasemapPicker } from './Basemaps'
@@ -30,7 +31,8 @@ type Tool = 'look' | 'area' | 'line' | 'point' | 'plant' | 'move' | 'measure' | 
 // changed: undo and redo each go back to the version before; created: undo takes it off, redo puts it back;
 // removed: undo puts it back, redo takes it off again.
 type UndoOp = { table: MapTable; uid: string; kind: 'changed' | 'created' | 'removed' }
-type Step = { label: string; ops: UndoOp[] }
+/** `change`: a save that isn't a shape (a plant added, its details changed), undone by its number on the farm. */
+type Step = { label: string; ops: UndoOp[]; change?: number }
 /** Plants' labels show from this zoom in (about 30 m across a laptop screen), and at most this many at once. */
 const PLANT_LABEL_ZOOM = 18
 const PLANT_LABELS_MAX = 400
@@ -50,7 +52,7 @@ const TOOL_HINT: Partial<Record<Tool, string>> = {
   join: 'Click the areas to join to it (they must touch), then press Join.',
   drawfor: 'Click each corner of it; click the first corner again to finish.',
 }
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => localDay()
 
 export type PlantAct = 'add' | 'height' | 'edit' | 'name' | 'harvest'
 
@@ -412,7 +414,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     const t = setInterval(() => {
       setTimeAt((d) => {
         const n = new Date(d + 'T00:00:00'); n.setDate(n.getDate() + 30)
-        const s = n.toISOString().slice(0, 10)
+        const s = localDay(n)
         if (s >= today()) { setPlaying(false); return today() }
         return s
       })
@@ -440,6 +442,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     const step = stack[stack.length - 1]
     if (!step) return
     try {
+      if (step.change) await undoChange(settings, back ? step.change : null, back ? 'undo' : 'redo')
       for (const op of [...step.ops].reverse()) {
         if ((back && op.kind === 'created') || (!back && op.kind === 'removed')) await removeShape(settings, op)
         else await revertLatest(op)
@@ -447,8 +450,23 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       if (back) { setUndo(stack.slice(0, -1)); setRedo((s) => [...s, step]) } else { setRedo(stack.slice(0, -1)); setUndo((s) => [...s, step]) }
       setMsg(`${back ? 'Undone' : 'Done again'}: ${step.label.toLowerCase()}`)
       setRev((x) => x + 1); onChanged()
-    } catch (e) { setErr((e as Error).message) }
+    } catch (e) {
+      setErr((e as Error).message)
+      if (step.change) { if (back) setUndo(stack.slice(0, -1)); else setRedo(stack.slice(0, -1)) }   // undone elsewhere: don't stick on it
+    }
   }
+  // plants added, named or changed while the map is open join its own Undo, in order
+  useEffect(() => {
+    if (!visible) return
+    const on = (e: Event) => {
+      const n = (e as CustomEvent<ChangeNote>).detail
+      if (n.path.startsWith('/map/') || n.path.startsWith('/changes/')) return
+      setUndo((s) => [...s.slice(-49), { label: n.label, ops: [], change: n.id }]); setRedo([])
+    }
+    window.addEventListener('farmstories-change', on)
+    return () => window.removeEventListener('farmstories-change', on)
+  }, [visible])
+  useEffect(() => { setRev((r) => r + 1) }, [data])   // a sync or an undo elsewhere: the open panel reads its shape again
 
   // ---- tools
   const stopTool = () => {
@@ -770,8 +788,11 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     const key = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select')
       if (e.key === 'Escape' && menu) { setMenu(null); return }
-      if (e.key === 'Escape' && tool !== 'look') { stopTool(); return }
-      if (typing) return
+      // Esc in a box leaves the box, not the form: what was typed stays (a second Esc closes)
+      if (e.key === 'Escape' && typing) { (e.target as HTMLElement).blur(); return }
+      const filling = !!document.querySelector('#root form.np, #root form.pt-form')
+      if (e.key === 'Escape' && tool !== 'look' && !filling) { stopTool(); return }
+      if (typing || (filling && !(e.metaKey || e.ctrlKey))) return
       // Esc closes the plant or shape panel and gives the map back; ← and → step through the plants of its kind
       if (e.key === 'Escape' && (selected || shape)) { onPlant(null); onShape(null); return }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selected && !e.metaKey && !e.altKey) {

@@ -7,3 +7,5 @@ export default function Harvest() {
   const t = useT()
   return <Screen title={t('tab_harvest')}><NeedsFarm><HarvestScreen /></NeedsFarm></Screen>
 }
+
+export { Broken as ErrorBoundary } from '../../ui/Broken'

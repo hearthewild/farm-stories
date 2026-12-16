@@ -1,6 +1,7 @@
 // A dashboard you arrange: cards in a three-column grid, each a chart, a number, a table, a gauge, a note, the farm's
 // write-up or one of the built-in sections. "Arrange" moves, sizes, hides and adds cards; the layout is the farm's
 // (every device) or this computer's own. Reports (Reports.tsx) use the same cards as blocks. See docs/DASHBOARD.md.
+import { localDay } from './lib/day'
 import React, { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { saveAbout, seriesData, seriesList, type Card, type CardKind, type FarmAbout, type SeriesAsk, type SeriesData, type SeriesList, type Settings } from './farm'
 import { Chart, NumbersTable, seriesName, valueText } from './lib/Chart'
@@ -55,7 +56,7 @@ export function cardSpec(c: Card, over?: { period?: string; from?: string; to?: 
 }
 
 function daysBetween(a: string, b: string) { return Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 864e5) }
-function shift(d: string, n: number) { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10) }
+function shift(d: string, n: number) { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return localDay(t) }
 
 function useCardData(settings: Settings, c: Card, over: { period?: string; from?: string; to?: string } | undefined, stamp: unknown) {
   const spec = cardSpec(c, over)
@@ -185,8 +186,8 @@ export function AboutCard({ settings, about, onSaved, editable }: { settings: Se
   const [title, setTitle] = useState(about.title)
   const [text, setText] = useState(about.text)
   const [err, setErr] = useState('')
-  useEffect(() => { setTitle(about.title); setText(about.text) }, [about])
-  const save = (b: Partial<FarmAbout>) => saveAbout(settings, b).then((a) => { onSaved(a); setEdit(false); setErr('') }).catch((e: Error) => setErr(e.message))
+  const open = () => { setTitle(about.title); setText(about.text); setErr(''); setEdit(true) }   // what is being typed stays when the farm syncs
+  const save = (b: Partial<FarmAbout>) => saveAbout(settings, b).then((a) => { onSaved(a); if (b.text !== undefined) setEdit(false); setErr('') }).catch((e: Error) => setErr(e.message))
   if (edit) {
     return (
       <section className="fcard bd-about editing">
@@ -204,13 +205,13 @@ export function AboutCard({ settings, about, onSaved, editable }: { settings: Se
       <section className="fcard bd-about empty">
         <p className="eyebrow">About this farm</p>
         <p className="hint">A few lines about the farm for everyone who opens it: what it grows, how it is farmed, its story.</p>
-        <button className="ghost" onClick={() => setEdit(true)}>Write about the farm</button>
+        <button className="ghost" onClick={open}>Write about the farm</button>
       </section>
     ) : null
   }
   return (
     <section className="fcard bd-about">
-      <div className="row-head"><p className="eyebrow">{about.title || 'About this farm'}</p>{editable && <button className="link" onClick={() => setEdit(true)}>Edit</button>}</div>
+      <div className="row-head"><p className="eyebrow">{about.title || 'About this farm'}</p>{editable && <button className="link" onClick={open}>Edit</button>}</div>
       {about.text.split(/\n{2,}/).map((p, i) => <p key={i} className="bd-about-text">{p}</p>)}
     </section>
   )

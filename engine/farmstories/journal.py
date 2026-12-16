@@ -169,8 +169,11 @@ def save_entry(con: sqlite3.Connection, text: str, at: Optional[str] = None, dev
     if len(text) > 20000:
         raise ValueError("the entry is too long (20,000 characters at most)")
     uid = uid or _uid()
-    if con.execute("SELECT 1 FROM journal WHERE uid=?", (uid,)).fetchone():
-        return uid  # sent twice: keep the first
+    r = con.execute("SELECT text, device_uid, deleted_at FROM journal WHERE uid=?", (uid,)).fetchone()
+    if r:      # sent twice: the answer was lost. More was written on that phone meanwhile: the newer words, the first kept
+        if text and text != r[0] and r[1] == device and not r[2]:
+            update_entry(con, uid, text, at, starred)
+        return uid
     now = _now()
     at = _at(at or now)
     quiet = not ai_reads(con) or not text

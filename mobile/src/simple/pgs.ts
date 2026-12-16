@@ -64,6 +64,6 @@ export async function sharePgs(year: string): Promise<void> {
   // Print names the file with a random id: give it a name the farmer will know in WhatsApp or Files.
   const named = new File(Paths.cache, `PGS-India-${year}.pdf`)
   if (named.exists) named.delete()
-  new File(uri).move(named)
+  new File(uri).moveSync(named)
   await shareFile(named.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', title: t('pgs_title') })
 }

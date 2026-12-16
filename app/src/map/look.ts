@@ -1,5 +1,6 @@
 // What the farm map shows: the filters, "Colour by", the plants on a chosen day (for Watch it grow), and the sources
 // the map draws, all worked out here from the farm data so the map only has to draw them.
+import { localDay } from '../lib/day'
 import { kindShown, type Filters } from './filterRules'
 import type { FarmData, Feature } from '../types'
 import type { Geom, TimeSpan } from '../farm'
@@ -145,7 +146,7 @@ export type Built = { sources: FarmSources; plantsShown: number; plantsAll: numb
 /** Everything the map draws, for these filters, this colouring and this day (null: today). `open` is the plant being
  *  looked at: it shows whatever the filters say, or its page would point at empty ground. */
 export function build(data: FarmData, f: Filters, by: ColourBy, on: string | null, spans: TimeSpan[] | null, open?: string | null): Built {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDay()
   const day = on ?? today
   const kinds = kindsOf(data)
   const kindIndex = new Map(kinds.map(([k], i) => [k, i]))

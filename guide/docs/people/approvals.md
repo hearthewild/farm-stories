@@ -24,6 +24,8 @@ Waiting entries show at the top of **Home**, under **Waiting for your OK**, with
 
 1. **Approve** makes it a record, photos and all. Like any change, it can be undone.
 2. **Send back…** asks what to fix ("it was one day, not two"). Type the reason and press **Send back**.
+3. **See details** opens everything the worker entered, with the photo (click it to see it large). For a plant it also
+   shows where it stands on the farm's map and what grows near it; for a moved plant, the old place in grey and the new one in orange.
 
 </div>
 
@@ -32,8 +34,8 @@ Waiting entries show at the top of **Home**, under **Waiting for your OK**, with
 ## On the worker's phone
 
 - Entries still waiting show on **Today** as **Waiting for the owner's OK**.
-- An entry sent back shows under **Sent back to do again**, with your reason. The worker taps **Got it, I'll do it
-  again** and enters it afresh.
+- An entry sent back shows under **Sent back by the owner**, with your reason. The worker taps **Got it**, and enters
+  it afresh if it needs doing again.
 - A new plant stays on the phone's map while it waits: a white dot with an orange ring. A plant with a change that
   waits keeps its colour and gets the same ring. Tap **Waiting** in the key at the foot of the map to see only these.
 - A plant in the wrong place: open it, tap **Wrong place? Move it on the map**, then tap where it stands, or

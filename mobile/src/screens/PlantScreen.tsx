@@ -1,7 +1,7 @@
 // One plant's whole story on the phone, as on the computer's map: what it is, how it is doing, and every moment of its
 // life, newest first. Read from the last sync, so it works in the field; photos come from the computer when in reach
 // and are kept on the phone after that.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Image, Keyboard, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
@@ -11,9 +11,10 @@ import { Badge, Chip, Rise } from '../ui/look'
 import { age, describe, kindIcon, kindLabel, everyPlant, latestHealth, niceDate, plantName, type Planting } from '../lib/story'
 import { photoUri, useLive, useRefresh } from '../lib/live'
 import { HeightMeasure } from '../ui/HeightMeasure'
-import { forgetRecord, refusedEdit, saveEntry, uid as newUid } from '../db'
+import { forgetRecord, refusedEdit, removeLocalShape, saveEntry, uid as newUid } from '../db'
 import { PlantEdit } from './PlantEdit'
 import { useLength } from '../ui/useLength'
+import { Btn } from '../ui/formBits'
 
 function Photo({ path, c }: { path: string; c: ReturnType<typeof usePalette> }) {
   const [uri, setUri] = useState<string | null | undefined>(undefined)
@@ -41,11 +42,14 @@ export function PlantScreen({ uid }: { uid: string }) {
   const s = useMemo(() => appStyles(c), [c])
   const live = useLive()
   const u = useLength()
+  // to another tab: every plant page over the tabs goes, or the tabs' page would be opened a second time under them
+  const toTab = (to: Parameters<typeof router.navigate>[0]) => { if (router.canDismiss()) router.dismissAll(); else router.back(); router.navigate(to) }
   const [edits, setEdits] = useState(0)
   const synced = useRefresh()   // the owner's OK came while this page was open
   const all = useMemo(() => everyPlant(), [edits, synced])   // eslint-disable-line react-hooks/exhaustive-deps
   const no = useMemo(() => refusedEdit(uid), [uid, edits])   // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(false)
+  const leaveRef = useRef<(() => void) | null>(null)
   const p: Planting | undefined = all[uid]
   const [measuring, setMeasuring] = useState(false)
   const [measured, setMeasured] = useState<number | null>(null)
@@ -56,6 +60,7 @@ export function PlantScreen({ uid }: { uid: string }) {
     saveEntry({ uid: newUid(), at: new Date().toISOString(), kind: 'measured', subject_label: plantName(p), subject_uid: uid,
       notes: null, lat: null, lon: null, accuracy_m: null, height_m: m, media: [] })
     setMeasured(m)
+    setEdits((n) => n + 1)
     Alert.alert(`${u.len(m)} kept`, 'It goes into its story at the next sync.')
   }
   useEffect(() => { Keyboard.dismiss() }, [])   // opened from the map's search, the keyboard covered its buttons
@@ -84,7 +89,7 @@ export function PlantScreen({ uid }: { uid: string }) {
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       {head}
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
         <Rise style={s.card}>
           {p.status === 'alive' ? <Badge brand="plants" c={c} /> : <Badge icon="🍂" c={c} />}
           {p.nickname ? <Text style={s.hint}>{[kind, p.number != null ? `#${p.number}` : null].filter(Boolean).join(' ')}</Text> : null}
@@ -94,9 +99,12 @@ export function PlantScreen({ uid }: { uid: string }) {
             {p.status !== 'alive' && <Chip c={c} text={p.ended_on ? `${words(p.status)} ${niceDate(p.ended_on)}` : words(p.status) ?? ''} />}
             {p.to_check && <Chip c={c} text="To check on the ground" />}
             {p.waits && <Chip c={c} text={`${p.waits === 'refused' ? '✕' : '⏳'} ${(p.isNew ? NEW : CHANGE)[p.waits]}`} />}
-            {live && !p.isNew && <Chip c={c} text="● Live from your computer" />}
+            {live && !p.isNew && <Chip c={c} text="🟢 Up to date with the farm" />}
           </View>
+          {no && p.waits !== 'refused' && <Chip c={c} text="✕ Your last change wasn’t taken" />}
           {p.isNew && <Text style={s.hint}>{p.refused ? `The farm didn’t take it: ${p.refused}` : 'You can put it in the right place now. Change its details or log about it once it is on the farm.'}</Text>}
+          {p.refused ? <Btn c={c} label="Take it off this phone" onPress={() => Alert.alert('Take it off this phone?', 'The farm didn’t take it, so it is only here. You can then add it again the right way.', [
+            { text: 'Keep it', style: 'cancel' }, { text: 'Take it off', style: 'destructive', onPress: () => { removeLocalShape(uid); toTab('/') } }])} /> : null}
         </Rise>
 
         <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -130,15 +138,15 @@ export function PlantScreen({ uid }: { uid: string }) {
           onPress={() => setEditing(true)}>
           <Text style={s.btnText}>✏️ Change its details</Text>
         </Pressable>}
-        <Modal visible={editing} animationType="slide" onRequestClose={() => setEditing(false)}>
-          <PlantEdit c={c} uid={uid} p={p} onDone={(saved) => { setEditing(false); if (saved) setEdits((n) => n + 1) }} />
+        <Modal visible={editing} animationType="slide" onRequestClose={() => (leaveRef.current ?? (() => setEditing(false)))()}>
+          <PlantEdit c={c} uid={uid} p={p} leaveRef={leaveRef} onDone={(saved) => { setEditing(false); if (saved) setEdits((n) => n + 1) }} />
         </Modal>
         {!p.isNew && <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
           accessibilityLabel="Measure its height with the camera" onPress={() => setMeasuring(true)}>
           <Text style={s.btnText}>📐 Measure its height{measured != null ? ` · ${u.len(measured)} kept` : ''}</Text>
         </Pressable>}
         {p.waits !== 'refused' && p.status === 'alive' && (p.spot_uid || p.isNew) && <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} accessibilityRole="button"
-          onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { move: uid, at: String(Date.now()) } }) }}>
+          onPress={() => toTab({ pathname: '/map', params: { move: uid, at: String(Date.now()) } })}>
           <Text style={s.btnText}>📍 Wrong place? Move it on the map</Text>
         </Pressable>}
         <Modal visible={measuring} animationType="slide" onRequestClose={() => setMeasuring(false)}>
@@ -146,11 +154,11 @@ export function PlantScreen({ uid }: { uid: string }) {
         </Modal>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {!p.isNew && <Pressable style={({ pressed }) => [s.save, { flex: 1, marginTop: 0 }, pressed && s.pressed]} accessibilityRole="button"
-            onPress={() => { router.back(); router.navigate({ pathname: '/log', params: { plant: uid, at: String(Date.now()) } }) }}>
+            onPress={() => toTab({ pathname: '/log', params: { plant: uid, at: String(Date.now()) } })}>
             <Text style={s.saveText}>Log something</Text>
           </Pressable>}
           <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} accessibilityRole="button"
-            onPress={() => { router.back(); router.navigate({ pathname: '/map', params: { show: uid, at: String(Date.now()) } }) }}>
+            onPress={() => toTab({ pathname: '/map', params: { show: uid, at: String(Date.now()) } })}>
             <Text style={s.btnText}>On the map</Text>
           </Pressable>
         </View>

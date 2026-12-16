@@ -3,7 +3,7 @@
 // Tested in mobile/tests/parse.test.ts.
 
 export type Heard = {
-  amount?: number; kg?: number; person?: string; task?: string; category?: string; sale?: boolean
+  amount?: number; kg?: number; days?: number; person?: string; task?: string; category?: string; sale?: boolean
   crop?: string; half?: boolean; unpaid?: boolean; text: string
 }
 type Ctx = { people?: { uid: string; name: string }[]; crops?: string[] }
@@ -38,10 +38,12 @@ const JOINED: Record<string, number> = {
 }
 const HALF = ['half', 'आधा', 'आधे', 'ಅರ್ಧ', 'அரை']
 
+const DAYS = ['day', 'days', 'दिन', 'ದಿನ', 'ದಿನಗಳು', 'நாள்', 'நாட்கள்']
+
 type Tok = { w: string; n?: number }
 function tokens(text: string): Tok[] {
   const out: Tok[] = []
-  for (const raw of text.toLowerCase().replace(/₹|rs\.?|rupees?|रुपये|रुपए|ರೂಪಾಯಿ|ರೂ|ரூபாய்|ரூ/g, ' ').split(/[\s,]+(?=\D)|\s+/)) {
+  for (const raw of text.toLowerCase().replace(/[₹$€£]|\bdollars?\b|\beuros?\b|\bshillings?\b|\bksh\b|rs\.?|rupees?|रुपये|रुपए|ರೂಪಾಯಿ|ರೂ|ரூபாய்|ரூ/g, ' ').split(/[\s,]+(?=\D)|\s+/)) {
     const w = raw.replace(/[.!?;:'"()]+$/g, '').replace(/^[.!?;:'"()]+/g, '')
     if (!w) continue
     const d = w.replace(/,/g, '')
@@ -58,18 +60,18 @@ export function numbers(text: string): { n: number; at: number; next?: string }[
   let i = 0
   while (i < ts.length) {
     const t = ts[i]
-    if (t.n != null) {
-      let n = t.n, j = i + 1
-      while (j < ts.length && SCALES[ts[j].w]) { n *= SCALES[ts[j].w]; j++ }
-      found.push({ n, at: i, next: ts[j]?.w }); i = j; continue
-    }
-    if (UNITS[t.w] != null || JOINED[t.w] != null || (SCALES[t.w] && i + 1 < ts.length)) {
-      let total = 0, cur = 0, j = i, any = false
+    if (t.n != null || UNITS[t.w] != null || JOINED[t.w] != null || (SCALES[t.w] && i + 1 < ts.length)) {
+      let total = 0, cur = 0, j = i, any = false, last = 0
       while (j < ts.length) {
-        const w = ts[j].w
-        if (UNITS[w] != null) { cur += UNITS[w]; any = true }
+        const w = ts[j].w, d = ts[j].n
+        if (d != null) {
+          // digits join what came before only after a bigger scale word: "2 thousand 500", not "120 18000" nor "600, 2 days"
+          if (j > i && !(d < last && !DAYS.includes(ts[j + 1]?.w))) break
+          cur += d; any = true; last = 0
+        }
+        else if (UNITS[w] != null) { if (j > i && DAYS.includes(ts[j + 1]?.w)) break; cur += UNITS[w]; any = true }
         else if (JOINED[w] != null) { cur += JOINED[w]; any = true }
-        else if (SCALES[w]) { const s = SCALES[w]; if (s >= 1000) { total += (cur || 1) * s; cur = 0 } else cur = (cur || 1) * s; any = true }
+        else if (SCALES[w]) { const s = SCALES[w]; if (s >= 1000) { total += (cur || 1) * s; cur = 0 } else cur = (cur || 1) * s; any = true; last = s }
         else if (w === 'and' || w === 'और') { /* six hundred and fifty */ }
         else break
         j++
@@ -130,7 +132,9 @@ export function parseSpoken(text: string, ctx: Ctx = {}): Heard {
   const ns = numbers(text)
   const w = ns.find((x) => x.next && KG.includes(x.next))
   if (w) out.kg = w.n
-  const rest = ns.filter((x) => x !== w)
+  const d = ns.find((x) => x.next && DAYS.includes(x.next))     // "Ravi 2 days" is how long, not the pay
+  if (d && d !== w) out.days = d.n
+  const rest = ns.filter((x) => x !== w && x !== d)
   if (rest.length) out.amount = Math.max(...rest.map((x) => x.n))
   return out
 }

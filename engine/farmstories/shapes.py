@@ -363,6 +363,7 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
                                        "how": body.get("how"), "spot_uid": body.get("spot_uid")}}, device, commit=commit)
         return {"planting_uid": puid, "placed": True}
     if con.execute("SELECT 1 FROM plantings WHERE uid=?", (puid,)).fetchone():
+        _move_on_repeat(con, puid, have[0] if have else None, body, device)
         return {"planting_uid": puid, "repeat": True}
     what = str(body.get("species") or body.get("what") or "").strip()
     if not what:
@@ -415,6 +416,23 @@ def plant_here(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
     number = con.execute("SELECT number FROM plantings WHERE uid=?", (puid,)).fetchone()[0]
     return {"planting_uid": puid, "spot_uid": spot["uid"], "label": label, "number": number,
             "area_uid": spot.get("area_uid"), "support_uid": support}
+
+
+def _move_on_repeat(con: sqlite3.Connection, puid: str, spot: Optional[str], body: Dict[str, Any], device: str) -> None:
+    """A phone sends a plant again because the answer was lost. If it was put in its right place on the phone meanwhile,
+    and nobody has moved it here since, it goes there."""
+    if not spot or not all(isinstance(body.get(k), (int, float)) for k in ("lon", "lat")):
+        return
+    r = con.execute("SELECT s.geom, s.created_at, s.updated_at, p.device_uid FROM spots s JOIN plantings p ON p.uid=? WHERE s.uid=? AND s.deleted_at IS NULL",
+                    (puid, spot)).fetchone()
+    if not r or r[1] != r[2] or (r[3] or "") != (device or ""):
+        return
+    at = blob_to_geojson(r[0])["coordinates"]
+    if abs(at[0] - body["lon"]) < 5e-6 and abs(at[1] - body["lat"]) < 5e-6:
+        return
+    from . import plants as _pl
+    _pl.edit(con, puid, {"move": {"lon": body["lon"], "lat": body["lat"], "accuracy_m": body.get("accuracy_m"), "how": body.get("how")}},
+             device, commit=False)
 
 
 def take_batch(con: sqlite3.Connection, body: Dict[str, Any], device: str = "") -> Dict[str, Any]:

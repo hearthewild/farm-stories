@@ -42,7 +42,7 @@ export function DayCalendar({ c, open, day, max, onPick, onClose, title }: {
             </Pressable>
           </View>
           {years ? (
-            <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 300 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
               {Array.from({ length: maxY - 1980 + 1 }, (_, i) => maxY - i).map((yy) => (
                 <Pressable key={yy} onPress={() => { setYm([yy, max && `${yy}-${pad(m)}` > max.slice(0, 7) ? Number(max.slice(5, 7)) : m]); setYears(false) }}
                   accessibilityRole="button" style={{ width: 76, paddingVertical: 10, borderRadius: 10, alignItems: 'center', backgroundColor: yy === y ? c.brand : c.wash }}>
@@ -73,7 +73,7 @@ export function DayCalendar({ c, open, day, max, onPick, onClose, title }: {
             </View>
           )}
           <Pressable onPress={onClose} accessibilityRole="button" style={{ alignSelf: 'flex-end', padding: 6 }}>
-            <Text style={{ color: c.brand, fontSize: 16 }}>Cancel</Text>
+            <Text style={{ color: c.brand, fontSize: 16 }}>{t('cancel')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

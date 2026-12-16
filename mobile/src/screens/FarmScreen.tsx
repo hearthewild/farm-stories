@@ -9,9 +9,9 @@ import { appStyles } from '../ui/styles'
 import { Badge, Bar, Hero, HeroButton, Rise } from '../ui/look'
 import { fetchGlance, keepGlance, keptGlance, type Glance, type PhoneCard } from '../lib/glance'
 import { BoardCard } from './BoardCard'
-import { isLive, pairing, useLive } from '../lib/live'
+import { isLive, pairing, useLive, useRefresh } from '../lib/live'
 import { call } from '../sync'
-import { tickSent, tickTask, tickedTasks } from '../db'
+import { tickTask, tickedTasks, unsentTicks, untickTask } from '../db'
 import { plantings } from '../lib/story'
 import { SwitchesCard } from './SwitchesCard'
 import { TalkCard } from './TalkCard'
@@ -62,19 +62,15 @@ export function FarmScreen() {
     return () => { on = false }
   }, [live])
 
-  const tick = async (uid: string) => {
-    tickTask(uid)
-    setTicked((x) => [...x, uid])
-    // shown done at once; sent in the background (now if the farm answers, else with the next quiet sync)
-    const p = pairing()
-    if (p && isLive()) {
-      call(p.base, `/tasks/${uid}/done`, p.code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(() => tickSent(uid)).catch(() => { /* sent at the next sync */ })
-    }
-  }
+  // shown done at once, and sent by itself some seconds later (or at the next sync): until then it can be undone
+  const tick = (uid: string) => { tickTask(uid); setTicked((x) => [...x, uid]) }
+  const untick = (uid: string) => { untickTask(uid); setTicked((x) => x.filter((y) => y !== uid)) }
+  const synced = useRefresh()
+  const undo = useMemo(() => new Set(unsentTicks()), [ticked, synced])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!g) {
     return (
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14 }}>
         <Hero eyebrow="Your farm" title="Sync once to see your farm here">
           <Text style={{ color: '#e8efe0', fontSize: 15 }}>The nature score, the weather, harvests, work, money and water come from your computer, and stay on the phone for the field.</Text>
           <HeroButton main label="Sync now" onPress={() => router.push('/sync')} />
@@ -152,7 +148,15 @@ export function FarmScreen() {
             <Text style={[s.hint, t.overdue && { color: c.warn, fontWeight: '700' }]}>{dayWord(t.due)}</Text>
           </Pressable>
         ))}
-        {ticked.length > 0 && <Text style={s.hint}>{ticked.length} ticked here{live ? '' : ': told to the computer at the next sync'}.</Text>}
+        {(g.tasks ?? []).filter((t) => undo.has(t.uid)).map((t) => (
+          <Pressable key={t.uid} onPress={() => untick(t.uid)} accessibilityRole="checkbox" accessibilityState={{ checked: true }} accessibilityLabel={`${t.title}, done. Tap to undo`}
+            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }, pressed && { opacity: 0.6 }]}>
+            <View style={{ width: 24, height: 24, borderRadius: 8, backgroundColor: c.brand, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: c.onBrand, fontWeight: '800' }}>✓</Text></View>
+            <Text style={[s.hint, { flex: 1, textDecorationLine: 'line-through' }]}>{t.title}</Text>
+            <Text style={[s.link, { marginTop: 0 }]}>Undo</Text>
+          </Pressable>
+        ))}
+        {ticked.length > 0 && <Text style={s.hint}>{ticked.length} ticked here{undo.size ? ': sent to the farm at the next sync' : ''}.</Text>}
       </Rise>
     ),
     harvests: (
@@ -176,7 +180,7 @@ export function FarmScreen() {
               <Text style={s.hint}>{p.kg ? `${n(p.kg, 1)} kg` : `${p.count} picked`}</Text>
             </Pressable>
           ))}
-          <Pressable onPress={() => router.navigate({ pathname: '/log' })}><Text style={s.link}>Add a harvest ›</Text></Pressable>
+          <Pressable onPress={() => router.navigate({ pathname: '/log', params: { add: 'harvest_lots', at: String(Date.now()) } })}><Text style={s.link}>Add a harvest ›</Text></Pressable>
         </Rise>
       )
     ),
@@ -207,7 +211,7 @@ export function FarmScreen() {
             <View style={{ flex: 1 }}><Text style={s.tileLab}>Spent on farming</Text><Text style={[s.tileNum, { fontSize: 24 }]}>{g.money.currency} {n(g.money.spent)}</Text></View>
             <View style={{ flex: 1 }}><Text style={s.tileLab}>Sold</Text><Text style={[s.tileNum, { fontSize: 24 }]}>{g.money.currency} {n(g.money.sold)}</Text></View>
           </View>
-          <Pressable onPress={() => router.navigate({ pathname: '/log' })}><Text style={s.link}>Add an expense or sale ›</Text></Pressable>
+          <Pressable onPress={() => router.navigate({ pathname: '/log', params: { add: 'expenses', at: String(Date.now()) } })}><Text style={s.link}>Add an expense or sale ›</Text></Pressable>
         </Rise>
       )
     ),
@@ -264,7 +268,7 @@ export function FarmScreen() {
       </Pressable>
     )
     return (
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 48 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 48 }}>
         <Text style={s.cardTitle}>Arrange this phone’s Farm screen</Text>
         <Text style={s.hint}>Move cards up or down, or hide them. This changes only this phone; the farm’s own layout is made on the computer.</Text>
         {arr.map((x, i) => (
@@ -295,7 +299,7 @@ export function FarmScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
       {order.map((card, i) => card.kind === 'builtin'
         ? <Fragment key={card.uid}>{parts[card.name ?? ''] ?? null}</Fragment>
         : <BoardCard key={card.uid} card={card} data={g.series?.[card.uid]} i={i} currency={g.money?.currency} />)}

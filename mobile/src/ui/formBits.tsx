@@ -17,7 +17,11 @@ export function metres(a: [number, number], b: [number, number]): number {
   return Math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * 110540)
 }
 
-export type FixWait = { waitSeconds?: number; onWait?: (seconds: number) => void; stop?: { current: boolean } }
+export type FixWait = { waitSeconds?: number; onWait?: (seconds: number) => void; stop?: { current: boolean }
+  /** the best fix so far, in metres, while it waits for a closer one */
+  onBetter?: (acc: number) => void }
+
+const GOOD = 10, LONGEST = 25   // metres good enough for a plant's place; seconds it waits for that
 
 /** Location is allowed and switched on. (Not Google's "Location Accuracy" dialog: it also asks to share location
  *  data with Google; the message says to switch location on instead.) */
@@ -30,7 +34,8 @@ async function gpsReady(): Promise<boolean> {
 /** Some seconds of GPS, keeping the best fixes: steadier than one reading under trees. It first waits for the
  *  satellites, up to `waitSeconds` (90): a phone without a SIM or mobile data gets no help finding them (no assisted
  *  GPS), and its first fix in a while can take a minute or two even in the open. `onWait` is told each second of that
- *  wait, so the screen can say so. */
+ *  wait, so the screen can say so. The first fixes of a cold start are often 30 to 60 m off: it waits on for one within
+ *  10 m, up to 25 s, and averages only fixes about as good as the best. */
 export async function steadyFix(seconds = 5, o: FixWait = {}): Promise<Fix | null> {
   if (!(await gpsReady())) return null
   const fixes: Fix[] = []
@@ -42,12 +47,17 @@ export async function steadyFix(seconds = 5, o: FixWait = {}): Promise<Fix | nul
     for (;;) {
       await new Promise((r) => setTimeout(r, 500))
       if (o.stop?.current) return null
-      if (first && Date.now() - first >= seconds * 1000) break
+      if (first) {
+        const ran = (Date.now() - first) / 1000, top = Math.min(...fixes.map((f) => f.acc))
+        if (ran >= seconds && (!seconds || top <= GOOD || ran >= LONGEST)) break
+        if (ran >= seconds) o.onBetter?.(Math.round(top))
+      }
       if (!first && Date.now() - start >= wait) return null
       if (!first && Date.now() - start >= 3000) o.onWait?.(Math.round((Date.now() - start) / 1000))
     }
   } finally { sub.remove() }
-  const best = [...fixes].sort((a, b) => a.acc - b.acc).slice(0, Math.max(1, Math.ceil(fixes.length / 2)))
+  const order = [...fixes].sort((a, b) => a.acc - b.acc)
+  const best = order.slice(0, Math.max(1, Math.ceil(fixes.length / 2))).filter((f) => f.acc <= order[0].acc * 1.5)
   return { lon: best.reduce((s, f) => s + f.lon, 0) / best.length, lat: best.reduce((s, f) => s + f.lat, 0) / best.length, acc: Math.round(best[best.length - 1].acc) }
 }
 

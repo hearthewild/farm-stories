@@ -8,7 +8,7 @@ import { dayName, money, useT } from '../i18n/index.ts'
 import { ExcelButton } from './ExcelButton'
 import { catName } from '../i18n/names'
 import { EXPENSE_CATEGORIES, SALE_CATEGORIES } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
 import { addMoney, dropMoney, moneyLines, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -26,7 +26,7 @@ export function MoneyScreen() {
   const tot = totals(first, last).money
   const lines = moneyLines(first, last)
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <MonthPick c={c} month={month} set={setMonth} />
       <ExcelButton period={month} />
       <Card c={c}>
@@ -89,13 +89,17 @@ function MoneyFormBody({ kind, onClose }: { kind: 'expense' | 'sale'; onClose: (
   const [cat, setCat] = useState<string | null>(null)
   const [what, setWhat] = useState('')
   const [who, setWho] = useState('')
+  const [said, setSaid] = useState('')
+  const leave = () => askLeave(!!(amount.trim() || what.trim() || who.trim()), onClose)
   const cats = sale ? SALE_CATEGORIES : COMMON.filter((x) => EXPENSE_CATEGORIES.includes(x))
   const heard = (text: string) => {
     const h = parseSpoken(text)
     if (h.amount) setAmount(String(h.amount))
-    if (h.sale) setSale(true)
-    if (h.category && !sale) setCat(h.category)
-    setWhat(text)
+    const selling = sale || !!h.sale
+    if (h.sale && !sale) { setSale(true); setCat(null) }
+    if (h.category && !selling) setCat(h.category)
+    setWhat((w) => (!w.trim() || w === said ? text : w))     // typed words are never replaced by spoken ones
+    setSaid(text)
   }
   const save = () => {
     const a = num(amount)
@@ -106,14 +110,17 @@ function MoneyFormBody({ kind, onClose }: { kind: 'expense' | 'sale'; onClose: (
     } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={leave}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <SheetScroll>
+        <SheetScroll foot={<>
+            <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={leave} /></View>
+            <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
+        </>}>
           <Title c={c}>{sale ? t('add_earned') : t('add_spent')}</Title>
           <Chips c={c} items={[['expense', t('spent')], ['sale', t('earned')]]} on={sale ? 'sale' : 'expense'} set={(v) => { setSale(v === 'sale'); setCat(null) }} />
           <VoiceButton c={c} onHeard={heard} />
           <Label c={c}>{t('how_much')}</Label>
-          <Input c={c} big value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="₹ 0" accessibilityLabel={t('how_much')} />
+          <Input c={c} big value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder={money(0)} accessibilityLabel={t('how_much')} />
           <Label c={c}>{t('for_what')}</Label>
           <Chips c={c} wrap items={cats.map((x) => [x, catName(x)] as [string, string])} on={cat} set={setCat} />
           <Input c={c} value={what} onChangeText={setWhat} placeholder={t('what_placeholder')} accessibilityLabel={t('for_what')} />
@@ -121,10 +128,6 @@ function MoneyFormBody({ kind, onClose }: { kind: 'expense' | 'sale'; onClose: (
           <Input c={c} value={who} onChangeText={setWho} placeholder={t('optional')} />
           <Label c={c}>{t('day')}</Label>
           <DayPick c={c} day={day} set={setDay} />
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-            <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
-            <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
-          </View>
         </SheetScroll>
       </SafeAreaView>
     </Modal>

@@ -117,17 +117,32 @@ TAKE = {"events": lambda r: r.get("subject_type") == "planting"}
 TABLES = SIMPLE_TABLES + PLANT_TABLES
 
 
+def _came(con: sqlite3.Connection) -> None:
+    """When each row last came from a phone. A phone away from the farm sends what it wrote hours ago: another phone that
+    has synced since would otherwise never be told of it, as the row's own stamp is older than its last look."""
+    con.execute("CREATE TABLE IF NOT EXISTS phone_came (tbl TEXT NOT NULL, uid TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tbl, uid))")
+
+
+def _now() -> str:
+    import datetime as dt
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
     """Every Simple row (and Lite's plant rows) changed at or after `since` (a time stamp), table by table."""
     out: Dict[str, Any] = {}
     stamp = since
+    late = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='phone_came'").fetchone())
+    if late and since:
+        stamp = max(stamp, con.execute("SELECT COALESCE(MAX(at), '') FROM phone_came").fetchone()[0])
     for t in TABLES:
         cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % t) if r[1] != "fid"]
         if not cols:
             continue
         only = (" AND " + SEND_ONLY[t]) if t in SEND_ONLY else ""
-        rows = con.execute('SELECT %s FROM "%s" WHERE updated_at >= ?%s ORDER BY updated_at' % (",".join('"%s"' % c for c in cols), t, only),
-                           (since or "",)).fetchall()
+        came = " OR uid IN (SELECT uid FROM phone_came WHERE tbl='%s' AND at >= ?)" % t if late else ""
+        rows = con.execute('SELECT %s FROM "%s" WHERE (updated_at >= ?%s)%s ORDER BY updated_at' % (",".join('"%s"' % c for c in cols), t, came, only),
+                           (since or "",) * (2 if late else 1)).fetchall()
         if rows:
             g = cols.index("geom") if "geom" in cols else -1
             out[t] = {"cols": cols, "rows": [[_gpkg.blob_to_geojson(v) if i == g and v is not None else v for i, v in enumerate(r)] for r in rows]}
@@ -138,6 +153,8 @@ def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
 def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
     """Rows from the other side: new ones added, newer changes taken, older ones left. Nothing is wiped."""
     n = {"added": 0, "changed": 0, "kept": 0}
+    _came(con)
+    now = _now()
     for t, data in (got.get("tables") or {}).items():
         if t not in TABLES or not isinstance(data, dict):
             continue
@@ -170,6 +187,8 @@ def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
                 n["changed"] += 1
             else:
                 n["kept"] += 1
+                continue
+            con.execute("INSERT OR REPLACE INTO phone_came VALUES (?,?,?)", (t, rec["uid"], now))
     con.commit()
     return n
 

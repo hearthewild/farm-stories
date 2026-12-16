@@ -4,15 +4,17 @@ import { useState } from 'react'
 import { Alert, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { today } from '../ui/formBits'
-import { LANGS, getLang, kg, money, monthName, setLang, useT } from '../i18n/index.ts'
+import { LANGS, dayName, getLang, kg, money, monthName, setLang, useT } from '../i18n/index.ts'
 import { farmDb, hasFarm, paired, setMode, startFarm } from '../farm/phone'
-import { getSetting } from '../db'
+import { dayString, getSetting } from '../db'
+import { CURRENCIES } from '../lib/currency.ts'
+import { farmCurrency, setCurrency } from './currency'
 import { meta } from '../farm/store.ts'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
 import { people, totals } from './data'
-import { backupDue, backupNow, foundAuto, lastBackup, makePassphrase, pickBackup, restore } from './backup'
+import { backupDue, autoOn, backupNow, foundAuto, lastBackup, makePassphrase, passphrase, pickBackup, restore } from './backup'
 import { MoneyForm } from './MoneyScreen'
 import { WorkForm } from './WorkScreen'
 import { HarvestForm } from './HarvestScreen'
@@ -31,9 +33,11 @@ function Welcome() {
   const [pass, setPass] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   const [auto] = useState(foundAuto)
+  const [cur, setCur] = useState(farmCurrency)
+  const [abroad] = useState(() => farmCurrency() !== 'INR' || !/^Asia\/(Kolkata|Calcutta)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''))
   const start = () => {
     if (!name.trim()) { Alert.alert(t('say_farm_name')); return }
-    try { startFarm(name.trim()); setPass(makePassphrase()) } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
+    try { startFarm(name.trim()); setCurrency(cur, false); setPass(makePassphrase()) } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   const fromBackup = async (found?: Uint8Array) => {
     try {
@@ -55,7 +59,7 @@ function Welcome() {
   if (shared === 'worker' || shared === 'old') {
     const w = shared === 'worker'
     return (
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
         <Card c={c} tint={c.wash}>
           <Title c={c}>{t(w ? 'worker_phone' : 'old_computer')}</Title>
           <Text style={{ color: c.ink, fontSize: 16, lineHeight: 22 }}>{t(w ? 'worker_phone_hint' : 'old_computer_hint')}</Text>
@@ -76,6 +80,7 @@ function Welcome() {
       <Card c={c}>
         <Label c={c}>{t('farm_name')}</Label>
         <Input c={c} value={name} onChangeText={setName} placeholder={t('farm_name_placeholder')} />
+        {abroad && <><Label c={c}>{t('currency')}</Label><Chips c={c} wrap items={[...new Set([cur, ...CURRENCIES])].slice(0, 26).map((x) => [x, x] as [string, string])} on={cur} set={setCur} /></>}
         <Button c={c} label={t('start_farm')} onPress={start} />
         <Text style={{ color: c.muted, fontSize: 14 }}>{t('stays_on_phone')}</Text>
       </Card>
@@ -98,6 +103,7 @@ function Home() {
   const t = useT()
   const [form, setForm] = useState<null | 'spent' | 'earned' | 'work' | 'harvest' | 'plant'>(null)
   const [busy, setBusy] = useState(false)
+  const [pass, setPass] = useState<string | null>(null)
   const m = today().slice(0, 7)
   const tot = totals(`${m}-01`, `${m}-31`)
   const owed = people().filter((p) => p.owed > 0)
@@ -107,7 +113,7 @@ function Home() {
     try { await backupNow() } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) } finally { setBusy(false); farmChanged() }
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <Text style={{ color: c.muted, fontSize: 15 }}>{farm} · {monthName(m)}</Text>
       {/* a computer with another farm: nothing is shared until the owner chooses */}
       <TwoFarms />
@@ -144,10 +150,19 @@ function Home() {
           <Button c={c} ghost label={t('open_work')} onPress={() => router.navigate('/work')} />
         </Card>
       )}
-      {backupDue() && (
+      {/* a farm that came from a computer has no passphrase yet, so nothing would ever be backed up */}
+      {!passphrase() && autoOn() && (
+        <Card c={c} tint={c.wash}>
+          <Title c={c}>💾 {t('backup_first')}</Title>
+          <Text style={{ color: c.ink }}>{t('backup_first_hint')}</Text>
+          <Button c={c} label={t('backup_make')} onPress={() => setPass(makePassphrase())} />
+        </Card>
+      )}
+      <PassphraseSheet pass={pass} onClose={() => { setPass(null); farmChanged() }} />
+      {!!passphrase() && backupDue() && (
         <Card c={c} tint={c.wash}>
           <Title c={c}>💾 {t('backup_due')}</Title>
-          <Text style={{ color: c.ink }}>{lastBackup() ? t('backup_last', { day: lastBackup()!.slice(0, 10) }) : t('backup_never')}</Text>
+          <Text style={{ color: c.ink }}>{lastBackup() ? t('backup_last', { day: dayName(dayString(new Date(lastBackup()!))) }) : t('backup_never')}</Text>
           <Button c={c} label={busy ? t('working') : t('backup_now')} onPress={backup} disabled={busy} />
         </Card>
       )}

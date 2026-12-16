@@ -84,8 +84,14 @@ export const setNewRole = (s: Settings, role: 'owner' | 'worker') =>
 // ---------------------------------------------------------------- workers' entries waiting for the owner's OK (docs/ROLES.md)
 export type HeldEntry = { uid: string; what: string; line: string; by: string | null; device: string | null; at: string;
   state: 'waiting' | 'approved' | 'sent_back'; reason: string | null; decided_at: string | null; decided_by: string | null;
-  media: { name: string }[] }
+  media: { name: string; caption?: string | null; taken?: string | null }[]
+  /** what the worker entered, as it was sent */
+  body: Record<string, unknown> }
 export type Approvals = { on: boolean; trusted: string[]; waiting: HeldEntry[]; decided: HeldEntry[] }
+/** A photo of an entry that waits, as a blob: it isn't in the farm's media until the entry is approved. */
+export const heldPhoto = (s: Settings, uid: string, name: string) =>
+  fetch(`${base(s)}/approvals/${encodeURIComponent(uid)}/photo/${encodeURIComponent(name)}`, { headers: { 'X-Farm-Code': s.code } })
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('missing'))))
 export const getApprovals = (s: Settings) => call<Approvals>(s, '/approvals')
 const postOk = <T,>(s: Settings, path: string, body: unknown) =>
   call<T>(s, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

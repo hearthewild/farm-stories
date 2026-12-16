@@ -13,3 +13,5 @@ export default function Today() {
     ? <Screen title={t('tab_today')}><SimpleToday key={k} /></Screen>
     : <Screen title="Farm Stories"><TodayScreen key={k} /></Screen>
 }
+
+export { Broken as ErrorBoundary } from '../../ui/Broken'

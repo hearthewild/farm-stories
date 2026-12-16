@@ -8,7 +8,7 @@ import { today } from '../ui/formBits'
 import { dayName, money, useT } from '../i18n/index.ts'
 import { taskName } from '../i18n/names'
 import { WORK_TASKS } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
 import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, workDays, type Person } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -19,15 +19,17 @@ export function WorkScreen() {
   useFarmTick()
   const [month, setMonth] = useState(today().slice(0, 7))
   const [form, setForm] = useState(false)
+  const [old, setOld] = useState(false)      // people who stopped: kept, and can come back
   const [newPerson, setNewPerson] = useState(false)
   const [person, setPerson] = useState<Person | null>(null)
   const ps = people()
+  const gone = ps.filter((p) => !p.active && !p.owed)
   const owed = ps.reduce((a, p) => a + p.owed, 0)
   const [first, last] = monthSpan(month)
   const w = totals(first, last).work
   const days = workDays(first, last)
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <Card c={c}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Big c={c} label={t('owed_now')} value={money(owed)} tone={owed > 0 ? 'bad' : 'good'} />
@@ -46,6 +48,8 @@ export function WorkScreen() {
             sub={`${p.day_wage != null ? money(p.day_wage) + ' ' + t('per_day') : t('no_wage')}${p.last ? ' · ' + t('last_worked', { day: dayName(p.last) }) : ''}`}
             right={p.owed ? money(p.owed) : t('nothing_owed')} rightTone={p.owed ? 'bad' : 'good'} />
         ))}
+        {gone.length > 0 && <Button c={c} ghost label={old ? t('hide_stopped') : t('show_stopped', { n: gone.length })} onPress={() => setOld(!old)} />}
+        {old && gone.map((p) => <Line key={p.uid} c={c} title={p.name} onPress={() => setPerson(p)} sub={p.last ? t('last_worked', { day: dayName(p.last) }) : undefined} />)}
       </Card>
       <MonthPick c={c} month={month} set={setMonth} />
       <ExcelButton period={month} />
@@ -75,12 +79,12 @@ export function WorkScreen() {
   )
 }
 
-function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+function Sheet({ open, onClose, children, foot }: { open: boolean; onClose: () => void; children: React.ReactNode; foot?: React.ReactNode }) {
   const { c } = useLook()
   return (
     <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <SheetScroll>{children}</SheetScroll>
+        <SheetScroll foot={foot}>{children}</SheetScroll>
       </SafeAreaView>
     </Modal>
   )
@@ -102,26 +106,35 @@ function WorkFormBody({ onClose }: { onClose: () => void }) {
   const [pay, setPay] = useState('')
   const [paid, setPaid] = useState(true)
   const p = ps.find((x) => x.uid === who)
-  const days = len === 'more' ? num(more) ?? 1 : Number(len)
+  const days = len === 'more' ? num(more) ?? 0 : Number(len)
   const usual = p?.day_wage != null ? Math.round(p.day_wage * days * 100) / 100 : null
   const heard = (text: string) => {
     const h = parseSpoken(text, { people: ps })
     if (h.person) setWho(h.person)
     if (h.task) setTask(h.task)
     if (h.half) setLen('0.5')
+    else if (h.days === 1 || h.days === 0.5) setLen(h.days === 1 ? '1' : '0.5')
+    else if (h.days) { setLen('more'); setMore(String(h.days)) }
     if (h.amount) setPay(String(h.amount))
     if (h.unpaid) setPaid(false)
   }
-  const save = () => {
+  const leave = () => askLeave(!!(pay.trim() || task || len === 'more'), onClose)
+  const save = (anyway = false) => {
     if (!who) { Alert.alert(t('who_worked')); return }
+    if (!(days > 0)) { Alert.alert(t('how_long')); return }
     const typed = num(pay)
+    if (pay.trim() && typed == null) { Alert.alert(t('say_amount')); return }
+    if (typed == null && usual == null && !anyway) { Alert.alert(t('pay_nothing'), undefined, [{ text: t('cancel'), style: 'cancel' }, { text: t('save_anyway'), onPress: () => save(true) }]); return }
     try {
       addWork({ day, worker: who, days, task, wage: typed != null && typed !== usual ? typed : null, paid })
       onClose()
     } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   return (
-    <Sheet open onClose={onClose}>
+    <Sheet open onClose={leave} foot={<>
+        <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={leave} /></View>
+        <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={() => save()} /></View>
+    </>}>
       <Title c={c}>{t('add_work_day')}</Title>
       {ps.length === 0 && <Text style={{ color: c.warn }}>{t('no_people')}</Text>}
       <VoiceButton c={c} onHeard={heard} />
@@ -133,15 +146,11 @@ function WorkFormBody({ onClose }: { onClose: () => void }) {
       <Label c={c}>{t('what_work')}</Label>
       <Chips c={c} wrap items={WORK_TASKS.map((x) => [x, taskName(x)] as [string, string])} on={task} set={setTask} />
       <Label c={c}>{t('pay')}</Label>
-      <Input c={c} big value={pay} onChangeText={setPay} keyboardType="decimal-pad" placeholder={usual != null ? money(usual) : '₹ 0'} />
+      <Input c={c} big value={pay} onChangeText={setPay} keyboardType="decimal-pad" placeholder={usual != null ? money(usual) : money(0)} />
       {usual != null && !pay && <Text style={{ color: c.muted }}>{t('usual_pay', { pay: money(usual) })}</Text>}
       <Chips c={c} items={[['yes', t('paid_now')], ['no', t('pay_later')]]} on={paid ? 'yes' : 'no'} set={(v) => setPaid(v === 'yes')} />
       <Label c={c}>{t('day')}</Label>
       <DayPick c={c} day={day} set={setDay} />
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-        <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
-        <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
-      </View>
     </Sheet>
   )
 }
@@ -155,21 +164,22 @@ function PersonFormBody({ onClose }: { onClose: () => void }) {
   const t = useT()
   const [name, setName] = useState('')
   const [wage, setW] = useState('')
+  const leave = () => askLeave(!!(name.trim() || wage.trim()), onClose)
   const save = () => {
     if (!name.trim()) { Alert.alert(t('say_name')); return }
+    if (wage.trim() && num(wage) == null) { Alert.alert(t('say_amount')); return }
     try { addPerson(name.trim(), num(wage)); onClose() } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   return (
-    <Sheet open onClose={onClose}>
+    <Sheet open onClose={leave} foot={<>
+        <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={leave} /></View>
+        <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
+    </>}>
       <Title c={c}>{t('add_person')}</Title>
       <Label c={c}>{t('name')}</Label>
       <Input c={c} value={name} onChangeText={setName} autoFocus />
       <Label c={c}>{t('day_wage')}</Label>
-      <Input c={c} big value={wage} onChangeText={setW} keyboardType="decimal-pad" placeholder="₹ 0" />
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-        <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={onClose} /></View>
-        <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
-      </View>
+      <Input c={c} big value={wage} onChangeText={setW} keyboardType="decimal-pad" placeholder={money(0)} />
     </Sheet>
   )
 }
@@ -182,13 +192,15 @@ function PersonSheetBody({ p, onClose }: { p: Person; onClose: () => void }) {
   const { c } = useLook()
   const t = useT()
   const [wage, setW] = useState(p.day_wage != null ? String(p.day_wage) : '')
+  const leave = () => askLeave(wage.trim() !== (p.day_wage != null ? String(p.day_wage) : ''), onClose)
   const saveWage = () => {
     const v = num(wage)
+    if (wage.trim() && v == null) { Alert.alert(t('say_amount')); return }
     if (v == null || v === p.day_wage) { onClose(); return }
     setWage(p.uid, v, today()); onClose()
   }
   return (
-    <Sheet open onClose={onClose}>
+    <Sheet open onClose={leave}>
       <Title c={c}>{p.name}</Title>
       <Big c={c} label={t('owed_now')} value={money(p.owed)} tone={p.owed ? 'bad' : 'good'} />
       {p.owed > 0 && <Button c={c} label={t('pay_all', { pay: money(p.owed) })} onPress={() => Alert.alert(t('pay_all_q', { name: p.name }), money(p.owed), [
@@ -198,7 +210,7 @@ function PersonSheetBody({ p, onClose }: { p: Person; onClose: () => void }) {
       <Text style={{ color: c.muted }}>{t('wage_change_hint')}</Text>
       <Button c={c} label={t('save')} onPress={saveWage} />
       <Button c={c} ghost danger={!!p.active} label={p.active ? t('stopped_working') : t('working_again')} onPress={() => { setActive(p.uid, !p.active); onClose() }} />
-      <Button c={c} ghost label={t('close')} onPress={onClose} />
+      <Button c={c} ghost label={t('close')} onPress={leave} />
     </Sheet>
   )
 }

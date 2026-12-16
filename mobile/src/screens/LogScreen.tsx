@@ -1,29 +1,30 @@
 // Log: what happened, about which plant or place, a note and photos or videos; saved on the phone with GPS.
 import { DONE, DoneBar } from '../ui/DoneBar'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState, useEffect } from 'react'
 import { Alert, FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
-import * as ImagePicker from 'expo-image-picker'
-import { noFixWhy, quickFix } from '../ui/formBits'
+import { noFixWhy, quickFix, sayDay } from '../ui/formBits'
 import { useLength } from '../ui/useLength'
-import { Directory, File, Paths } from 'expo-file-system'
 import { usePalette } from '../theme'
-import { LogEntry, Plant, nearestPlants, plantCount, recentEntries, saveEntry, searchPlants, uid } from '../db'
+import { LogEntry, Plant, forgetEntry, nearestPlants, plantCount, recentEntries, saveEntry, setEntryPlace, uid, waitForPlace } from '../db'
 import { appStyles } from '../ui/styles'
 import { useKeyboardScroll } from '../ui/keyboard'
 import { useBack } from '../ui/useBack'
-import { plantName, plantings } from '../lib/story'
-import { HarvestForm, MoneyForm, RECORD_NAMES, WorkForm } from './RecordForms'
+import { useToast } from '../ui/Toast'
+import { everyPlant, findPlants, ownersWord, plantName } from '../lib/story'
+import { HarvestForm, MoneyForm, RECORD_NAMES, WorkForm, places } from './RecordForms'
 import { forgetRecord, recentRecords, type PhoneRecord, type RecordKind } from '../db'
-import { cannotSend } from '../lib/pick'
+import { chooseShots, dropFile, pendingShot, shoot, type Shot } from '../lib/photos'
+import { useDraft } from '../lib/draft'
+import { useRefresh } from '../lib/live'
 
 type Mode = 'moment' | RecordKind
-const MODES: [Mode, string][] = [['moment', '🌿 A moment'], ['harvest_lots', '🧺 Harvest'], ['work_days', '👷 Work day'], ['expenses', '₹ Money']]
+const MODES: [Mode, string][] = [['moment', '🌿 A moment'], ['harvest_lots', '🧺 Harvest'], ['work_days', '👷 Work day'], ['expenses', '💰 Money']]
 
-function recordLine(r: PhoneRecord): string {
+function recordLine(r: PhoneRecord, names: Record<string, string>): string {
   const b = r.body as Record<string, string | number | null>
   if (r.kind === 'harvest_lots') return [b.crop, b.weight_kg != null ? `${b.weight_kg} kg` : b.count != null ? `${b.count}` : null, b.fate].filter(Boolean).join(' · ')
-  if (r.kind === 'work_days') return [b.person ?? 'A farm hand', b.task, b.hours ? `${b.hours} h` : b.days === 0.5 ? 'half a day' : 'a day'].filter(Boolean).join(' · ')
+  if (r.kind === 'work_days') return [b.person ?? names[String(b.worker_uid)] ?? 'A farm hand', b.task, b.hours ? `${b.hours} h` : b.days === 0.5 ? 'half a day' : 'a day'].filter(Boolean).join(' · ')
   return [b.kind === 'sale' ? 'Sold' : 'Spent', b.amount, b.what].filter((x) => x != null && x !== '').join(' · ')
 }
 
@@ -40,133 +41,153 @@ const KINDS: [string, string, string][] = [
   ['died', 'Died', '🥀'],
 ]
 
-type Shot = { uid: string; kind: 'photo' | 'video'; path: string }
 type Fix = { lat: number; lon: number; acc: number | null }
 
-const mediaDir = new Directory(Paths.document, 'media')
-
-/** Where the record was made: a position from the last 2 minutes, else the satellites, waiting up to `waitSeconds`. */
-async function getFix(waitSeconds = 20, onWait?: (n: number) => void): Promise<Fix | null> {
+/** Where the phone is now: a position from the last seconds, else the satellites, waiting up to `waitSeconds`. */
+async function getFix(waitSeconds: number, onWait?: (n: number) => void): Promise<Fix | null> {
   try {
-    return await quickFix(120, { waitSeconds, onWait })
+    return await quickFix(15, { waitSeconds, onWait })
   } catch {
     return null // no GPS fix (e.g. indoors)
   }
 }
+
+// The moment being written, kept on the phone as it changes (lib/draft.ts)
+type Draft = { mode: Mode; kind: string; subject: string; picked: string | null; notes: string; shots: Shot[] }
+const EMPTY: Draft = { mode: 'moment', kind: 'observation', subject: '', picked: null, notes: '', shots: [] }
+const SHOWN = 6
 
 export function LogScreen() {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const u = useLength()
   const kb = useKeyboardScroll()
-  const [kind, setKind] = useState('observation')
-  const [mode, setMode] = useState<Mode>('moment')
-  const [records, setRecords] = useState<PhoneRecord[]>([])
-  const [subject, setSubject] = useState('')
-  const [notes, setNotes] = useState('')
-  const [shots, setShots] = useState<Shot[]>([])
-  const [saving, setSaving] = useState(false)
-  const [entries, setEntries] = useState<LogEntry[]>([])
+  const [d, set] = useDraft('log.moment', EMPTY)
+  const { mode, kind, subject, notes, shots } = d
   const [near, setNear] = useState<(Plant & { metres: number })[]>([])
-  const [picked, setPicked] = useState(false)
-  const [pickedUid, setPickedUid] = useState<string | null>(null)
-  const { plant, at } = useLocalSearchParams<{ plant?: string; at?: string }>()   // at: each tap its own, so the same plant can be chosen again
-  const [asked, setAsked] = useState<string | undefined>()
+  const [looking, setLooking] = useState('')       // "Near me" is finding the phone
+  const [toast, say] = useToast()
+  const [saves, setSaves] = useState(0)
+  const n = useRefresh() + saves                   // the tab stays open: what synced or changed elsewhere shows by itself
+  const { plant, at, add } = useLocalSearchParams<{ plant?: string; at?: string; add?: RecordKind }>()   // at: each tap its own, so the same plant can be chosen again
   const [fromStory, setFromStory] = useState<string | undefined>()   // the plant's page Back and Cancel return to
-  if (at !== asked) {   // "Log something" on a plant's story: that plant, chosen
-    setAsked(at)
-    if (plant) setFromStory(plant)
-    const p = plant ? plantings()[plant] : undefined
-    if (p) { setSubject(plantName(p)); setPicked(true); setPickedUid(plant!) }
-  }
 
-  const refresh = useCallback(() => { setEntries(recentEntries()); setRecords(recentRecords()) }, [])
-  useEffect(() => {
-    if (!mediaDir.exists) mediaDir.create({ intermediates: true })
-  }, [])
+  const refresh = useCallback(() => setSaves((x) => x + 1), [])
+  const plants = useMemo(() => everyPlant(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
+  const entries = useMemo(() => recentEntries(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
+  const records = useMemo(() => recentRecords(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
+  const owner = useMemo(() => ownersWord(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
+  const names = useMemo(() => Object.fromEntries((places().workers ?? []).map((w) => [w.uid, w.name])), [n])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "Log something" on a plant's page: that plant, chosen. A note already begun about something else is not given to it unasked.
+  const asked = useRef<string | undefined>(undefined)
+  useFocusEffect(useCallback(() => {
+    if (!at || at === asked.current) return
+    asked.current = at
+    if (add) return set({ mode: add })       // "Add a harvest" on the Farm screen
+    const p = plant ? everyPlant()[plant] : undefined
+    if (!p) return
+    const about = () => set({ mode: 'moment', subject: plantName(p), picked: plant! })
+    setFromStory(plant)
+    if ((d.notes.trim() || d.shots.length) && d.picked !== plant) {
+      set({ mode: 'moment' })
+      Alert.alert('You have a note begun', `It is about ${d.subject.trim() || 'nothing yet'}. Make it about ${plantName(p)}?`, [
+        { text: 'Start a new one', style: 'destructive', onPress: () => { for (const m of d.shots) dropFile(m.path); set({ ...EMPTY, subject: plantName(p), picked: plant! }) } },
+        { text: 'Leave it as it is', style: 'cancel' },
+        { text: `About ${plantName(p)}`, onPress: about },
+      ])
+    } else about()
+  }, [at, plant, add]))   // eslint-disable-line react-hooks/exhaustive-deps
   useFocusEffect(useCallback(() => () => setFromStory(undefined), []))   // gone to another tab: Back is that tab's again
-  useFocusEffect(refresh)       // the tab stays open: what synced or changed elsewhere shows on coming back
+  useEffect(() => {   // a photo taken just before Android closed the app
+    void pendingShot('log', 'media').then((m) => { if (m) set((o) => ({ shots: [...o.shots, m] })) })
+  }, [set])
 
-  const suggestions = useMemo(() => (picked ? [] : searchPlants(subject)), [subject, picked])
-
-  const keep = (uri: string, video: boolean) => {
-    const id = uid()
-    const ext = (uri.split('?')[0].split('.').pop() || (video ? 'mp4' : 'jpg')).toLowerCase()
-    const dest = new File(mediaDir, `${id}.${ext}`)
-    new File(uri).copy(dest)
-    setShots((x) => [...x, { uid: id, kind: video ? 'video' : 'photo', path: dest.uri }])
-  }
+  const found = useMemo(() => (d.picked || !subject.trim() ? [] : findPlants(subject, 1000, plants).filter(([, p]) => !p.isNew)), [subject, d.picked, plants])
 
   const capture = async (video: boolean) => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync()
-    if (!perm.granted) return Alert.alert('Camera permission is needed to take photos.')
-    const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: video ? ['videos'] : ['images'], quality: 0.8, videoMaxDuration: 120,
-    })
-    if (!res.canceled) keep(res.assets[0].uri, video)
+    const m = await shoot('log', 'media', video)
+    if (m) set((o) => ({ shots: [...o.shots, m] }))
   }
-
   const fromGallery = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'], quality: 0.8, allowsMultipleSelection: true, selectionLimit: 10,
-    })
-    if (res.canceled) return
-    const no = res.assets.map(cannotSend).filter(Boolean)
-    for (const a of res.assets) if (!cannotSend(a)) keep(a.uri, a.type === 'video')
-    if (no.length) Alert.alert('Not added', [...new Set(no)].join('\n'))
+    const got = await chooseShots('media', true)
+    if (got.length) set((o) => ({ shots: [...o.shots, ...got] }))
   }
+  const takeOut = (m: Shot) => Alert.alert(m.kind === 'video' ? 'Take this video out?' : 'Take this photo out?', undefined, [
+    { text: 'Keep it', style: 'cancel' },
+    { text: 'Take it out', style: 'destructive', onPress: () => { dropFile(m.path); set((o) => ({ shots: o.shots.filter((x) => x.uid !== m.uid) })) } }])
 
   const nearMe = async () => {
-    const fix = await getFix(90)
+    if (looking) return
+    if (!plantCount()) return Alert.alert('No plants on this phone yet', 'Sync once with the farm’s computer to bring them.')
+    setLooking('Finding you…')
+    const fix = await getFix(90, (x) => setLooking(`Finding you… ${x} s`))
+    setLooking('')
     if (!fix) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
-    if (!plantCount()) return Alert.alert('Sync once with the computer to get your plant list.')
-    setNear(nearestPlants(fix.lat, fix.lon))
+    set({ picked: null, subject: '' })
+    setNear(nearestPlants(fix.lat, fix.lon, SHOWN))
   }
 
-  const choose = (label: string, u?: string) => {
-    setSubject(label)
-    setPicked(true)
-    setPickedUid(u ?? null)
-    setNear([])
-  }
+  const choose = (label: string, id: string) => { set({ subject: label, picked: id }); setNear([]) }
 
   // Cancel: nothing is saved; the form is cleared, and a log started from a plant's story goes back to that plant.
   const started = !!(subject.trim() || notes.trim() || shots.length)
   const toStory = () => {   // the tab the plant was opened from, with the plant's page over it, as it was
-    const u = fromStory!
+    const id = fromStory!
     setFromStory(undefined)
     if (router.canGoBack()) router.back()
-    setTimeout(() => router.push({ pathname: '/plant/[uid]', params: { uid: u } }), 0)   // after the tab has changed
+    setTimeout(() => router.push({ pathname: '/plant/[uid]', params: { uid: id } }), 0)   // after the tab has changed
   }
-  const cancel = () => {
-    for (const m of shots) { try { new File(m.path).delete() } catch { /* already gone */ } }
-    setSubject(''); setPickedUid(null); setNotes(''); setShots([]); setPicked(false); setNear([]); setKind('observation')
+  const empty = () => { set({ ...EMPTY, mode: 'moment' }); setNear([]) }
+  const leave = () => {
+    for (const m of shots) dropFile(m.path)
+    empty()
     if (fromStory) toStory()
   }
-  // Back keeps a note or photos begun (they are still in Log); with none there is nothing to keep.
-  useBack(!fromStory ? undefined : notes.trim() || shots.length ? toStory : cancel)
-
-  const save = async () => {
-    if (!notes.trim() && shots.length === 0 && !subject.trim())
-      return Alert.alert('Add a note, a photo or what it was about.')
-    setSaving(true)
-    const fix = await getFix()
-    saveEntry({
-      uid: uid(), at: new Date().toISOString(), kind,
-      subject_label: subject.trim() || null, subject_uid: picked ? pickedUid : null, notes: notes.trim() || null,
-      lat: fix?.lat ?? null, lon: fix?.lon ?? null, accuracy_m: fix?.acc ?? null, media: shots,
-    })
-    setSubject('')
-    setPickedUid(null)
-    setNotes('')
-    setShots([])
-    setPicked(false)
-    setSaving(false)
-    refresh()
+  const cancel = () => {
+    if (!notes.trim() && !shots.length) return leave()
+    Alert.alert('Throw this note away?', shots.length ? 'Its photos go too.' : undefined, [{ text: 'Keep writing', style: 'cancel' }, { text: 'Throw it away', style: 'destructive', onPress: leave }])
   }
+  // Back keeps a note or photos begun (they are still in Log); with none there is nothing to keep.
+  useBack(!fromStory ? undefined : notes.trim() || shots.length ? toStory : leave)
+
+  const keep = () => {
+    const id = uid()
+    // Saved at once, and its place added when the satellites are found: a phone put away meanwhile loses nothing
+    waitForPlace(id)
+    try {
+      saveEntry({ uid: id, at: new Date().toISOString(), kind, subject_label: subject.trim() || null, subject_uid: d.picked,
+        notes: notes.trim() || null, lat: null, lon: null, accuracy_m: null, media: shots })
+    } catch (e) {
+      setEntryPlace(id, null)
+      return Alert.alert('Not saved', (e as Error).message)
+    }
+    void getFix(20).then((f) => { setEntryPlace(id, f); refresh() })
+    empty()
+    setFromStory(undefined)
+    refresh()
+    say('Saved')
+  }
+  const save = () => {
+    if (!notes.trim() && shots.length === 0 && !subject.trim())
+      return Alert.alert('Nothing to save yet', 'Add a note, a photo or what it was about.')
+    const p = d.picked ? plants[d.picked] : undefined
+    if (kind === 'died' && p?.status === 'alive')
+      return Alert.alert(`Did ${plantName(p)} die?`, 'It is marked as dead on the farm.', [{ text: 'No, go back', style: 'cancel' }, { text: 'Yes, it died', style: 'destructive', onPress: keep }])
+    keep()
+  }
+  const done = (words: string) => { refresh(); say(words) }
+  const away = (title: string, go: () => void) => Alert.alert(title, 'It hasn’t gone to the computer.', [{ text: 'Keep it', style: 'cancel' }, { text: 'Take it out', style: 'destructive', onPress: () => { go(); refresh() } }])
+  const where = (id: string, synced: boolean, refused?: string | null) => {
+    if (refused) return 'not taken by the farm'
+    if (!synced) return 'on this phone, goes at the next sync'
+    const w = owner(id)
+    return !w ? 'on the farm' : w.state === 'waiting' ? 'waiting for the owner’s OK' : `sent back${w.reason ? `: ${w.reason}` : ''}`
+  }
+  const when = (iso: string) => { const x = new Date(iso); return `${sayDay(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`)}, ${x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
 
   return (
-    <>
+    <View style={{ flex: 1 }}>
     <DoneBar />
     <FlatList<LogEntry | PhoneRecord>
       {...kb.scroll}
@@ -175,22 +196,22 @@ export function LogScreen() {
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<>
         <View style={[s.form, s.card, { marginBottom: 12 }]}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
             {MODES.map(([m, l]) => (
-              <Pressable key={m} onPress={() => setMode(m)} style={({ pressed }) => [s.chip, mode === m && s.chipOn, pressed && { transform: [{ scale: 0.95 }] }]}
+              <Pressable key={m} onPress={() => set({ mode: m })} style={({ pressed }) => [s.chip, mode === m && s.chipOn, pressed && { transform: [{ scale: 0.95 }] }]}
                 accessibilityRole="tab" accessibilityState={{ selected: mode === m }}>
                 <Text style={[s.chipText, { fontWeight: '700' }, mode === m && s.chipTextOn]}>{l}</Text>
               </Pressable>
             ))}
           </ScrollView>
-          {mode === 'harvest_lots' && <HarvestForm onSaved={refresh} />}
-          {mode === 'work_days' && <WorkForm onSaved={refresh} />}
-          {mode === 'expenses' && <MoneyForm onSaved={refresh} />}
+          {mode === 'harvest_lots' && <HarvestForm n={n} onSaved={done} />}
+          {mode === 'work_days' && <WorkForm n={n} onSaved={done} />}
+          {mode === 'expenses' && <MoneyForm n={n} onSaved={done} />}
           {mode === 'moment' && <>
           <Text style={s.label}>What happened?</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
             {KINDS.map(([k, l, icon]) => (
-              <Pressable key={k} onPress={() => setKind(k)} style={({ pressed }) => [s.chip, kind === k && s.chipOn, pressed && { transform: [{ scale: 0.95 }] }]}
+              <Pressable key={k} onPress={() => set({ kind: k })} style={({ pressed }) => [s.chip, kind === k && s.chipOn, pressed && { transform: [{ scale: 0.95 }] }]}
                 accessibilityRole="button" accessibilityState={{ selected: kind === k }}>
                 <Text style={[s.chipText, kind === k && s.chipTextOn]}>{icon}  {l}</Text>
               </Pressable>
@@ -198,20 +219,23 @@ export function LogScreen() {
           </ScrollView>
           <View style={s.rowBetween}>
             <Text style={s.label}>Which plant or place?</Text>
-            <Pressable onPress={nearMe} hitSlop={10}><Text style={s.link}>Near me</Text></Pressable>
+            <Pressable onPress={nearMe} hitSlop={10} accessibilityRole="button"><Text style={s.link}>{looking || '📡 Near me'}</Text></Pressable>
           </View>
-          <TextInput key={asked ?? ''} inputAccessoryViewID={DONE} style={s.input} value={subject}
-            onChangeText={(t) => { setSubject(t); setPicked(false); setPickedUid(null) }}
+          <TextInput inputAccessoryViewID={DONE} style={s.input} value={subject} onFocus={kb.focus}
+            onChangeText={(t) => { set({ subject: t, picked: null }); setNear([]) }}
             placeholder="e.g. Black Pepper 12, Mango Grove" placeholderTextColor={c.faint} autoCapitalize="words" />
-          {[...near.map((p) => ({ p, hint: u.acc(p.metres) })), ...suggestions.map((p) => ({ p, hint: p.species ?? '' }))]
-            .slice(0, 6).map(({ p, hint }) => (
-              <Pressable key={p.uid} onPress={() => choose(p.label, p.uid)} style={s.suggest}>
-                <Text style={s.suggestText}>{p.label}</Text>
-                {hint ? <Text style={s.suggestHint}>{hint}</Text> : null}
+          {d.picked && plants[d.picked] && plants[d.picked].status !== 'alive' && <Text style={s.hint}>This one is marked {plants[d.picked].status} on the farm.</Text>}
+          {[...near.map((p) => ({ uid: p.uid, name: plants[p.uid] ? plantName(plants[p.uid]) : p.label, hint: u.acc(p.metres) })),
+            ...found.slice(0, SHOWN).map(([id, p]) => ({ uid: id, name: plantName(p), hint: p.status !== 'alive' ? p.status : [p.nickname ? p.common_name : null, p.area].filter(Boolean).join(' · ') }))]
+            .map(({ uid: id, name, hint }) => (
+              <Pressable key={id} onPress={() => choose(name, id)} style={s.suggest} accessibilityRole="button">
+                <Text style={[s.suggestText, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
+                {hint ? <Text style={[s.suggestHint, { flexShrink: 1, marginLeft: 10 }]} numberOfLines={1}>{hint}</Text> : null}
               </Pressable>
             ))}
+          {found.length > SHOWN && <Text style={s.hint}>{found.length - SHOWN} more: type its number too, like “{found[0][1].common_name ?? 'Pepper'} 12”.</Text>}
           <Text style={s.label}>Note</Text>
-          <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={setNotes} multiline
+          <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={(t) => set({ notes: t })} multiline onFocus={kb.focus}
             placeholder="What did you see or do?" placeholderTextColor={c.faint} />
           <View style={s.row}>
             <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} onPress={() => capture(false)}><Text style={s.btnText}>Photo</Text></Pressable>
@@ -219,34 +243,36 @@ export function LogScreen() {
             <Pressable style={({ pressed }) => [s.btn, pressed && s.pressedGhost]} onPress={fromGallery}><Text style={s.btnText}>Gallery</Text></Pressable>
           </View>
           {shots.length > 0 && (
-            <ScrollView horizontal contentContainerStyle={s.row}>
-              {shots.map((m) => m.kind === 'photo'
-                ? <Image key={m.uid} source={{ uri: m.path }} style={s.thumb} />
-                : <View key={m.uid} style={[s.thumb, s.video]}><Text style={s.videoText}>Video</Text></View>)}
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal contentContainerStyle={s.row}>
+              {shots.map((m) => (
+                <Pressable key={m.uid} onPress={() => takeOut(m)} accessibilityRole="button" accessibilityLabel={`Take this ${m.kind} out`}>
+                  {m.kind === 'photo' ? <Image source={{ uri: m.path }} style={s.thumb} /> : <View style={[s.thumb, s.video]}><Text style={s.videoText}>Video</Text></View>}
+                  <Text style={{ position: 'absolute', top: 3, right: 3, width: 24, height: 24, borderRadius: 12, overflow: 'hidden', textAlign: 'center', lineHeight: 24, backgroundColor: 'rgba(0,0,0,0.6)', color: '#fff', fontWeight: '700' }}>✕</Text>
+                </Pressable>))}
             </ScrollView>
           )}
-          <Pressable style={({ pressed }) => [s.save, saving && { opacity: 0.6 }, pressed && s.pressed]} onPress={save} disabled={saving}>
-            <Text style={s.saveText}>{saving ? 'Getting GPS…' : 'Save to farm story'}</Text>
+          <Pressable style={({ pressed }) => [s.save, pressed && s.pressed]} onPress={save} accessibilityRole="button">
+            <Text style={s.saveText}>Save to farm story</Text>
           </Pressable>
-          {(started || fromStory) && !saving && (
+          {(started || fromStory) && (
             <Pressable style={({ pressed }) => [s.btn, { alignSelf: 'stretch', alignItems: 'center' }, pressed && s.pressedGhost]} onPress={cancel}
               accessibilityRole="button" accessibilityLabel="Cancel: save nothing">
               <Text style={s.btnText}>Cancel</Text>
             </Pressable>)}
-          <Text style={s.hint}>Saved on this phone, even with no signal. Use Sync at home to send it to your computer.</Text>
+          <Text style={s.hint}>Saved on this phone, even with no signal. It goes to the farm by itself when its computer is in reach.</Text>
           </>}
         </View>
         <Text style={[s.cardTitle, { marginTop: 8 }]}>Recent</Text>
       </>}
       renderItem={({ item }) => ('body' in item ? (
         <View style={s.entry}>
-          <Text style={s.entryTitle}>{RECORD_NAMES[item.kind][0]}  {recordLine(item)}</Text>
+          <Text style={s.entryTitle}>{RECORD_NAMES[item.kind][0]}  {recordLine(item, names)}</Text>
           <Text style={s.entryMeta}>
-            {String(item.body.day ?? '')}{item.photo ? ' · photo' : ''} · {item.refused ? 'not taken by the computer' : item.synced ? 'on computer' : 'on phone'}
+            {item.body.day ? sayDay(String(item.body.day)) : ''}{item.photo ? ' · photo' : ''} · {where(item.uid, item.synced, item.refused)}
           </Text>
           {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
           {!item.synced && (
-            <Pressable hitSlop={8} onPress={() => Alert.alert('Take this out?', 'It hasn’t gone to the computer yet.', [{ text: 'Keep it' }, { text: 'Take it out', style: 'destructive', onPress: () => { forgetRecord(item.uid); refresh() } }])}>
+            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => away('Take this out?', () => { forgetRecord(item.uid); if (item.photo) dropFile(item.photo) })}>
               <Text style={[s.link, { marginTop: 2 }]}>Take it out</Text>
             </Pressable>
           )}
@@ -257,15 +283,22 @@ export function LogScreen() {
             {(() => { const k = KINDS.find(([x]) => x === item.kind); return k ? `${k[2]}  ${k[1]}` : item.kind })()}{item.subject_label ? ` · ${item.subject_label}` : ''}
           </Text>
           <Text style={s.entryMeta}>
-            {new Date(item.at).toLocaleString()} · {item.lat != null ? `GPS ±${u.acc(item.accuracy_m ?? 0)}` : 'no GPS'}
-            {item.media.length ? ` · ${item.media.length} media` : ''} · {item.synced ? 'on computer' : 'on phone'}
+            {when(item.at)} · {item.lat != null ? `GPS ±${u.acc(item.accuracy_m ?? 0)}` : 'no GPS'}
+            {item.media.length ? ` · ${item.media.length} photo${item.media.length === 1 ? '' : 's'}` : ''} · {where(item.uid, item.synced, item.refused)}
           </Text>
           {item.notes ? <Text style={s.body}>{item.notes}</Text> : null}
+          {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
+          {!item.synced && (
+            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => away('Take this out?', () => { for (const f of forgetEntry(item.uid)) dropFile(f) })}>
+              <Text style={[s.link, { marginTop: 2 }]}>Take it out</Text>
+            </Pressable>
+          )}
         </View>
       ))}
       ListEmptyComponent={<Text style={s.hint}>Nothing logged yet.</Text>}
       contentContainerStyle={{ padding: 16, paddingBottom: 48 + kb.inset }}
     />
-    </>
+    {toast}
+    </View>
   )
 }

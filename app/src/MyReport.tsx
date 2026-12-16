@@ -1,6 +1,7 @@
 // Reports you build: a title, a stretch of time and a list of blocks (headings, your words, any chart, number, table
 // or gauge, and any of the built-in reports whole). Every card in it follows the report's time. Kept in the farm's
 // boards (engine/farmstories/boards.py), so every computer sees the same reports. See docs/DASHBOARD.md.
+import { localDay } from './lib/day'
 import { useState, type ReactNode } from 'react'
 import { saveReport, type Boards, type Card, type FarmReport, type Settings } from './farm'
 import { BUILTIN_LABEL, CardBody, CardEditor, PERIOD_LABEL, cardTitle, useGripDrag, useSeriesList } from './Board'
@@ -74,7 +75,7 @@ export function MyReport({ settings, report, onSaved, onGone, whole, startEditin
           <div className="mr-form">
             <label>Title <input value={r.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} placeholder="The monsoon on the farm" /></label>
             <label>Over what time <select value={custom ? 'custom' : r.period ?? 'this_year'} onChange={(e) => {
-              if (e.target.value === 'custom') set({ period: undefined, from: `${new Date().getFullYear()}-01-01`, to: new Date().toISOString().slice(0, 10) })
+              if (e.target.value === 'custom') set({ period: undefined, from: `${new Date().getFullYear()}-01-01`, to: localDay() })
               else set({ period: e.target.value, from: undefined, to: undefined })
             }}>
               {PERIODS.map((p) => <option key={p} value={p}>{PERIOD_LABEL[p]}</option>)}

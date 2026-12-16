@@ -2,6 +2,7 @@
 // Accepted lines become planned plants on the map (dashed rings). The plan map here is drawn in metres from one
 // corner; the spots are turned back into map places on this computer, so no map coordinates or farm name ever
 // leave it. Here they are drawn on the real farm map.
+import { fmt, getUnits } from './lib/units'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import { baseStyle, useSatellite, type Basemap } from './basemaps'
@@ -35,8 +36,9 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
   }), [plan])
   const fcRef = useRef(fc)
   fcRef.current = fc
+  const ready = !!data
   useEffect(() => {
-    if (!el.current || !data) return
+    if (!el.current || !ready) return
     const m = new maplibregl.Map({ container: el.current, style: { version: 8, sources: {}, layers: [] }, attributionControl: { compact: true } })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     m.on('click', 'plan-pts', (e: maplibregl.MapLayerMouseEvent) => {
@@ -48,7 +50,7 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
     setMap(m)
     onMap?.(m)
     return () => { onMap?.(null); m.remove(); setMap(null) }
-  }, [data, setFocus, onMap])
+  }, [ready, setFocus, onMap])
   useEffect(() => {
     if (!map || !data) return
     localStorage.setItem('farmstories.basemap', bm)
@@ -83,7 +85,7 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
     }
     if (map.isStyleLoaded() && map.getSource('plan')) go()
     else map.once('idle', go)
-  }, [map, fc, data])
+  }, [map, fc, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   // Light the focused line's spots, dim the rest.
   useEffect(() => {
     if (!map || !map.getLayer('plan-pts')) return
@@ -110,7 +112,7 @@ function Line({ it, n, busy, decide, focus, picked, setFocus, pick, toPlanner }:
         <i className="num" style={{ background: HUES[n % HUES.length] }}>{n + 1}</i>
         <div>
           <h3>{it.count} × {it.what}</h3>
-          <p className="meta">{[it.layer, it.area, it.season, it.spacing_m ? `${it.spacing_m} m apart` : ''].filter(Boolean).join(' · ')}</p>
+          <p className="meta">{[it.layer, it.area, it.season, it.spacing_m ? `${fmt(getUnits()).len(it.spacing_m)} apart` : ''].filter(Boolean).join(' · ')}</p>
         </div>
       </header>
       {it.why && <p>{it.why}</p>}
@@ -243,7 +245,7 @@ function PlanSheet({ plan, goals, snap, parts, tasks, details }: { plan: Plan; g
             <tr key={it.uid} className={it.status}>
               <td className="ps-box">☐</td>
               <td><i className="num" style={{ background: HUES[n % HUES.length] }}>{n + 1}</i></td>
-              <td><b>{it.count} × {it.what}</b>{(it.layer || it.spacing_m) && <><br /><span>{[it.layer, it.spacing_m ? `${it.spacing_m} m apart` : ''].filter(Boolean).join(' · ')}</span></>}</td>
+              <td><b>{it.count} × {it.what}</b>{(it.layer || it.spacing_m) && <><br /><span>{[it.layer, it.spacing_m ? `${fmt(getUnits()).len(it.spacing_m)} apart` : ''].filter(Boolean).join(' · ')}</span></>}</td>
               <td>{it.area || '·'}</td>
               <td>{it.season || '·'}{it.task && <><br /><span>Planner: {dueWord(it.task.due)}</span></>}</td>
               <td>{it.why}{it.guild && it.guild !== '-' && <><br /><span>Guild: {it.guild}</span></>}</td>

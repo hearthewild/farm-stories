@@ -74,6 +74,13 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   const ended = useMemo(() => Object.entries(data['plantings.json']).filter(([, p]) => p.status !== 'alive' && p.status !== 'planned')
     .map(([uid, p]) => ({ uid, kind: String(p.common_name || p.scientific_name || p.label || 'Plant'), name: String(p.nickname || `${p.label ?? p.common_name ?? 'Plant'}${p.number ? ` #${p.number}` : ''}`),
       how: `${p.status === 'dead' ? 'died' : 'taken out'}${p.ended_on ? ` ${String(p.ended_on).slice(0, 4)}` : ''}` })), [data])
+  // living plants on the map by their own name or their number: "Old Raja", "pepper 14" (the kinds above find only kinds)
+  const want = q.trim().toLowerCase().replace(/#/g, '').split(/\s+/)
+  const livingShown = useMemo(() => !q.trim() ? [] : Object.entries(data['plantings.json'])
+    .filter(([, p]) => p.status === 'alive' && (p.spot_uid || p.support_uid))
+    .map(([uid, p]) => ({ uid, nick: String(p.nickname ?? '').toLowerCase(), tag: `${p.label ?? p.common_name ?? 'Plant'}`.toLowerCase(), number: String(p.number ?? ''), name: `${p.nickname ? `${p.nickname} · ` : ''}${p.label ?? p.common_name ?? 'Plant'}${p.number ? ` #${p.number}` : ''}` }))
+    .filter((x) => (x.nick && want.every((w) => `${x.nick} ${x.tag} ${x.number}`.includes(w)) && want.some((w) => x.nick.includes(w)))
+      || (want.includes(x.number) && want.every((w) => w === x.number || x.tag.includes(w)))), [data, q]) // eslint-disable-line react-hooks/exhaustive-deps
   const endedShown = q.trim() ? ended.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.trim().toLowerCase())) : []
   // A ticked kind is shown. Every kind shown is kept as no list at all (so a kind added later shows too); "none" keeps
   // a list with nothing on it. (Before 15 Dec a box was ticked only when chosen, so "show all" untick every box.)
@@ -125,8 +132,12 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
               </label>
             ))}
           </div>
+          {livingShown.length > 0 && <div className="mf-unplaced">
+            {livingShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name}</button>)}
+            {livingShown.length > 8 && <p className="hint">and {livingShown.length - 8} more: type more of the name</p>}
+          </div>}
           {unplacedShown.length > 0 && <div className="mf-unplaced">
-            <p className="hint">Not on the map yet{kindsShown.length ? '' : ` (so not in the list above)`}: open one to place it.</p>
+            <p className="hint">Not on the map yet{kindsShown.length || livingShown.length ? '' : ` (so not in the list above)`}: open one to place it.</p>
             {unplacedShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name}</button>)}
           </div>}
           {endedShown.length > 0 && <div className="mf-unplaced">
@@ -134,7 +145,7 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
             {endedShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name} · {x.how}</button>)}
             {endedShown.length > 8 && <p className="hint">and {endedShown.length - 8} more: type more of the name</p>}
           </div>}
-          {q.trim() && !kindsShown.length && !unplacedShown.length && !endedShown.length && <p className="hint" role="status">No plant matches “{q.trim()}”.</p>}
+          {q.trim() && !kindsShown.length && !unplacedShown.length && !endedShown.length && !livingShown.length && <p className="hint" role="status">No plant matches “{q.trim()}”.</p>}
           <p className="hint mf-hint">{f.kinds.length === 0 ? 'Untick a kind to hide it, or “none” then tick the few you want.' : `Showing ${kinds.filter(([k]) => kindOn(k)).length} of ${kinds.length} kinds.`}</p>
           {yearsRange && <>
             <div className="mf-sub">Planted</div>

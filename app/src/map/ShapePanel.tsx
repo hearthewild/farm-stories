@@ -1,6 +1,6 @@
 // The right-hand panel for an area, line or point on the map: its size in every unit, its details and the owner's own
 // fields, what is inside it, warnings, and its history (every earlier outline, with "Put back").
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ask } from '../lib/ask'
 import { fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
 import { getFields, removeShape, revertShape, saveShape, setFields, shapeInfo, type FieldDef, type Kinds, type Settings, type ShapeInfo, type ShapeRef } from '../farm'
@@ -24,11 +24,13 @@ export function ShapePanel({ settings, sel, kinds, rev, onChanged, onClose, act 
   onClose: () => void; act: ShapeActions
 }) {
   const u = useUnits()
-  const f = fmt(u)
+  const f = fmt(u), ft = u.length === 'ft'
   const [info, setInfo] = useState<ShapeInfo | null>(null)
   const [err, setErr] = useState('')
   const [form, setForm] = useState<{ name: string; layer: string; notes: string; parent: string; planned: boolean; height: string; made: string; fields: Record<string, string | number | boolean> }>({ name: '', layer: '', notes: '', parent: '', planned: false, height: '', made: '', fields: {} })
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirtyS] = useState(false)
+  const typed = useRef<string | null>(null)      // the shape whose details are being typed: a sync or an undo doesn't wipe them
+  const setDirty = (on: boolean) => { typed.current = on ? `${sel.table}/${sel.uid}` : null; setDirtyS(on) }
   const [busy, setBusy] = useState(false)
   const [newField, setNewField] = useState<{ label: string; type: FieldDef['type']; choices: string } | null>(null)
 
@@ -38,10 +40,11 @@ export function ShapePanel({ settings, sel, kinds, rev, onChanged, onClose, act 
     shapeInfo(settings, sel).then((i) => {
       if (!live) return
       setInfo(i)
+      if (typed.current === `${sel.table}/${sel.uid}`) return
       const s = i.shape
       setForm({
         name: s.name ?? '', layer: s.layer, notes: s.notes ?? '', parent: sel.table === 'areas' ? (s.parent_uid ?? '') : '',
-        planned: !!s.attrs.planned, height: s.attrs.height_m != null ? String(s.attrs.height_m) : '', made: s.attrs.made_on ?? '',
+        planned: !!s.attrs.planned, height: s.attrs.height_m != null ? String(ft ? Math.round(Number(s.attrs.height_m) * 32.8084) / 10 : s.attrs.height_m) : '', made: s.attrs.made_on ?? '',
         fields: { ...(s.attrs.fields ?? {}) },
       })
       setDirty(false)
@@ -55,7 +58,7 @@ export function ShapePanel({ settings, sel, kinds, rev, onChanged, onClose, act 
     return have || !form.layer ? ks : [...ks, { value: form.layer, label: form.layer.replace(/_/g, ' ') }]
   }, [kinds, sel.table, form.layer])
 
-  if (err) return <aside className="story-panel shape-panel"><p className="err">{err}</p><button className="ghost" onClick={onClose}>Close</button></aside>
+  if (err && !info) return <aside className="story-panel shape-panel"><p className="err">{err}</p><button className="ghost" onClick={onClose}>Close</button></aside>
   if (!info) return <aside className="story-panel shape-panel"><p className="hint">Loading…</p></aside>
   const s = info.shape
   const m2 = info.size.area_m2
@@ -69,7 +72,7 @@ export function ShapePanel({ settings, sel, kinds, rev, onChanged, onClose, act 
       await saveShape(settings, {
         table: sel.table, uid: sel.uid, name: form.name.trim() || null, layer: form.layer.trim(), notes: form.notes.trim() || null,
         ...(sel.table === 'areas' ? { parent_uid: form.parent || null } : {}),
-        planned: form.planned, height_m: form.height ? Number(form.height) : null, made_on: form.made || null, fields: form.fields,
+        planned: form.planned, height_m: form.height ? (ft ? Math.round((Number(form.height) / 3.28084) * 100) / 100 : Number(form.height)) : null, made_on: form.made || null, fields: form.fields,
       })
       setDirty(false)
       onChanged('Details saved', [{ table: sel.table, uid: sel.uid, kind: 'changed' }])
@@ -182,7 +185,7 @@ export function ShapePanel({ settings, sel, kinds, rev, onChanged, onClose, act 
             </label>
           )}
           <label className="sp-check"><input type="checkbox" checked={form.planned} onChange={(e) => change({ planned: e.target.checked })} /> Planned, not there yet</label>
-          {(s.layer === 'building' || sel.table === 'spots') && <label>Height (m)<input type="number" min={0} step={0.1} value={form.height} onChange={(e) => change({ height: e.target.value })} /></label>}
+          {(s.layer === 'building' || sel.table === 'spots') && <label>Height ({ft ? 'ft' : 'm'})<input type="number" min={0} step={0.1} value={form.height} onChange={(e) => change({ height: e.target.value })} /></label>}
           <label>Made on<input type="date" value={form.made} onChange={(e) => change({ made: e.target.value })} /></label>
           {info.fields.map((fd) => (
             <div key={fd.key} className="sp-field">

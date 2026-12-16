@@ -1,5 +1,6 @@
 // Drone photo maps on Land over time: bring in a flight (the orthophoto GeoTIFF, and its surface model if the drone
 // app made one), see the flights kept, and compare two of them with a before-and-after swipe.
+import { localDay } from '../lib/day'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Settings } from '../farm'
 import { ask } from '../lib/ask'
@@ -8,7 +9,7 @@ import { droneChanged, flightImage, getDrone, importDrone, niceDay, removeFlight
 import './drone.css'
 
 type Pending = { file: File; share: number; got?: Uploaded; problem?: string }
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => localDay()
 const KIND: Record<Uploaded['kind'], string> = { photo: 'Photo map', dsm: 'Surface model (DSM)', dtm: 'Terrain model (DTM)' }
 const merc = ([lon, lat]: [number, number]) => [lon * Math.PI / 180, Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))]
 
@@ -54,7 +55,7 @@ export function DroneFlights({ settings, live }: { settings: Settings; live: boo
       } catch (e) { set({ problem: (e as Error).message }) }
     }
     const photo = list.find((x) => x.got?.kind === 'photo')
-    setDay(photo?.got?.date ?? (photo ? new Date(photo.file.lastModified).toISOString().slice(0, 10) : ''))
+    setDay(photo?.got?.date ?? (photo ? localDay(new Date(photo.file.lastModified)) : ''))
   }
   const ready = pending.filter((p) => p.got)
   const photos = ready.filter((p) => p.got!.kind === 'photo')

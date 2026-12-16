@@ -16,7 +16,7 @@ export function PassphraseSheet({ pass, onClose }: { pass: string | null; onClos
         <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 18, borderWidth: 2, borderColor: c.brand }}>
           {/* one piece, so a long press copies all of it (beta feedback); it still breaks only after a dash, never
               inside a group of four */}
-          <Text selectable style={{ fontSize: 26, fontWeight: '800', letterSpacing: 2, color: c.ink, fontVariant: ['tabular-nums'], textAlign: 'center' }}>{pass}</Text>
+          <Text selectable style={{ fontSize: 26, fontWeight: '800', letterSpacing: 2, color: c.ink, fontVariant: ['tabular-nums'], textAlign: 'center' }}>{(pass ?? '').split('-').reduce((a, g, i) => a + (i === 0 ? '' : i === 3 ? '-\n' : '-') + g, '')}</Text>
         </View>
         <Button c={c} ghost label={t('pass_share')} onPress={() => { if (pass) Share.share({ message: pass }).catch(() => {}) }} />
         <Text style={{ color: c.warn, fontSize: 15, lineHeight: 21 }}>{t('pass_warning')}</Text>

@@ -20,7 +20,7 @@ const ORGANIC: Record<string, string> = { certified: 'Certified organic', allowe
 
 const TASKS = ['spray', 'rat control', 'weeding', 'planting', 'harvest', 'pollination', 'other']
 type Draft = Partial<MoneyLine> & { amount?: number }
-const blank = (kind: 'expense' | 'sale', currency: string): Draft => ({ day: today(), kind, currency, amount: undefined, category: kind === 'sale' ? 'Pepper' : 'Manure and compost', organic: kind === 'expense' ? 'unsure' : null })
+const blank = (kind: 'expense' | 'sale', currency: string): Draft => ({ day: today(), kind, currency, amount: undefined, category: '', organic: kind === 'expense' ? 'unsure' : null })
 
 function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: Draft; onSave: (d: Draft, file: File | null) => Promise<void>; onCancel: () => void; settings: Settings }) {
   const places = usePlaces(settings)
@@ -30,15 +30,17 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
   const [err, setErr] = useState('')
   const set = (p: Draft) => setD((x) => ({ ...x, ...p }))
   const kind = d.kind ?? 'expense'
+  const formEl = useRef<HTMLFormElement>(null)
+  useEffect(() => { formEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, [])   // Edit is far down the list
   const input = kind === 'expense' && ['Seeds and plants', 'Manure and compost', 'Organic sprays', 'Fertiliser', 'Pest control', 'Animal feed'].includes(d.category ?? '')
   return (
-    <form className="fcard money-form" onSubmit={(e) => {
+    <form ref={formEl} className="fcard money-form" onSubmit={(e) => {
       e.preventDefault(); setBusy(true); setErr('')
       onSave(d, file).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
     }}>
       <div className="seg" role="radiogroup" aria-label="Money out or in">
-        <button type="button" role="radio" aria-checked={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => set({ kind: 'expense', category: m.categories.expense[1], organic: 'unsure' })}>Spent</button>
-        <button type="button" role="radio" aria-checked={kind === 'sale'} className={kind === 'sale' ? 'on' : ''} onClick={() => set({ kind: 'sale', category: m.categories.sale[1], organic: null })}>Sold</button>
+        <button type="button" role="radio" aria-checked={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => set({ kind: 'expense', category: '', organic: 'unsure' })}>Spent</button>
+        <button type="button" role="radio" aria-checked={kind === 'sale'} className={kind === 'sale' ? 'on' : ''} onClick={() => set({ kind: 'sale', category: '', organic: null })}>Sold</button>
       </div>
       <div className="mf-grid">
         <label>Date<input type="date" required value={d.day ?? ''} onChange={(e) => set({ day: e.target.value })} /></label>
@@ -52,7 +54,7 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
           <label>1 {d.currency} = how many {m.money.base}?<input type="number" min={0} step="any" required value={d.rate ?? ''} onChange={(e) => set({ rate: e.target.value === '' ? null : +e.target.value })} />
             <small>The bank doesn't publish this one, so give the rate from the bill or your bank.</small></label>
         )}
-        <label>Category<select value={d.category ?? ''} onChange={(e) => set({ category: e.target.value })}>{m.categories[kind].map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>Category<select required value={d.category ?? ''} onChange={(e) => set({ category: e.target.value })}><option value="" disabled>Choose…</option>{m.categories[kind].map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="wide">What{kind === 'expense' ? ' was bought' : ' was sold'}<input value={d.what ?? ''} placeholder={kind === 'expense' ? 'Neem cake, 2 bags of 50 kg' : 'Dry black pepper'} onChange={(e) => set({ what: e.target.value })} /></label>
         <label>Quantity<input type="number" min={0} step="any" value={d.quantity ?? ''} onChange={(e) => set({ quantity: e.target.value === '' ? null : +e.target.value })} /></label>
         <label>Unit<input value={d.unit ?? ''} placeholder="kg, bags, litres" onChange={(e) => set({ unit: e.target.value })} /></label>
@@ -154,6 +156,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const [form, setForm] = useState<Draft | null>(null)
   const [show, setShow] = useState<'all' | 'expense' | 'sale' | 'inputs' | 'missing'>('all')
   const [saved, setSaved] = useState('')
+  const [told, setTold] = useState('')
   // searching looks through every year, whichever one the page shows
   const [q, setQ] = useState('')
   const [every, setEvery] = useState<MoneyLine[] | null>(null)
@@ -182,6 +185,9 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
     const line = d.uid ? await changeMoney(settings, d.uid, d) : await addMoney(settings, d)
     if (file) await addReceipt(settings, line.uid, file)
     setForm(null); await load(); reloadFarmCosts(settings)
+    // a bill of another year isn't on this page: say where it went, or it looks lost
+    const y = Number(String(d.day).slice(0, 4))
+    setTold(year !== 'all' && y !== year ? `Saved. It is dated ${nice(String(d.day))} ${y}, so it is in the books for ${y}.` : '')
   }
   const isOn = (by: Pick['by'], value = '') => pick?.by === by && pick.value === value
   const choose = (by: Pick['by'], label: string, value = '') => {
@@ -215,10 +221,11 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
         </div>
       </div>
       {(t.no_rate > 0 || m.money.credit) && <p className="hint no-print">{t.no_rate > 0 ? `${t.no_rate} bill${t.no_rate === 1 ? ' is' : 's are'} not in the totals yet: no exchange rate for ${t.no_rate === 1 ? 'its' : 'their'} day (give one by editing the bill). ` : ''}{m.money.base !== mo.shownIn ? `Kept in ${m.money.base}, shown in ${mo.shownIn} at the rate of ${m.money.rate_day}. ` : ''}{m.money.credit ?? ''}</p>}
+      {told && <p className="money-found no-print" role="status">{told} <button type="button" className="ghost small" onClick={() => setTold('')}>Close</button></p>}
       {saved && <p className="hint no-print">Saved: <code>{saved}</code></p>}
       {err && <p className="err">{err}</p>}
 
-      <input type="search" className="money-search no-print" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }}
+      <input type="search" className="money-search no-print" value={q} onChange={(e) => { if (!q) setShow('all'); setQ(e.target.value) }} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }}
         placeholder="Search every year: a shop, what was bought, a bill number, an amount" aria-label="Search money and bills" />
       {searching && every && <p className="money-found" role="status">{shown.length === 0 ? `No bill matches “${q.trim()}”.` : <>
         <b>{shown.length} {shown.length === 1 ? 'line' : 'lines'}</b>{sums}{noRate}</>}</p>}
@@ -258,7 +265,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
         <FarmFactsCard settings={settings} />
       </details></>}
 
-      {form && <LineForm m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} />}
+      {form && <LineForm key={form.uid ?? `new-${form.kind}`} m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} />}
 
       <div ref={listEl} className="money-list-top" />
       {pick && !searching && <p className="money-found picked" role="status"><b>{pick.label}</b> · {shown.length} {shown.length === 1 ? 'line' : 'lines'}{sums}{noRate}

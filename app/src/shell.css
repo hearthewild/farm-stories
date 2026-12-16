@@ -3728,6 +3728,17 @@ body.bd-dragging, body.bd-dragging * { cursor: grabbing !important; user-select:
 .ok-list small { color: var(--muted, var(--ink)); opacity: .8; }
 .ok-acts, .ok-back { display: flex; gap: 8px; align-items: center; }
 .ok-back input { font: inherit; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); color: var(--ink); min-width: 280px; }
+.ok-more { justify-self: start; padding: 2px 0; }
+.ok-list .held { flex: 1 1 100%; display: grid; gap: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.held dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 18px; }
+.held dt { font-size: 12.5px; opacity: .75; }
+.held dd { margin: 0; overflow-wrap: anywhere; }
+.held-pics { display: flex; flex-wrap: wrap; gap: 8px; }
+.held-pic { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.held-pic img, .held-pics video { height: 170px; max-width: 100%; border-radius: 10px; display: block; }
+.held-map { position: relative; height: 320px; border-radius: 12px; overflow: hidden; border: 1px solid var(--rule); }
+.held-map .basemaps { position: absolute; top: 10px; left: 10px; z-index: 2; }
+.held-map > div:first-child { position: absolute; inset: 0; }
 .wf-ok { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; }
 .wf-ok > label { display: block; }
 .wf-trust { display: block; margin: 4px 0 0 22px; }

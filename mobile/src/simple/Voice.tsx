@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { Alert, Pressable, Text, View } from 'react-native'
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition'
-import { getLang, LANGS, useT } from '../i18n/index.ts'
+import { getLang, LANGS, moneyIn, useT } from '../i18n/index.ts'
 import type { Palette } from '../theme'
 
 export function VoiceButton({ c, onHeard }: { c: Palette; onHeard: (text: string) => void }) {
@@ -28,7 +28,7 @@ export function VoiceButton({ c, onHeard }: { c: Palette; onHeard: (text: string
     const ok = await ExpoSpeechRecognitionModule.requestPermissionsAsync()
     if (!ok.granted) { Alert.alert(t('voice_failed'), t('voice_permission')); return }
     if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) { Alert.alert(t('voice_failed'), t('voice_none')); return }
-    const lang = LANGS.find((l) => l.code === getLang())?.speech ?? 'en-IN'
+    const lang = speechLang()
     setSaid('')
     setOn(true)
     ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: false, addsPunctuation: false,
@@ -46,6 +46,13 @@ export function VoiceButton({ c, onHeard }: { c: Palette; onHeard: (text: string
       {said ? <Text style={{ fontSize: 15, color: c.muted, fontStyle: 'italic' }}>“{said}”</Text> : null}
     </View>
   )
+}
+
+/** English as it is spoken here (a farmer in Kansas isn't heard as if in Karnataka); the others are India's. */
+function speechLang(): string {
+  const mine = Intl.DateTimeFormat().resolvedOptions().locale ?? ''
+  if (getLang() === 'en' && moneyIn() !== 'INR' && /^en-[A-Z]{2}$/.test(mine)) return mine
+  return LANGS.find((l) => l.code === getLang())?.speech ?? 'en-IN'
 }
 
 async function onDevice(lang: string): Promise<boolean> {

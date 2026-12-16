@@ -5,10 +5,11 @@
 import { Platform, Share } from 'react-native'
 import * as Sharing from 'expo-sharing'
 
-export async function shareFile(uri: string, o: { mimeType: string; UTI: string; title: string }): Promise<void> {
+/** False when the farmer closed the menu without choosing anything (only an iPhone says). */
+export async function shareFile(uri: string, o: { mimeType: string; UTI: string; title: string }): Promise<boolean> {
   if (Platform.OS === 'ios') {
-    await Share.share({ url: uri }, { subject: o.title })
-    return
+    return (await Share.share({ url: uri }, { subject: o.title })).action !== Share.dismissedAction
   }
   if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: o.mimeType, UTI: o.UTI, dialogTitle: o.title })
+  return true      // Android doesn't say whether anything was chosen
 }

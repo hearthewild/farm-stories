@@ -11,6 +11,7 @@
 import { DoneBar } from './ui/DoneBar'
 import { Btn, Chip, Field, metres, noFixWhy, quickFix, steadyFix, type Fix } from './ui/formBits'
 import { PlantForm, keptDraft, newDraft, type PlantDraft } from './screens/PlantHere'
+import { keepAwake } from './ui/keepAwake'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Location from 'expo-location'
@@ -29,6 +30,7 @@ import { useLength } from './ui/useLength'
 import { scaleBar, type Lengths } from './lib/feet'
 import { useT, type Key } from './i18n/index.ts'
 import { useFarmTick } from './simple/bits'
+import { farmCurrency } from './simple/currency'
 import { addShape as liteShape, farmMapData, farmPlace } from './simple/data'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
@@ -108,9 +110,9 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     setFinding(true)
     try {
       const m = me
-      if (m && recent(m, 10000)) return cam.current?.flyTo({ center: [m.lon, m.lat], zoom: 19, duration: 900 })
-      // a position from the last 5 minutes, else wait for the satellites (a phone without a SIM can take a minute or two)
-      const p = await quickFix(300, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
+      if (m && recent(m, 10000) && m.acc <= 50) return cam.current?.flyTo({ center: [m.lon, m.lat], zoom: 19, duration: 900 })
+      // a position from the last 20 seconds, else wait for the satellites (a phone without a SIM can take a minute or two)
+      const p = await quickFix(20, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
       setBusy('')
       setGpsOn((n) => n + 1)
       if (!p) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
@@ -134,6 +136,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const [tool, setTool] = useState<Tool>(null)
   const [pts, setPts] = useState<[number, number][]>([])
   const [worst, setWorst] = useState(0)
+  const [nowAcc, setNowAcc] = useState<number | null>(null)   // how good the GPS is now, while walking
   const [paused, setPaused] = useState(false)
   const [busy, setBusy] = useState('')
   // a plant form left half done (Android closed the app for the camera) comes back as it was
@@ -141,9 +144,13 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     const k = lite ? null : keptDraft()
     return k ? { kind: 'plant', draft: k } : null
   })
+  // it opens over whichever tab the app started on: go to the map with it, where "saved" is said and the plant is shown
+  const [cameBack] = useState(!!form)
+  useEffect(() => { if (!cameBack) return; const w = setTimeout(() => router.navigate('/map'), 50); return () => clearTimeout(w) }, [cameBack])
   // Picking a new plant's spot on the map: the form waits here (with all that was typed) until the spot is tapped.
   const [pickDraft, setPickDraft] = useState<PlantDraft | null>(null)
   const [pickAt, setPickAt] = useState<[number, number] | null>(null)
+  const leaveRef = useRef<(() => void) | null>(null)
   const walkSub = useRef<Location.LocationSubscription | null>(null)
   const pausedRef = useRef(false)
   const [q, setQ] = useState('')
@@ -173,7 +180,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     else cam.current?.flyTo({ center: [p.lon, p.lat], zoom: 15, duration: 900 })
   }
   const typing = (t: string) => { setQ(t); setPlaces(null); setPlaceErr('') }
-  const { show, move, at } = useLocalSearchParams<{ show?: string; move?: string; at?: string }>()   // at: each tap its own, so the same plant can be shown again
+  const { show, move, plant, at } = useLocalSearchParams<{ show?: string; move?: string; plant?: string; at?: string }>()   // at: each tap its own, so the same plant can be shown again
   useEffect(() => { pausedRef.current = paused }, [paused])   // read by the GPS callback, not while drawing
 
   // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet.
@@ -303,6 +310,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const endMove = () => { setMoving(null); setPickAt(null); setTool(null) }
   if (at !== shown) {
     setShown(at)
+    if (plant && !tool && !form && !lite) setForm({ kind: 'plant', draft: keptDraft() ?? newDraft() })   // "Plant here" on Today
     if (show) { setFound(show); setStory(show) }      // "On the map" from a plant's story
     const p = move && !tool ? everyPlant()[move] : undefined
     if (move && p) { setFound(move); setMoving({ uid: move, name: plantName(p), acc: null, how: 'tapped' }); setPickAt(null); setTool('move') }
@@ -313,7 +321,6 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const dotAt = useRef(0)
   const letGo = () => { if (!tool && Date.now() - dotAt.current > 400) setFound(null) }   // the map hears a tap on a dot too
   useFocusEffect(useCallback(() => () => setStory(null), []))
-  useBack(tool === 'move' ? endMove : story && story === found && !tool ? () => { setStory(null); router.push({ pathname: '/plant/[uid]', params: { uid: story } }) } : undefined)
   const openPlant = (e: { nativeEvent: { features: GeoJSON.Feature[] } }) => {
     if (tool) return
     dotAt.current = Date.now()
@@ -342,10 +349,11 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const startWalk = async () => {
     const perm = await Location.requestForegroundPermissionsAsync()
     if (!perm.granted) return Alert.alert(t('map_walk_perm'))
-    setPts([]); setWorst(0); setPaused(false); setTool('walk')
-    walkSub.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 1000, distanceInterval: 2 }, (p) => {
+    setPts([]); setWorst(0); setPaused(false); setNowAcc(null); setTool('walk')
+    walkSub.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, mayShowUserSettingsDialog: false, timeInterval: 1000, distanceInterval: 0 }, (p) => {
       if (pausedRef.current) return
       const acc = p.coords.accuracy ?? 99
+      setNowAcc(Math.round(acc))
       if (acc > 20) return  // too rough to keep
       const pt: [number, number] = [p.coords.longitude, p.coords.latitude]
       if (Platform.OS === 'android') cam.current?.flyTo({ center: pt, duration: 600 })   // the map's own follow uses its slow engine
@@ -355,7 +363,13 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   }
   const stopWalk = () => { walkSub.current?.remove(); walkSub.current = null }
   useEffect(() => stopWalk, [])
-  const cancel = () => { stopWalk(); setTool(null); setPts([]); setForm(null) }
+  const drop = () => { stopWalk(); setTool(null); setPts([]); setForm(null); setNowAcc(null) }
+  // a walk round the farm or a drawn line is work: leaving it asks first
+  const cancel = () => {
+    if (pts.length < 3) return drop()
+    Alert.alert(t('leave_form_q'), undefined, [{ text: t('keep_going'), style: 'cancel' }, { text: t('leave'), style: 'destructive', onPress: drop }])
+  }
+  useEffect(() => (tool === 'walk' ? keepAwake() : undefined), [tool])   // a phone that sleeps in the pocket stops recording
 
   const drawing: FC = useMemo(() => {
     if (pts.length < 1) return empty
@@ -364,7 +378,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     return { type: 'FeatureCollection', features: f }
   }, [pts])
 
-  const plantHere = () => (lite ? lite.addPlant() : setForm({ kind: 'plant', draft: newDraft() }))
+  const plantHere = () => (lite ? lite.addPlant() : setForm({ kind: 'plant', draft: keptDraft() ?? newDraft() }))
   const pickSpot = (d: PlantDraft) => { setPickDraft(d); setPickAt(d.at ? [d.at.lon, d.at.lat] : null); setForm(null); setTool('pick') }
   const backToForm = (at: [number, number] | null) => {
     if (!pickDraft) return
@@ -379,7 +393,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   }, [data])
   const moveHere = async () => {
     setBusy(t('map_finding_you'))
-    const f = await steadyFix(5, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
+    const f = await steadyFix(5, { onWait: (n) => setBusy(t('map_waiting', { s: n })), onBetter: (m) => setBusy(t('gps_better', { m: u.acc(m) })) })
     setBusy('')
     if (!f) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
     setPickAt([f.lon, f.lat]); setMoving((m) => m && { ...m, acc: f.acc, how: 'gps' })
@@ -393,12 +407,13 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   }
   const pointHere = async () => {
     setBusy(t('map_finding_you'))
-    const f = await steadyFix(4, { onWait: (n) => setBusy(t('map_waiting', { s: n })) })
+    const f = await steadyFix(4, { onWait: (n) => setBusy(t('map_waiting', { s: n })), onBetter: (m) => setBusy(t('gps_better', { m: u.acc(m) })) })
     setBusy('')
     if (!f) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
     setForm({ kind: 'point', fix: f })
   }
 
+  useBack(tool === 'move' ? endMove : tool === 'pick' ? () => backToForm(null) : tool ? cancel : story && story === found && !tool ? () => { setStory(null); router.push({ pathname: '/plant/[uid]', params: { uid: story } }) } : undefined, !!tool)
   const saved = (what?: string, at?: [number, number]) => {
     setForm(null); setTool(null); setPts([]); stopWalk(); setFound(null); setTick((n) => n + 1); onSaved()
     setNote(t(lite ? 'map_saved' : 'map_saved_sync', { what: what || t('map_it') }))
@@ -416,7 +431,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           if (tool === 'pick' || tool === 'move') setPickAt(e.nativeEvent.lngLat as [number, number])
           if (tool === 'move') setMoving((m) => m && { ...m, acc: null, how: 'tapped' })
         }}>
-        <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : place ? { center: [place.lon, place.lat], zoom: 17 } : { center: [76.5, 12.5], zoom: 6 }}
+        <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : place ? { center: [place.lon, place.lat], zoom: 17 } : farmCurrency() === 'INR' ? { center: [76.5, 12.5], zoom: 6 } : { center: [10, 20], zoom: 1 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
         <GeoJSONSource id="areas" data={shownData.areas as any}>
           <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['match', ['get', 'layer'], 'land', 0.08, 'irrigation_zone', 0.06, 0.28] }} />
@@ -535,7 +550,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
               style={({ pressed }) => ({ backgroundColor: c.brand, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}>
               <Text style={{ color: c.onBrand, fontSize: 14, fontWeight: '700' }}>{t('map_done')}</Text></Pressable>
           </View>
-          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 4 }}>
             <ShowTick c={c} on={!hide.has(PLANTS)} label={t('map_plants')} n={counts[PLANTS] ?? 0} onPress={() => toggle(PLANTS)} />
             <ShowTick c={c} on={!hide.has(GONE)} label={t('map_dead')} n={counts[GONE] ?? 0} onPress={() => toggle(GONE)} />
             {groups.map((g) => {
@@ -565,7 +580,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
         </View>
       )}
       {key.length > 0 && !tool && !showPick && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Key to the map's dots"
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Key to the map's dots"
           style={{ position: 'absolute', left: 48, right: 72, bottom: panelH + 18, maxHeight: 34 }}
           contentContainerStyle={{ gap: 6, paddingRight: 6, alignItems: 'center' }}>
           {key.map(([k, label, col]) => (
@@ -611,11 +626,12 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           <>
             <Text style={s.panelTitle}>{tool === 'walk' ? t(paused ? 'map_paused' : 'map_walking') : t('map_tapping')}</Text>
             <Text style={s.panelSub}>{t('map_n_points', { n: pts.length })}{pts.length > 1 ? t('map_long', { len: sizeOf(pts, false, u) }) : ''}{pts.length > 2 ? t('map_as_area', { a: sizeOf(pts, true, u, t('map_acres')) }) : ''}{tool === 'walk' && worst ? ` · GPS ±${u.acc(worst)}` : ''}</Text>
+            {tool === 'walk' && !paused && <Text style={s.panelSub}>{nowAcc != null && nowAcc > 20 ? t('map_walk_wait', { m: u.acc(nowAcc) }) : !pts.length ? t('map_finding_you') : t('map_walk_screen')}</Text>}
             <View style={s.row}>
               {tool === 'walk' && <Btn c={c} ghost label={t(paused ? 'map_go_on' : 'map_pause')} onPress={() => setPaused(!paused)} />}
               <Btn c={c} ghost label={t('map_undo')} disabled={!pts.length} onPress={() => setPts((x) => x.slice(0, -1))} />
               <Btn c={c} ghost label={t('cancel')} onPress={cancel} />
-              <Btn c={c} label={t('map_finish')} disabled={pts.length < 2} onPress={() => { stopWalk(); setForm({ kind: 'finish' }) }} />
+              <Btn c={c} label={t('map_finish')} disabled={pts.length < 2} onPress={() => { setPaused(true); setForm({ kind: 'finish' }) }} />
             </View>
           </>
         ) : (
@@ -628,11 +644,11 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
         )}
       </View>
 
-      <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => setForm(null)}>
+      <Modal visible={!!form} transparent animationType="slide" onRequestClose={() => (form?.kind === 'plant' && leaveRef.current ? leaveRef.current() : setForm(null))}>
         <View style={[s.scrim, { paddingBottom: kbH }]}>
           <View style={s.sheet}>
             <DoneBar />
-            {form?.kind === 'plant' && form.draft && <PlantForm c={c} draft={form.draft} where={where} onCancel={() => setForm(null)} onSave={saved} onPick={pickSpot} />}
+            {form?.kind === 'plant' && form.draft && <PlantForm c={c} draft={form.draft} where={where} leaveRef={leaveRef} onCancel={() => setForm(null)} onSave={saved} onPick={pickSpot} />}
             {form?.kind === 'point' && form.fix && <ShapeForm c={c} lite={!!lite} tbl="spots" geometry={{ type: 'Point', coordinates: [form.fix.lon, form.fix.lat] }} acc={form.fix.acc} how="gps" onCancel={() => setForm(null)} onSave={saved} />}
             {form?.kind === 'finish' && <ShapeForm c={c} lite={!!lite} tbl={pts.length > 2 ? 'areas' : 'lines'} canSwitch={pts.length > 2} pts={pts} acc={worst || null} how={tool === 'walk' ? 'walked' : 'tapped'} onCancel={() => setForm(null)} onSave={saved} />}
           </View>
@@ -674,7 +690,8 @@ function ShapeForm({ c, lite, tbl: start, canSwitch, pts, geometry, acc, how, on
     onSave(name.trim() || kind, g.type === 'Point' ? (g.coordinates as [number, number]) : undefined)
   }
   return (
-    <ScrollView {...kb.scroll} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+    <View style={{ flexShrink: 1 }}>
+    <ScrollView {...kb.scroll} style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
       <Text style={{ fontFamily: TITLE, fontSize: 24, color: c.ink }}>{t(tbl === 'spots' ? 'map_what_here' : tbl === 'areas' ? 'map_save_area' : 'map_save_line')}</Text>
       {pts && <Text style={{ color: c.muted }}>{sizeOf(pts, tbl === 'areas', u, t('map_acres'))}{acc ? ` · GPS ±${u.acc(acc)}` : ''}</Text>}
       {canSwitch && (
@@ -686,8 +703,9 @@ function ShapeForm({ c, lite, tbl: start, canSwitch, pts, geometry, acc, how, on
       </View>
       <Field c={c} label={t('map_name_opt')} value={name} onChangeText={setName} placeholder={t(tbl === 'areas' ? 'map_ph_area' : tbl === 'lines' ? 'map_ph_line' : 'map_ph_spot')} onFocus={kb.focus} />
       <Field c={c} label={t('map_note')} value={notes} onChangeText={setNotes} multiline onFocus={kb.focus} />
-      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label={t('map_back')} onPress={onCancel} /><Btn c={c} label={t('save')} onPress={save} /></View>
     </ScrollView>
+      <View style={{ flexDirection: 'row', gap: 10 }}><Btn c={c} ghost label={t('map_back')} onPress={onCancel} /><Btn c={c} label={t('save')} onPress={save} /></View>
+    </View>
   )
 }
 

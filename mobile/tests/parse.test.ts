@@ -46,3 +46,18 @@ test('a typed GPS point is read, and nonsense is not', async () => {
   assert.equal(parseSpot('hello'), null)
   assert.equal(parseSpot('95, 77'), null)
 })
+
+test('numbers said half in digits, and days that are not money', () => {
+  const n = (s: string) => numbers(s).map((x) => x.n)
+  assert.deepEqual(n('2 thousand 500'), [2500])
+  assert.deepEqual(n('1 lakh 20 thousand'), [120000])
+  assert.deepEqual(n('120 18000'), [120, 18000])
+  assert.deepEqual(n('2 हज़ार 500'), [2500])
+  const a = parseSpoken('Ravi 2 days weeding', ctx)
+  assert.equal(a.days, 2); assert.equal(a.amount, undefined); assert.equal(a.task, 'weeding')
+  const b = parseSpoken('Ravi six hundred two days', ctx)
+  assert.equal(b.amount, 600); assert.equal(b.days, 2)
+  const d = parseSpoken('ರವಿ 3 ದಿನ 1800', ctx)
+  assert.equal(d.days, 3); assert.equal(d.amount, 1800)
+  assert.equal(parseSpoken('sold 40 kg tomatoes for 120 dollars').amount, 120)
+})

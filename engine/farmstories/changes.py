@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import ids as _ids
 
 BLOB = "\x01b:"
-SKIP = {"change_actions", "change_rows", "import_runs"}
+SKIP = {"change_actions", "change_rows", "import_runs", "phone_came"}
 # farm_meta keys never logged: secrets, and what the app keeps for itself (caches, sync marks, problems).
 META_SKIP = ("%password%", "%secret%", "%token%", "%synced%", "%problem%", "%status%", "%checked%", "%_state",
              "wx_now", "wx_fc", "wx_history", "land_total_ha", "inspection_alerts", "solar_imports", "schema_version", "sync_code", "computer_code", "station_upload_key", "station_upload_made", "station_uploader",

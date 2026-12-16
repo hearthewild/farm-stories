@@ -56,7 +56,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   )
   useEffect(() => {
     if (!live) return
-    getBoards(settings).then(setBoards).catch(() => setBoards(null))
+    getBoards(settings).then(setBoards).catch(() => undefined)   // a missed look keeps the page as it is
   }, [settings, live, data])
 
   const [nature, setNature] = useState<NatureOverview | null>(null)
@@ -256,7 +256,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
 
   return (
     <div className="page home">
-      <WaitingForOk settings={settings} live={live} stamp={data} />
+      <WaitingForOk settings={settings} live={live} data={data} />
       <WhereIsFarm settings={settings} live={live} onMap={() => go('map')} />
       {live && boards
         ? (screen === 'phone'
@@ -407,7 +407,7 @@ function WeekWork({ settings, go }: { settings: Settings; go: (v: 'planner') => 
   useEffect(() => { load() }, [settings]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!b) return err ? null : null
   const today = b.today
-  const end = (() => { const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() + 6); return d.toISOString().slice(0, 10) })()
+  const end = (() => { const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() + 6); return localDay(d) })()
   const due = b.tasks.filter((t) => t.status === 'open' && t.due && t.due <= end)
   const shown = due.slice(0, 6)
   const list = (t: Task) => b.lists.find((l) => l.uid === t.list_uid)

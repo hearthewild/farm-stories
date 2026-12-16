@@ -29,7 +29,7 @@ export function Screen({ title, children }: { title: string; children: ReactNode
       <View style={[s.top, { justifyContent: 'space-between' }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, marginRight: 8 }}>
           <View style={s.mark}><Text style={[s.markText, { color: '#f2a93b' }]}>❦</Text></View>
-          <Text style={[s.h1, { flexShrink: 1 }, getLang() !== 'en' && { fontFamily: undefined }]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
+          <Text style={[s.h1, { flexShrink: 1 }, getLang() !== 'en' && { fontFamily: undefined }]} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{title}</Text>
           <Pressable onPress={press} onLongPress={() => router.navigate('/sync')} hitSlop={8} accessibilityRole="button"
             accessibilityLabel={t('pill_say', { reach: t(live ? 'reach_in' : 'reach_out'), ago: ago(st.at) })}
             style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: c.wash, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, flexShrink: 0 }, pressed && { opacity: 0.6 }]}>

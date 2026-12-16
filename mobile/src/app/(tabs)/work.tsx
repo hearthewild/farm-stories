@@ -7,3 +7,5 @@ export default function Work() {
   const t = useT()
   return <Screen title={t('tab_work')}><NeedsFarm><WorkScreen /></NeedsFarm></Screen>
 }
+
+export { Broken as ErrorBoundary } from '../../ui/Broken'

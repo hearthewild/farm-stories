@@ -9,7 +9,7 @@ import { meta } from '../farm/store'
 import { pairing } from '../lib/live'
 import { call } from '../sync'
 import { steadyFix } from '../ui/formBits'
-import { useT } from '../i18n/index.ts'
+import { dateIn, useT } from '../i18n/index.ts'
 import { Button, Card, Input, Title, farmChanged, useLook } from './bits'
 import { parseSpot, type Spot } from './spot.ts'
 
@@ -76,7 +76,7 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
   return (
     <Card c={c} tint={settings ? undefined : c.wash}>
       <Title c={c}>📍 {t(settings ? 'where_settings' : 'where_title')}</Title>
-      {settings && <Text style={{ color: place ? c.ink : c.warn, fontWeight: '700' }}>{place ? showPlace(place) + (place.set_on ? ` · ${place.set_on}` : '') : t('where_not_set')}</Text>}
+      {settings && <Text style={{ color: place ? c.ink : c.warn, fontWeight: '700' }}>{place ? showPlace(place) + (place.set_on ? ` · ${dateIn(place.set_on, { day: 'numeric', month: 'short', year: 'numeric' })}` : '') : t('where_not_set')}</Text>}
       <Text style={{ color: settings ? c.muted : c.ink }}>{t(advanced ? 'where_hint_pc' : 'where_hint')}</Text>
       <Button c={c} label={busy ? t('working') : t('where_here')} onPress={here} disabled={busy} />
       <Input c={c} value={text} onChangeText={setText} placeholder={t('where_type')} autoCorrect={false} keyboardType="numbers-and-punctuation" />

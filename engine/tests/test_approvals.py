@@ -93,6 +93,30 @@ class ApprovalsTest(unittest.TestCase):
             con.close()
         self.assertTrue(os.path.exists(os.path.join(self.tmp.name, path)))
 
+    def test_the_owner_sees_the_photo_and_what_was_entered_before_deciding(self):
+        self.turn_on()
+        self.ask("/sync/shapes", body={"device_uid": PHONE, "shapes": [], "plants": [{**self.plant(), "variety": "Long", "notes": "By the wall"}]})
+        self.ask("/sync/events", body={"device_uid": PHONE, "events": [
+            {"uid": "evt-0001-aaaa", "at": "2026-12-15T12:00:00Z", "kind": "observation", "subject_uid": "plant-0001-aaaa",
+             "media": [{"uid": "pic-0001-aaaa", "ext": "jpg"}]}]})
+        self.ask("/sync/media/pic-0001-aaaa.jpg", raw=b"\xff\xd8 a plant", method="PUT")
+        e = self.ask("/approvals", device=BOSS)[1]["waiting"][0]
+        self.assertEqual((e["body"]["variety"], e["body"]["notes"], e["body"]["lat"]), ("Long", "By the wall", 15.5))
+        self.assertNotIn("file", e["media"][0])
+        path = "/approvals/plant-0001-aaaa/photo/"
+
+        def get(name, device):
+            req = urllib.request.Request(self.base + path + name, headers={"X-Farm-Code": CODE, "X-Device": device, "X-Device-Kind": "phone"})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    return r.status, r.headers["Content-Type"], r.read()
+            except urllib.error.HTTPError as x:
+                return x.code, None, b""
+        self.assertEqual(get(e["media"][0]["name"], BOSS), (200, "image/jpeg", b"\xff\xd8 a plant"))
+        self.assertEqual(get(e["media"][0]["name"], PHONE)[0], 403)
+        self.assertEqual(get("..%2F..%2Ffarm.gpkg", BOSS)[0], 404)
+        self.assertEqual(get("other.jpg", BOSS)[0], 404)
+
     def test_a_plant_sent_back(self):
         self.turn_on()
         self.ask("/sync/shapes", body={"device_uid": PHONE, "plants": [self.plant()]})

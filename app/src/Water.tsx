@@ -103,8 +103,9 @@ function WaterMap({ data, settings, w, terr, cset, own, show, draft, setDraft, s
   const srcRef = useRef(sources)
   srcRef.current = sources
 
+  const ready = !!data       // made once: a sync while something is being drawn keeps the map where it is
   useEffect(() => {
-    if (!el.current || !data) return
+    if (!el.current || !ready) return
     const m = new maplibregl.Map({ container: el.current, style: { version: 8, sources: {}, layers: [] }, attributionControl: { compact: true } })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     const scale = new maplibregl.ScaleControl({ unit: 'metric' })
@@ -125,7 +126,7 @@ function WaterMap({ data, settings, w, terr, cset, own, show, draft, setDraft, s
     m.on('dblclick', (e) => { if (draftRef.current) e.preventDefault() })
     setMap(m)
     return () => { m.remove(); setMap(null) }
-  }, [data])
+  }, [ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!map || !data) return
@@ -257,6 +258,7 @@ function Bars({ values, labels, unit, hi }: { values: number[]; labels: string[]
 }
 
 function WorkCard({ x, settings, onChanged, onClose }: { x: WaterWork; settings: Settings; onChanged: () => void; onClose: () => void }) {
+  const ft = useUnits().length === 'ft'     // sizes are kept in metres; shown and typed as chosen in Settings
   const [err, setErr] = useState('')
   const [lvl, setLvl] = useState('')
   const save = (b: Record<string, unknown>) => saveWork(settings, { uid: x.uid, ...b }).then(onChanged).catch((e: Error) => setErr(e.message))
@@ -281,12 +283,15 @@ function WorkCard({ x, settings, onChanged, onClose }: { x: WaterWork; settings:
         <label className="w-field">Built on <input type="date" defaultValue={x.built_on?.slice(0, 10) ?? ''} onBlur={(e) => save({ built_on: e.target.value })} /></label>
       )}
       <div className="w-sizes">
-        {sizes.map(([k, label]) => (
-          <label key={k} className="w-field">{label}
-            <input type="number" min="0" step="any" defaultValue={(x.attrs[k] as number | undefined) ?? ''} key={x.uid + k + String(x.attrs[k])}
-              onBlur={(e) => String(x.attrs[k] ?? '') !== e.target.value && save({ [k]: e.target.value === '' ? null : Number(e.target.value) })} />
-          </label>
-        ))}
+        {sizes.map(([k, label]) => {
+          const inFeet = ft && k.endsWith('_m'), was = x.attrs[k] as number | undefined
+          const shown = was == null ? '' : String(inFeet ? Math.round(was * 32.8084) / 10 : was)
+          return (
+            <label key={k} className="w-field">{inFeet ? label.replace('(m)', '(ft)') : label}
+              <input type="number" min="0" step="any" defaultValue={shown} key={x.uid + k + shown}
+                onBlur={(e) => shown !== e.target.value && save({ [k]: e.target.value === '' ? null : inFeet ? Math.round((Number(e.target.value) / 3.28084) * 1000) / 1000 : Number(e.target.value) })} />
+            </label>)
+        })}
       </div>
       {x.capacity_l != null && <p className="w-cap"><b>{litres(x.capacity_l)}</b> when full <span className="hint">({x.how})</span></p>}
       {x.capacity_l == null && x.how && <p className="hint">{x.how}</p>}
@@ -296,9 +301,9 @@ function WorkCard({ x, settings, onChanged, onClose }: { x: WaterWork; settings:
       )}
       {['pond', 'well', 'tank', 'bund'].includes(x.kind) && x.state === 'built' && (
         <div className="w-reading">
-          <span>Water level today {last ? <span className="hint">(last: {last.value} m on {last.at.slice(0, 10)})</span> : null}</span>
-          <input type="number" step="0.01" min="0" placeholder="metres of water" value={lvl} onChange={(e) => setLvl(e.target.value)} />
-          <button className="ghost small" disabled={lvl === ''} onClick={() => addWaterReading(settings, x.uid, { metric: 'water_level_m', value: Number(lvl) }).then(() => { setLvl(''); onChanged() }).catch((e: Error) => setErr(e.message))}>Save</button>
+          <span>Water level today {last ? <span className="hint">(last: {ft ? `${Math.round(last.value * 32.8084) / 10} ft` : `${last.value} m`} on {last.at.slice(0, 10)})</span> : null}</span>
+          <input type="number" step="0.01" min="0" placeholder={ft ? 'feet of water' : 'metres of water'} value={lvl} onChange={(e) => setLvl(e.target.value)} />
+          <button className="ghost small" disabled={lvl === ''} onClick={() => addWaterReading(settings, x.uid, { metric: 'water_level_m', value: ft ? Math.round((Number(lvl) / 3.28084) * 1000) / 1000 : Number(lvl) }).then(() => { setLvl(''); onChanged() }).catch((e: Error) => setErr(e.message))}>Save</button>
         </div>
       )}
       <textarea className="w-notes" placeholder="Notes: who dug it, what it cost, how it held in the rains…" defaultValue={x.notes ?? ''} key={x.uid + 'n'} onBlur={(e) => e.target.value !== (x.notes ?? '') && save({ notes: e.target.value })} />
@@ -403,11 +408,11 @@ export function WaterPage({ settings, live, data }: { settings: Settings; live: 
   }
   const setting = (b: Record<string, unknown>) => saveWaterSettings(settings, b).then(load).catch((e: Error) => setErr(e.message))
 
+  const u = fmt(useUnits())
   if (!live) return <div className="page"><p className="hint">Connect to the farm computer to plan water.</p></div>
   const selected = w?.works.find((x) => x.uid === sel) ?? null
   const ws = w?.watering
   const bt = ws?.by_temperature   // the same plan from temperature alone, shown beside it
-  const u = fmt(useUnits())
   const byState = (s: WaterState) => (w?.works ?? []).filter((x) => x.kind !== 'roof' && x.state === s)
 
   return (

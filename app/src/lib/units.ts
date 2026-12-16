@@ -102,7 +102,7 @@ export function land(m2: number, unit: Land): string {
 /** The same size in every unit, for a tooltip or the shape panel. */
 export const landAll = (m2: number) => LAND_UNITS.map((x) => land(m2, x.key))
 /** A worker's change in the farm's own words ("place moved 12 m north") in this computer's lengths; the file says metres. */
-export const said = (line: string, u: Units) => line.replace(/(moved )([\d.]+) m\b/g, (_, w, v) => w + fmt(u).len(Number(v)))
+export const said = (line: string, u: Units) => line.replace(/^([\d.]+) m(?= tall)/, (_, v) => fmt(u).len(Number(v))).replace(/(moved )([\d.]+) m\b/g, (_, w, v) => w + fmt(u).len(Number(v)))
 /** A map's scale bar in this computer's lengths, changing with Settings. Returns what stops it listening. */
 export function followScale(scale: { setUnit: (u: 'metric' | 'imperial') => void }): () => void {
   const f = () => scale.setUnit(getUnits().length === 'ft' ? 'imperial' : 'metric')

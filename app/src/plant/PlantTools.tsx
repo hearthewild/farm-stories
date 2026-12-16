@@ -6,7 +6,7 @@ import { addMoment, deletePlant, editPlant, plantsNear, removeMoment, type KindI
 import { fullName } from '../lib/plantName'
 import { KindPicker, useKinds } from './KindPicker'
 import { ask } from '../lib/ask'
-import { useUnits } from '../lib/units'
+import { fmt, useUnits } from '../lib/units'
 import type { Planting, StoryEvent } from '../types'
 import { JOBS } from '../../../shared/storyWords'
 export { JOBS, describeChanges } from '../../../shared/storyWords'
@@ -15,7 +15,7 @@ export { JOBS, describeChanges } from '../../../shared/storyWords'
 const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }
 const niceDay = (d: string) => new Date(d.slice(0, 10) + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 /** A moment's time: now if it's today, else midday on that day (so it sorts within the day it happened). */
-const atFor = (day: string) => day === todayISO() ? new Date().toISOString().replace(/\.\d+Z$/, 'Z') : `${day}T12:00:00Z`
+const atFor = (day: string) => (day === todayISO() ? new Date() : new Date(`${day}T12:00:00`)).toISOString().replace(/\.\d+Z$/, 'Z')   // midday here, not in London
 
 /** A plant's height: centimetres under a metre, else metres; feet and inches for feet. */
 export function heightText(m: number, unit: 'm' | 'ft'): string {
@@ -94,12 +94,15 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
 }) {
   const kinds = useKinds(settings)
   const stressed = p.status === 'alive' && latestHealth(p)?.health === 'Stressed'
-  const start: Draft = {
+  const len = fmt(useUnits()).len
+  // as it was when the form opened: a sync meanwhile brings a new `p`, which must not change what counts as changed
+  const [start] = useState<Draft>(() => ({
     kind: p.common_name ?? p.label ?? '', variety: p.variety ?? '', nickname: p.nickname ?? '', number: p.number != null ? String(p.number) : '',
     count: String(p.count ?? 1), status: stressed ? 'stressed' : p.status, planted_on: p.planted_on ?? '', ended_on: p.ended_on ?? '',
     end_reason: p.end_reason ?? '', source: p.source ?? '', notes: p.notes ?? '', support: p.support_uid ?? '', mother: p.mother_uid ?? '',
     shade_tree: !!p.shade_tree, functions: [...(p.functions ?? [])].sort(), layer: p.canopy_layer ?? '', form: p.growth_form ?? '', native: p.native_status ?? '',
-  }
+  }))
+  const [whoText, setWhoText] = useState(() => splitSource(p.source).who)   // as typed, with the space before the next word
   const [v, setV] = useState(start)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -119,10 +122,10 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
     .filter(([u, x]) => u !== uid && x.status === 'alive' && (x.common_name ?? x.label) === (p.common_name ?? p.label))
     .map(([u, x]) => [u, fullName(x)] as [string, string]).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true })), [plantings, uid, p])
   const supports = useMemo(() => {
-    const xs = near.map((x) => [x.uid, `${x.nickname ? `${x.nickname} (${x.name})` : x.name} · ${x.metres} m${x.climbers ? ` · ${x.climbers} on it` : ''}`] as [string, string])
+    const xs = near.map((x) => [x.uid, `${x.nickname ? `${x.nickname} (${x.name})` : x.name} · ${len(x.metres)}${x.climbers ? ` · ${x.climbers} on it` : ''}`] as [string, string])
     if (v.support && !xs.some(([u]) => u === v.support)) xs.unshift([v.support, plantings[v.support] ? fullName(plantings[v.support]) : (p.support ?? 'its tree')])
     return xs
-  }, [near, v.support, plantings, p.support])
+  }, [near, v.support, plantings, p.support]) // eslint-disable-line react-hooks/exhaustive-deps
   // what the plant list says this kind can usually do: marked among the jobs, as a hint
   const canDo = useMemo(() => {
     const k = v.kind.trim().toLowerCase()
@@ -240,7 +243,7 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
         </div>
         {SOURCE_WHO[splitSource(v.source).kind] && (() => {
           const { kind, who } = splitSource(v.source)
-          return <label className="wide">{SOURCE_WHO[kind][0]}<input value={who} onChange={(e) => set('source', sourceText(kind, e.target.value))} placeholder={SOURCE_WHO[kind][1]} /></label>
+          return <label className="wide">{SOURCE_WHO[kind][0]}<input value={whoText.trim() === who ? whoText : who} onChange={(e) => { setWhoText(e.target.value); set('source', sourceText(kind, e.target.value)) }} placeholder={SOURCE_WHO[kind][1]} /></label>
         })()}
         <label className="wide">A cutting from
           <select value={v.mother} onChange={txt('mother')}>
@@ -255,7 +258,7 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
               <option value="">No tree</option>
               {supports.map(([u, n]) => <option key={u} value={u}>{n}</option>)}
             </select>
-            {climber && !near.length && <small className="pe-note">No tree within 15 m of it on the map.</small>}
+            {climber && !near.length && <small className="pe-note">No tree within {len(15)} of it on the map.</small>}
           </label>
         )}
       </fieldset>

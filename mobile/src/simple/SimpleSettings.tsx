@@ -3,17 +3,21 @@
 import { useState } from 'react'
 import { Alert, Platform, Text, View } from 'react-native'
 import { router } from 'expo-router'
-import { LANGS, getLang, setLang, useT } from '../i18n/index.ts'
+import { LANGS, dayName, getLang, setLang, useT } from '../i18n/index.ts'
 import { hasFarm, mode, paired, setMode, type Mode } from '../farm/phone'
-import { getSetting, setSetting } from '../db'
+import { dayString, getSetting, setSetting } from '../db'
+import { CURRENCIES } from '../lib/currency.ts'
+import { farmCurrency, setCurrency } from './currency'
 import { Button, Card, Chips, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
-import { autoBackup, autoOn, backupFolder, backupNow, canPickFolder, forgetFolder, lastAuto, lastBackup, passphrase, pickBackup, pickFolder, restore, setAuto } from './backup'
+import { autoBackup, autoOn, backupFolder, backupNow, canPickFolder, forgetFolder, lastAuto, lastBackup, makePassphrase, passphrase, pickBackup, pickFolder, restore, setAuto } from './backup'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { askPassphrase, PassphraseAsk, PassphraseSheet } from './Passphrase'
 import { sharePgs } from './pgs'
 import { today } from '../ui/formBits'
 import { setLength, useLength } from '../ui/useLength'
+
+const dayOf = (at: string) => (at ? dayName(dayString(new Date(at))) : '')     // the day here, not in London
 
 export function SimpleSettings() {
   const { c } = useLook()
@@ -64,6 +68,13 @@ export function SimpleSettings() {
         <Title c={c}>📏 {t('units_length')}</Title>
         <Chips c={c} items={[['m', t('units_m')], ['ft', t('units_ft')]]} on={unit} set={setLength} />
       </Card>
+      {m === 'simple' && hasFarm() && !paired() && (
+        <Card c={c}>
+          <Title c={c}>💰 {t('currency')}</Title>
+          <Chips c={c} wrap items={[...new Set([farmCurrency(), ...CURRENCIES])].map((x) => [x, x] as [string, string])} on={farmCurrency()}
+            set={(x) => { if (x !== farmCurrency()) Alert.alert(t('currency_q', { cur: x }), t('currency_hint'), [{ text: t('cancel'), style: 'cancel' }, { text: t('change_it'), onPress: () => { setCurrency(x, true); farmChanged() } }]) }} />
+        </Card>
+      )}
       <Card c={c}>
         <Title c={c}>🧭 {t('mode')}</Title>
         <Chips c={c} items={[['simple', t('mode_simple')], ['advanced', t('mode_advanced')]]} on={m} set={pick} />
@@ -76,29 +87,29 @@ export function SimpleSettings() {
           <Title c={c}>💾 {t('backups')}</Title>
           <Label c={c}>{t('auto_backup')}</Label>
           <Chips c={c} items={[['on', t('on')], ['off', t('off')]]} on={autoOn() ? 'on' : 'off'}
-            set={(v) => { setAuto(v === 'on'); farmChanged(); if (v === 'on') run('auto', () => autoBackup(true)) }} />
+            set={(v) => { setAuto(v === 'on'); if (v === 'on' && !passphrase()) setShow(makePassphrase()); farmChanged(); if (v === 'on') run('auto', () => autoBackup(true)) }} />
           <Text style={{ color: c.muted }}>{autoOn() ? t(Platform.OS === 'ios' ? 'auto_hint_ios' : 'auto_hint_android') : t('auto_off_hint')}</Text>
-          {autoOn() && <Text style={{ color: c.ink }}>{lastAuto() ? t('auto_last', { day: lastAuto()!.slice(0, 10) }) : t('auto_soon')}</Text>}
+          {autoOn() && <Text style={{ color: c.ink }}>{lastAuto() ? t('auto_last', { day: dayOf(lastAuto()!) }) : t('auto_soon')}</Text>}
           {autoOn() && getSetting('auto_backup_error') ? <Text style={{ color: c.warn }}>{t('auto_failed')} {getSetting('auto_backup_error')}</Text> : null}
           {canPickFolder && (
             <>
               <Label c={c}>{t('folder_backup')}</Label>
-              <Text style={{ color: c.muted }}>{backupFolder() ? t('folder_on', { day: (getSetting('last_folder_backup') ?? '').slice(0, 10) }) : t('folder_hint')}</Text>
+              <Text style={{ color: c.muted }}>{backupFolder() ? t('folder_on', { day: dayOf(getSetting('last_folder_backup') ?? '') }) : t('folder_hint')}</Text>
               {backupFolder()
                 ? <Button c={c} ghost label={t('folder_stop')} onPress={() => { forgetFolder(); farmChanged() }} />
                 : <Button c={c} ghost label={busy === 'folder' ? t('working') : t('folder_pick')} disabled={!!busy} onPress={() => run('folder', () => pickFolder())} />}
             </>
           )}
           <Label c={c}>{t('backup_send')}</Label>
-          <Text style={{ color: c.muted }}>{lastBackup() ? t('backup_last', { day: lastBackup()!.slice(0, 10) }) : t('backup_never')}</Text>
-          <Button c={c} label={busy === 'backup' ? t('working') : t('backup_now_photos')} disabled={!!busy} onPress={() => run('backup', () => backupNow())} />
+          <Text style={{ color: c.muted }}>{lastBackup() ? t('backup_last', { day: dayOf(lastBackup()!) }) : t('backup_never')}</Text>
+          <Button c={c} label={busy === 'backup' ? t('working') : t('backup_now_photos')} disabled={!!busy} onPress={() => { if (!passphrase()) return setShow(makePassphrase()); run('backup', () => backupNow()) }} />
           <Text style={{ color: c.muted, fontSize: 13 }}>{t('backup_where')}</Text>
-          <Button c={c} ghost label={t('show_passphrase')} onPress={() => setShow(passphrase())} />
+          <Button c={c} ghost label={t('show_passphrase')} onPress={() => setShow(passphrase() ?? makePassphrase())} />
         </Card>
       )}
       <Card c={c}>
         <Button c={c} ghost label={busy === 'restore' ? t('working') : t('open_backup')} disabled={!!busy} onPress={openBackup} />
-        {hasFarm() && <Button c={c} ghost label={busy === 'pgs' ? t('working') : t('pgs_make', { year: today().slice(0, 4) })} disabled={!!busy}
+        {hasFarm() && farmCurrency() === 'INR' && <Button c={c} ghost label={busy === 'pgs' ? t('working') : t('pgs_make', { year: today().slice(0, 4) })} disabled={!!busy}
           onPress={() => run('pgs', () => sharePgs(today().slice(0, 4)))} />}
       </Card>
       <Card c={c}>

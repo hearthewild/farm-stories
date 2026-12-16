@@ -5,18 +5,18 @@ import { dateIn, getLang, t, timeIn } from './i18n/index.ts'
 import { DONE, DoneBar } from './ui/DoneBar'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import * as ImagePicker from 'expo-image-picker'
-import { Directory, File, Paths } from 'expo-file-system'
 import { TITLE, usePalette, type Palette } from './theme'
 import {
-  dayString, diaryDays, diaryEntries, diaryEntry, diaryStreak, dropDiary, getSetting, localStamp, starDiary, uid, writeDiary,
+  dayString, diaryDays, diaryEntries, diaryEntry, diaryStreak, dropDiary, getSetting, localStamp, starDiary, writeDiary,
   type DiaryEntry,
 } from './db'
 import { clean } from './sync'
-import { cannotSend } from './lib/pick'
+import { chooseShots, dropFile, pendingShot, shoot, type Shot } from './lib/photos'
+import { readDraft, useDraft, writeDraft } from './lib/draft'
+import { useRefresh } from './lib/live'
+import { useBack } from './ui/useBack'
 import { useKeyboardHeight } from './ui/keyboard'
 
-const dir = new Directory(Paths.document, 'journal')
 const ICON: Record<string, string> = {
   Weather: '🌦', Heard: '🎧', Seen: '👁', Planted: '🌱', Lost: '🍂', Work: '🛠', Watered: '💧', Harvest: '🧺', Done: '✅', Biodiversity: '🦋',
 }
@@ -116,11 +116,11 @@ function Photos({ e, computer, big, c }: { e: DiaryEntry; computer: { base: stri
   if (!local.length && !remote.length) return null
   const size = big ? s.photoBig : s.photo
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
       {local.map((p) => <Image key={p.uid} source={{ uri: p.path }} style={size} />)}
       {remote.map((m) => computer
         ? <Image key={m.uid} source={{ uri: `${computer.base}/farm/media/${encodeURIComponent(m.name)}`, headers: { 'X-Farm-Code': computer.code } }} style={size} accessibilityLabel={m.caption ?? t('photo')} />
-        : <View key={m.uid} style={[size, s.photoAway]}><Text style={s.faintSmall}>📷 on the computer</Text></View>)}
+        : <View key={m.uid} style={[size, s.photoAway]}><Text style={s.faintSmall}>📷</Text></View>)}
     </ScrollView>
   )
 }
@@ -165,44 +165,32 @@ function Month({ month, days, day, today, onDay, onMonth, c }: {
 }
 
 // ------------------------------------------------------------------ writing
-type Shot = { uid: string; kind: 'photo' | 'video'; path: string }
+// What is being written is kept on the phone as it changes (lib/draft.ts): another tab, a call or the camera loses nothing.
+type Page = { day: string; text: string; starred: boolean; shots: Shot[]; drop: string[] }
+const draftKey = (entry: string | null) => `journal.${entry ?? 'new'}`
+/** The entry being written when the page was last left: its uid, or null for a new one. */
+type Writing = { entry: string | null; day: string }
+const WRITING = 'journal.open'
 
 function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; startDay: string; onDone: (day: string | null) => void; c: Palette }) {
   const kbH = useKeyboardHeight()   // Android draws edge to edge, so the editor makes its own room (ui/keyboard.ts)
   const s = useMemo(() => styles(c), [c])
   const today = dayString(new Date())
-  const [day, setDay] = useState(entry?.day ?? startDay)
-  const [text, setText] = useState(entry?.text ?? '')
-  const [starred, setStarred] = useState(entry?.starred ?? false)
-  const [shots, setShots] = useState<Shot[]>([])
-  const [drop, setDrop] = useState<string[]>([])
+  const [d, set, forget] = useDraft<Page>(draftKey(entry?.uid ?? null), { day: entry?.day ?? startDay, text: entry?.text ?? '', starred: entry?.starred ?? false, shots: [], drop: [] })
+  const { day, text, starred, shots, drop } = d
+  const setDay = (x: string) => set({ day: x }), setText = (x: string) => set({ text: x })
   const [sel, setSel] = useState({ start: 0, end: 0 })
-  useEffect(() => { if (!dir.exists) dir.create({ intermediates: true }) }, [])
-
-  const keep = (uri: string, video: boolean) => {
-    const id = uid()
-    const ext = (uri.split('?')[0].split('.').pop() || (video ? 'mp4' : 'jpg')).toLowerCase()
-    const dest = new File(dir, `${id}.${ext}`)
-    new File(uri).copy(dest)
-    setShots((x) => [...x, { uid: id, kind: video ? 'video' : 'photo', path: dest.uri }])
-  }
-  const camera = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync()
-    if (!perm.granted) return Alert.alert(t('camera_needed'))
-    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
-    if (!r.canceled) keep(r.assets[0].uri, false)
-  }
-  const gallery = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.8, allowsMultipleSelection: true, selectionLimit: 10 })
-    if (r.canceled) return
-    const no = r.assets.map(cannotSend).filter(Boolean)
-    for (const a of r.assets) if (!cannotSend(a)) keep(a.uri, a.type === 'video')
-    if (no.length) Alert.alert(t('not_added'), [...new Set(no)].join('\n'))
-  }
+  const add = (got: Shot[]) => { if (got.length) set((o) => ({ shots: [...o.shots, ...got] })) }
+  useEffect(() => {
+    writeDraft(WRITING, { entry: entry?.uid ?? null, day: startDay } satisfies Writing)
+    void pendingShot('journal', 'journal').then((m) => { if (m) add([m]) })
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const close = (to: string | null) => { forget(); writeDraft(WRITING, null); onDone(to) }
+  const camera = async () => { const m = await shoot('journal', 'journal'); if (m) add([m]) }
+  const gallery = async () => add(await chooseShots('journal', true))
   // a mark around what is chosen, or a line start ("- ", "- [ ] ") where the cursor is
   const wrap = (m: string) => {
-    const mid = text.slice(sel.start, sel.end) || 'words'
-    setText(text.slice(0, sel.start) + m + mid + m + text.slice(sel.end))
+    setText(text.slice(0, sel.start) + m + text.slice(sel.start, sel.end) + m + text.slice(sel.end))
   }
   const line = (p: string) => {
     const at = text.lastIndexOf('\n', sel.start - 1) + 1
@@ -217,16 +205,17 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
     const when = keepTime && !isNaN(keepTime.getTime()) ? keepTime
       : day === today ? new Date() : new Date(`${day}T20:00:00`)
     const id = writeDiary({ uid: entry?.uid, at: localStamp(when), text, starred, photos: shots, dropPhotos: drop })
-    for (const p of entry?.photos.filter((x) => drop.includes(x.uid)) ?? []) { try { new File(p.path).delete() } catch { /* gone */ } }
-    onDone(diaryEntry(id)?.day ?? day)
+    for (const p of entry?.photos.filter((x) => drop.includes(x.uid)) ?? []) dropFile(p.path)
+    close(diaryEntry(id)?.day ?? day)
   }
   const cancel = () => {
-    if (text === (entry?.text ?? '') && !shots.length && !drop.length) return onDone(null)
+    if (text === (entry?.text ?? '') && !shots.length && !drop.length) return close(null)
     Alert.alert(t('diary_leave_q'), undefined, [
       { text: t('keep_writing'), style: 'cancel' },
-      { text: t('leave'), style: 'destructive', onPress: () => { shots.forEach((x) => { try { new File(x.path).delete() } catch { /* gone */ } }); onDone(null) } },
+      { text: t('leave'), style: 'destructive', onPress: () => { shots.forEach((x) => dropFile(x.path)); close(null) } },
     ])
   }
+  useBack(cancel, true)
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, paddingBottom: Platform.OS === 'android' ? kbH : 0 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -243,7 +232,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
       <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false} contentContainerStyle={s.tools} keyboardShouldPersistTaps="always">
         <Pressable style={s.tool} onPress={camera}><Text style={s.toolText}>{t('diary_photo')}</Text></Pressable>
         <Pressable style={s.tool} onPress={gallery}><Text style={s.toolText}>{t('diary_gallery')}</Text></Pressable>
-        <Pressable style={s.tool} onPress={() => setStarred(!starred)} accessibilityState={{ selected: starred }}><Text style={[s.toolText, starred && { color: '#e5a823' }]}>★</Text></Pressable>
+        <Pressable style={s.tool} onPress={() => set({ starred: !starred })} accessibilityState={{ selected: starred }}><Text style={[s.toolText, starred && { color: '#e5a823' }]}>★</Text></Pressable>
         <Pressable style={s.tool} onPress={() => wrap('**')}><Text style={[s.toolText, { fontWeight: '800' }]}>B</Text></Pressable>
         <Pressable style={s.tool} onPress={() => wrap('*')}><Text style={[s.toolText, { fontStyle: 'italic' }]}>I</Text></Pressable>
         <Pressable style={s.tool} onPress={() => line('- ')}><Text style={s.toolText}>{t('diary_list')}</Text></Pressable>
@@ -258,12 +247,12 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
       <TextInput inputAccessoryViewID={DONE} style={s.write} value={text} onChangeText={setText} multiline autoFocus={!entry} textAlignVertical="top"
         onSelectionChange={(e) => setSel(e.nativeEvent.selection)} placeholder={t('diary_placeholder')} placeholderTextColor={c.faint} />
       {(kept.length > 0 || shots.length > 0 || !!entry?.remote?.media.length) && (
-        <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal style={{ flexGrow: 0 }} contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
           {[...kept, ...shots].map((p) => (
             <View key={p.uid}>
               {p.kind === 'photo' ? <Image source={{ uri: p.path }} style={s.photo} /> : <View style={[s.photo, s.photoAway]}><Text style={s.faintSmall}>🎬</Text></View>}
               <Pressable style={s.x} hitSlop={8} accessibilityLabel={t('photo_out')}
-                onPress={() => (shots.some((x) => x.uid === p.uid) ? setShots(shots.filter((x) => x.uid !== p.uid)) : setDrop([...drop, p.uid]))}>
+                onPress={() => { if (shots.some((x) => x.uid === p.uid)) { dropFile(p.path); set((o) => ({ shots: o.shots.filter((x) => x.uid !== p.uid) })) } else set((o) => ({ drop: [...o.drop, p.uid] })) }}>
                 <Text style={{ color: '#fff', fontSize: 12 }}>✕</Text>
               </Pressable>
             </View>
@@ -278,14 +267,15 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
 // ------------------------------------------------------------------ reading one
 function Reader({ e, computer, onBack, onEdit, onChanged, c }: { e: DiaryEntry; computer: { base: string; code: string } | null; onBack: () => void; onEdit: () => void; onChanged: () => void; c: Palette }) {
   const s = useMemo(() => styles(c), [c])
+  useBack(onBack)
   const del = () => Alert.alert(t(e.kind === 'farm' ? 'diary_del_farm_q' : 'diary_del_q'),
     t(e.pending === 'new' ? 'diary_del_new' : 'diary_del_sync'),
     [{ text: t('keep_it'), style: 'cancel' }, { text: t('delete'), style: 'destructive', onPress: () => {
-      for (const p of dropDiary(e.uid)) { try { new File(p).delete() } catch { /* gone */ } }
+      for (const p of dropDiary(e.uid)) dropFile(p)
       onChanged(); onBack()
     } }])
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
       <View style={s.rowBetween}>
         <Pressable onPress={onBack} hitSlop={10}><Text style={s.link}>{t('back')}</Text></Pressable>
         <View style={{ flexDirection: 'row', gap: 18 }}>
@@ -318,22 +308,28 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
   const today = dayString(new Date())
   const [month, setMonth] = useState(monthOf(today))
   const [day, setDay] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
+  const [saves, setTick] = useState(0)
+  const tick = useRefresh() + saves   // the tab stays open: a sync meanwhile shows by itself
   const [open, setOpen] = useState<string | null>(null)
-  const [edit, setEdit] = useState<{ entry: DiaryEntry | null; day: string } | null>(null)
+  const [edit, setEdit] = useState<{ entry: DiaryEntry | null; day: string } | null>(() => {
+    const w = readDraft<Writing>(WRITING)     // Android closed the app while something was being written: it opens again
+    if (!w || !readDraft(draftKey(w.entry))) return null
+    const e = w.entry ? diaryEntry(w.entry) : null
+    return w.entry && !e ? null : { entry: e, day: w.day }
+  })
   const bump = useCallback(() => { setTick((n) => n + 1); onChanged?.() }, [onChanged])
   const entries = useMemo(() => diaryEntries(month, day), [month, day, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const days = useMemo(() => diaryDays(month), [month, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const streak = useMemo(() => diaryStreak(), [tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const opened = open ? diaryEntry(open) : null
 
-  if (edit) return <Editor entry={edit.entry} startDay={edit.day} c={c} onDone={(d) => { setEdit(null); if (d) { setMonth(monthOf(d)); setOpen(null); bump() } }} />
+  if (edit) return <Editor key={edit.entry?.uid ?? 'new'} entry={edit.entry} startDay={edit.day} c={c} onDone={(d) => { setEdit(null); if (d) { setMonth(monthOf(d)); setOpen(null); bump() } }} />
   if (opened) return <Reader e={opened} computer={computer} c={c} onBack={() => setOpen(null)} onEdit={() => setEdit({ entry: opened, day: opened.day })} onChanged={bump} />
 
   return (
     <>
     <DoneBar />
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       data={entries}
       keyExtractor={(e) => e.uid}
       contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 48 }}

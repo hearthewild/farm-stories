@@ -60,10 +60,9 @@ export async function backupNow(onStep: (s: string) => void = () => {}): Promise
   const name = `FarmStories-${today()}.farmbackup`
   const out = new File(Paths.cache, name)
   if (out.exists) out.delete()
-  out.write(sealed)
+  out.writeSync(sealed)
   onStep('share')
-  await shareFile(out.uri, { mimeType: 'application/octet-stream', UTI: 'public.data', title: name })
-  setSetting('last_backup', new Date().toISOString())
+  if (await shareFile(out.uri, { mimeType: 'application/octet-stream', UTI: 'public.data', title: name })) setSetting('last_backup', new Date().toISOString())
   return sealed.length
 }
 
@@ -99,10 +98,10 @@ export async function autoBackup(force = false): Promise<boolean> {
     if (!autoDir().exists) autoDir().create({ intermediates: true })
     const tmp = new File(Paths.document, 'Backups', AUTO_NAME + '.new')
     if (tmp.exists) tmp.delete()
-    tmp.write(sealed)
+    tmp.writeSync(sealed)
     const f = autoFile()
     if (f.exists) f.delete()
-    tmp.move(f)
+    tmp.moveSync(f)
     setSetting('last_auto_backup', new Date().toISOString())
     setSetting('auto_backup_error', '')
     if (backupFolder()) await toFolder().catch((e) => setSetting('auto_backup_error', 'FOLDER: ' + String((e as Error).message)))
@@ -121,7 +120,7 @@ async function toFolder(): Promise<void> {
   const dir = new Directory(uri)
   for (const x of dir.list()) if (x instanceof File && x.name.startsWith('FarmStories-auto')) x.delete()
   const f = dir.createFile(AUTO_NAME, 'application/octet-stream')
-  f.write(sealed)
+  f.writeSync(sealed)
   setSetting('last_folder_backup', new Date().toISOString())
 }
 
@@ -160,18 +159,20 @@ export async function restore(b: Uint8Array, pass: string): Promise<{ farm: stri
   closeFarm()
   for (const ext of ['', '-wal', '-shm', '-journal']) { const f = new File(farmFile().uri + ext); if (f.exists) f.delete() }
   if (!farmFile().parentDirectory.exists) farmFile().parentDirectory.create({ intermediates: true })
-  farmFile().write(farm.bytes)
+  farmFile().writeSync(farm.bytes)
   for (const p of parts.filter((x) => x.name.startsWith('files/'))) {
     const rel = p.name.slice('files/'.length).split('/').map(decodeURIComponent)
     const f = new File(Paths.document, ...rel)
     const dir = f.parentDirectory
     if (!dir.exists) dir.create({ intermediates: true })
-    if (!f.exists) f.write(p.bytes)
+    if (!f.exists) f.writeSync(p.bytes)
   }
   const d = parts.find((x) => x.name === 'diary.json')
   const n = d ? takeDiary(JSON.parse(new TextDecoder().decode(d.bytes)) as DiaryDump, docRoot()) : 0
   setSetting('backup_pass', tidyPassphrase(pass))
   setSetting('farm_home', 'phone')
+  // an older farm than the last sync's: the next one sends and takes everything, so nothing made in between is missed
+  for (const k of ['farm_pushed', 'farm_pulled']) setSetting(k, '')
   farmChanged()
   return { farm: (about.farm as string) ?? null, diary: n }
 }

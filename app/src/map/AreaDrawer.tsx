@@ -1,5 +1,6 @@
 // The drawer under the map: every area held in the one around it with its size, share and plants (and what is not in
 // any part yet), totals by kind, and a table of whatever the map shows, saved as a spreadsheet or as GeoJSON.
+import { localDay } from '../lib/day'
 import { useEffect, useMemo, useState } from 'react'
 import { land, useUnits, fmt } from '../lib/units'
 import { exportMap, mapAreas, type AreaRow, type AreaTree, type Settings, type ShapeRef } from '../farm'
@@ -49,17 +50,18 @@ export function AreaDrawer({ settings, rev, open, setOpen, onPick, onDraw, onPla
 
   const rows = useMemo(() => {
     const head: Record<What, string[]> = {
-      plants: ['Plant', 'Name', 'Kind', 'Layer', 'Planted', 'Status', 'Crown (m)', 'Needs a look', 'Latitude', 'Longitude'],
-      areas: ['Name', 'Kind', `Size (${u.area === 'acre_cent' ? 'acres' : u.area})`, 'Size (m²)', 'Edge (m)', 'Planned'],
-      lines: ['Name', 'Kind', 'Length (m)', 'Planned'],
+      plants: ['Plant', 'Name', 'Kind', 'Layer', 'Planted', 'Status', `Crown (${u.length})`, 'Needs a look', 'Latitude', 'Longitude'],
+      areas: ['Name', 'Kind', `Size (${u.area === 'acre_cent' ? 'acres' : u.area})`, 'Size (m²)', `Edge (${u.length})`, 'Planned'],
+      lines: ['Name', 'Kind', `Length (${u.length})`, 'Planned'],
       points: ['Name', 'Kind', 'Latitude', 'Longitude'],
     }
+    const lenNum = (m: unknown) => (m == null ? null : u.length === 'ft' ? Math.round(Number(m) * 32.8084) / 10 : Number(m))
     const pt = (x: Feature) => (x.geometry as GeoJSON.Point).coordinates
     const sizeNum = (m2: number) => u.area === 'ha' ? m2 / 10000 : u.area === 'm2' ? m2 : u.area === 'sqft' ? m2 * 10.7639 : m2 / 4046.8564224
     const body: (string | number | null)[][] =
-      what === 'plants' ? shown.plants.map((x) => { const p = x.properties as P; return [`${p.label as string}${p.number != null ? ` #${p.number}` : ''}`, (p.nickname as string) ?? '', (p.species as string) ?? '', (p.canopy_layer as string) ?? '', (p.planted_on as string) ?? '', p.status as string, p.crown_m as number, (p.attention as string) ?? '', +pt(x)[1].toFixed(7), +pt(x)[0].toFixed(7)] })
-        : what === 'areas' ? shown.areas.map((x) => { const p = x.properties as P; const m2 = Number(p.area_m2 ?? 0); return [(p.name as string) ?? '', kindLabel(String(p.layer)), +sizeNum(m2).toFixed(3), Math.round(m2), Math.round(Number(p.perimeter_m ?? 0)), p.planned ? 'yes' : ''] })
-          : what === 'lines' ? shown.lines.map((x) => { const p = x.properties as P; return [(p.name as string) ?? '', kindLabel(String(p.layer)), Math.round(Number(p.length_m ?? 0) * 10) / 10, p.planned ? 'yes' : ''] })
+      what === 'plants' ? shown.plants.map((x) => { const p = x.properties as P; return [`${p.label as string}${p.number != null ? ` #${p.number}` : ''}`, (p.nickname as string) ?? '', (p.species as string) ?? '', (p.canopy_layer as string) ?? '', (p.planted_on as string) ?? '', p.status as string, lenNum(p.crown_m), (p.attention as string) ?? '', +pt(x)[1].toFixed(7), +pt(x)[0].toFixed(7)] })
+        : what === 'areas' ? shown.areas.map((x) => { const p = x.properties as P; const m2 = Number(p.area_m2 ?? 0); return [(p.name as string) ?? '', kindLabel(String(p.layer)), +sizeNum(m2).toFixed(3), Math.round(m2), Math.round(lenNum(p.perimeter_m ?? 0)!), p.planned ? 'yes' : ''] })
+          : what === 'lines' ? shown.lines.map((x) => { const p = x.properties as P; return [(p.name as string) ?? '', kindLabel(String(p.layer)), Math.round(lenNum(p.length_m ?? 0)! * 10) / 10, p.planned ? 'yes' : ''] })
             : shown.points.map((x) => { const p = x.properties as P; return [(p.name as string) ?? '', kindLabel(String(p.layer)), +pt(x)[1].toFixed(7), +pt(x)[0].toFixed(7)] })
     const refs: (ShapeRef | string)[] = what === 'plants' ? shown.plants.map((x) => String((x.properties as P).last_planting_uid))
       : (what === 'areas' ? shown.areas : what === 'lines' ? shown.lines : shown.points).map((x) => ({ table: what === 'points' ? 'spots' : what, uid: String((x.properties as P).uid) }) as ShapeRef)
@@ -69,12 +71,12 @@ export function AreaDrawer({ settings, rev, open, setOpen, onPick, onDraw, onPla
       return sort.up ? c : -c
     })
     return { head: head[what], body: idx.map((i) => body[i]), refs: idx.map((i) => refs[i]) }
-  }, [what, shown, sort, u.area])
+  }, [what, shown, sort, u.area, u.length])
 
   const save = async (ext: 'csv' | 'geojson') => {
     setSaved('')
     try {
-      const day = new Date().toISOString().slice(0, 10)
+      const day = localDay()
       const feats = what === 'plants' ? shown.plants : what === 'areas' ? shown.areas : what === 'lines' ? shown.lines : shown.points
       const text = ext === 'csv' ? csv([rows.head, ...rows.body])
         : JSON.stringify({ type: 'FeatureCollection', features: feats.map((x) => ({ type: 'Feature', geometry: x.geometry, properties: x.properties })) })

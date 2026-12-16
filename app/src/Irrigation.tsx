@@ -1,5 +1,6 @@
 // Watering and pipes: each time a zone or line is watered and for how long, which gives the water used (minutes ×
 // the zone's design flow, or the flow typed in); and the pipelines, valves and zones, planned or built.
+import { fmt, useUnits } from './lib/units'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { addPipe, dropPipe, setPipe, type BookRow, type MapTable, type Settings, type ShapeRef } from './farm'
 import { ask } from './lib/ask'
@@ -19,6 +20,7 @@ type Kind = 'pipe' | 'zone' | 'valve'
 const KIND_WORD: Record<Kind, string> = { pipe: 'pipeline', zone: 'zone', valve: 'valve' }
 
 export function IrrigationPage({ settings, live, onChanged, onShowShape }: { settings: Settings; live: boolean; onChanged?: () => void; onShowShape?: (r: ShapeRef) => void }) {
+  const u = useUnits()
   const [year, setYear] = useState(new Date().getFullYear())
   const { data: w, err, load } = useWork<Irr>(settings, 'irrigation', { from: `${year}-01-01`, to: `${year}-12-31` })
   const places = usePlaces(settings)
@@ -56,7 +58,7 @@ export function IrrigationPage({ settings, live, onChanged, onShowShape }: { set
       <section className="money-top">
         <Tile label={`Water given in ${year}`} value={litres(t.litres)} sub={`${t.runs} watering${t.runs === 1 ? '' : 's'}, ${num(t.hours)} hours`} tone="in" />
         <Tile label="Pump energy" value={`${num(t.pump_kwh)} kWh`} sub="from the pumps' power and hours" />
-        <Tile label="Pipes" value={`${num(P.totals.built_m, 0)} m built`} sub={`${num(P.totals.planned_m, 0)} m planned`} />
+        <Tile label="Pipes" value={`${fmt(u).len(P.totals.built_m)} built`} sub={`${fmt(u).len(P.totals.planned_m)} planned`} />
         {t.no_flow > 0 && <Tile label="No flow known" value={t.no_flow} sub="give these a zone or a flow to count their water" tone="warn" />}
       </section>
       {form && <RecordForm settings={settings} kind="irrigation_runs" fields={fields} places={places} start={form} title={form.uid ? 'Change the watering' : 'A watering'}
@@ -92,7 +94,7 @@ export function IrrigationPage({ settings, live, onChanged, onShowShape }: { set
           onDone={(r, name) => { setPlaced({ kind: adding, name, ref: r }); setAdding(null); load(); onChanged?.() }} />}
         <table className="reg-table"><thead><tr><th>Line</th><th>Pipe</th><th className="n">Length</th><th>Serves</th><th>State</th><th /></tr></thead>
           <tbody>{P.pipes.map((p) => <Fragment key={p.uid}><tr className={edit?.d.uid === p.uid ? 'editing' : ''}><td>{p.name}{p.from ? <small> {p.from} → {p.to}</small> : null} {p.placeholder && toDraw('lines', p.uid)}</td><td>{[p.pipe, p.diameter_mm ? `${p.diameter_mm} mm` : null].filter(Boolean).join(', ')}</td>
-            <td className="n">{num(p.length_m, 0)} m</td><td>{p.serves ?? ''}{p.phase ? <small> phase {p.phase}</small> : null}</td>
+            <td className="n">{p.length_m == null ? '' : fmt(u).len(p.length_m)}</td><td>{p.serves ?? ''}{p.phase ? <small> phase {p.phase}</small> : null}</td>
             <td><button className={`tag state-${p.state}`} onClick={() => toggle(p.uid, p.state)} title="Change">{p.state === 'built' ? 'Built' : 'Planned'}</button></td>
             <td className="ml-act no-print"><button className="ghost small" onClick={() => setEdit({ kind: 'pipe', d: { ...p } })}>Edit</button><button className="ghost small" onClick={() => drop(p.uid, p.name)}>Delete</button></td></tr>
             {edit?.kind === 'pipe' && edit.d.uid === p.uid && <tr className="edit-row"><td colSpan={6}>

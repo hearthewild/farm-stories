@@ -8,11 +8,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { steadyFix, today } from '../ui/formBits'
 import { useLength } from '../ui/useLength'
 import { dayName, useT, type Key } from '../i18n/index.ts'
-import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarmTick, useLook, SheetScroll } from './bits'
+import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarmTick, useLook, SheetScroll, askLeave } from './bits'
 import { MapScreen } from '../MapScreen'
 import { addPlant, addPlantNote, onePlant, plantGone, plantKinds, plantNotes, plantsOf, plotList, type PlantForm, type PlantKind } from './data'
 
 const FORMS: PlantForm[] = ['tree', 'shrub', 'palm', 'climber', 'herb', 'plant']
+const ENDED: Record<string, Key> = { removed: 'plant_removed', finished: 'plant_finished' }
+const endedWord = (status: string): Key => ENDED[status] ?? 'plant_dead'
 const ICON: Record<PlantForm, string> = { tree: '🌳', palm: '🌴', shrub: '🌿', climber: '🍃', herb: '🌱', plant: '🪴' }
 
 export function PlantsScreen() {
@@ -78,7 +80,7 @@ function KindSheet({ kind, onClose }: { kind: PlantKind; onClose: () => void }) 
             {ps.map((p) => (
               <Line key={p.uid} c={c}
                 title={`${p.count > 1 ? `${p.count.toLocaleString()} × ` : ''}${p.label || kind.name}${p.number && p.count === 1 ? ` #${p.number}` : ''}`}
-                sub={[p.day ? dayName(p.day) : '', p.plot ?? '', p.at ? '📍' : '', p.status !== 'alive' ? t(p.status === 'removed' ? 'plant_removed' : 'plant_dead') : ''].filter(Boolean).join(' · ')}
+                sub={[p.day ? dayName(p.day) : '', p.plot ?? '', p.at ? '📍' : '', p.status !== 'alive' ? t(endedWord(p.status)) : ''].filter(Boolean).join(' · ')}
                 onPress={() => setOpen(p.uid)} />
             ))}
           </Card>
@@ -102,6 +104,7 @@ function PlantSheet({ uid, onClose }: { uid: string; onClose: () => void }) {
   const [why, setWhy] = useState('')
   if (!p) return null
   const ns = plantNotes(uid)
+  const leave = () => askLeave(!!(note.trim() || (end && why.trim())), onClose)
   const saveNote = () => {
     if (!note.trim()) { Alert.alert(t('plant_note_empty')); return }
     try { addPlantNote(uid, note, day); setNote('') } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
@@ -110,7 +113,7 @@ function PlantSheet({ uid, onClose }: { uid: string; onClose: () => void }) {
     try { plantGone(uid, day, why, end === 'removed'); setEnd(null); setWhy('') } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={leave}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
         <SheetScroll>
           <Title c={c}>{ICON[p.form]} {p.count > 1 ? `${p.count.toLocaleString()} × ` : ''}{p.label || p.name}{p.number && p.count === 1 ? ` #${p.number}` : ''}</Title>
@@ -119,7 +122,7 @@ function PlantSheet({ uid, onClose }: { uid: string; onClose: () => void }) {
           </Text>
           {p.status !== 'alive' && (
             <Text style={{ color: c.warn, fontSize: 15, fontWeight: '700' }}>
-              {t(p.status === 'removed' ? 'plant_removed' : 'plant_dead')}{p.ended_on ? ` · ${dayName(p.ended_on)}` : ''}{p.why ? ` · ${p.why}` : ''}
+              {t(endedWord(p.status))}{p.ended_on ? ` · ${dayName(p.ended_on)}` : ''}{p.why ? ` · ${p.why}` : ''}
             </Text>
           )}
           <Card c={c}>
@@ -145,7 +148,7 @@ function PlantSheet({ uid, onClose }: { uid: string; onClose: () => void }) {
               <View style={{ flex: 1 }}><Button c={c} danger label={t('save')} onPress={saveEnd} /></View>
             </View>
           </>}
-          <Button c={c} ghost label={t('done_go')} onPress={onClose} />
+          <Button c={c} ghost label={t('done_go')} onPress={leave} />
         </SheetScroll>
       </SafeAreaView>
     </Modal>
@@ -170,6 +173,7 @@ function PlantFormSheet({ onClose }: { onClose: () => void }) {
   const [plot, setPlot] = useState('')
   const [at, setAt] = useState<[number, number] | null>(null)
   const [gps, setGps] = useState('')
+  const [better, setBetter] = useState('')
   const [taking, setTaking] = useState<number | null>(null)   // seconds spent looking, while the GPS box shows
   const [note, setNote] = useState('')
   const stop = useRef(false)
@@ -180,17 +184,17 @@ function PlantFormSheet({ onClose }: { onClose: () => void }) {
   const here = async () => {
     Keyboard.dismiss()
     stop.current = false
-    setGps(''); setTaking(0)
+    setGps(''); setBetter(''); setTaking(0)
     const t0 = Date.now()
     const tick = setInterval(() => setTaking(Math.round((Date.now() - t0) / 1000)), 1000)
     try {
-      const f = await steadyFix(5, { stop })
+      const f = await steadyFix(5, { stop, onBetter: (m) => setBetter(t('gps_better', { m: u.acc(m) })) })
       if (stop.current) return
       if (!f) { setGps(t('where_nofix')); return }
-      setAt([f.lon, f.lat]); setGps(`${t('plant_spot_saved')} · ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)} (±${u.acc(f.acc)})`)
+      setAt([f.lon, f.lat]); setGps(`${t('plant_spot_saved')} · ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)} (±${u.acc(f.acc)})${f.acc > 15 ? `\n${t('gps_rough', { m: u.acc(f.acc) })}` : ''}`)
     } catch (e) { setGps(String((e as Error).message)) } finally { clearInterval(tick); setTaking(null) }
   }
-  const close = () => { stop.current = true; onClose() }
+  const close = () => askLeave(!!(name.trim() || note.trim() || plot.trim() || at), () => { stop.current = true; onClose() })
   const save = () => {
     const n = num(count)
     if (!name.trim()) { Alert.alert(t('plant_say_what')); return }
@@ -205,7 +209,10 @@ function PlantFormSheet({ onClose }: { onClose: () => void }) {
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <SheetScroll>
+        <SheetScroll foot={<>
+            <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={close} /></View>
+            <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
+        </>}>
           <Title c={c}>{t('plant_add')}</Title>
           <Label c={c}>{t('plant_what')}</Label>
           {known.length > 0 && <Chips c={c} wrap items={known.slice(0, 12).map((k) => [k.name, k.name] as [string, string])} on={have?.name ?? null} set={pick} />}
@@ -226,17 +233,13 @@ function PlantFormSheet({ onClose }: { onClose: () => void }) {
           {gps !== '' && <Text style={{ color: at ? c.ink : c.warn }}>{at ? '✓ ' : ''}{gps}</Text>}
           <Label c={c}>{t('plant_note')}</Label>
           <Input c={c} value={note} onChangeText={setNote} placeholder={t('optional')} multiline />
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-            <View style={{ flex: 1 }}><Button c={c} ghost label={t('cancel')} onPress={close} /></View>
-            <View style={{ flex: 1 }}><Button c={c} label={t('save')} onPress={save} /></View>
-          </View>
         </SheetScroll>
         {taking !== null && (
           <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 32 }}>
             <View style={{ backgroundColor: c.card, borderRadius: 18, padding: 24, gap: 14, alignItems: 'center', width: '100%', maxWidth: 360 }}>
               <ActivityIndicator size="large" color={c.brand} />
               <Text style={{ color: c.ink, fontSize: 18, fontWeight: '700', textAlign: 'center' }}>{t('plant_spot_taking')}</Text>
-              <Text style={{ color: c.muted, fontSize: 15, textAlign: 'center' }}>{t('plant_spot_still')}{taking > 3 ? ` · ${taking} s` : ''}</Text>
+              <Text style={{ color: c.muted, fontSize: 15, textAlign: 'center' }}>{better || t('plant_spot_still')}{taking > 3 ? ` · ${taking} s` : ''}</Text>
               <Pressable onPress={() => { stop.current = true; setTaking(null) }} hitSlop={10} accessibilityRole="button">
                 <Text style={{ color: c.brand, fontSize: 16, fontWeight: '700' }}>{t('cancel')}</Text>
               </Pressable>

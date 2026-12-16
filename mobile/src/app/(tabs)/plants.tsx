@@ -7,3 +7,5 @@ export default function Plants() {
   const t = useT()
   return <Screen title={t('tab_plants')}><NeedsFarm><PlantsScreen /></NeedsFarm></Screen>
 }
+
+export { Broken as ErrorBoundary } from '../../ui/Broken'
