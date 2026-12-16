@@ -121,6 +121,13 @@ def _came(con: sqlite3.Connection) -> None:
     """When each row last came from a phone. A phone away from the farm sends what it wrote hours ago: another phone that
     has synced since would otherwise never be told of it, as the row's own stamp is older than its last look."""
     con.execute("CREATE TABLE IF NOT EXISTS phone_came (tbl TEXT NOT NULL, uid TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tbl, uid))")
+    # The stamps of phones whose clock is ahead. Their rows are kept here at the farm's own time instead, so the same row
+    # sent again is known by its first stamp and never overwrites what was changed since.
+    con.execute("CREATE TABLE IF NOT EXISTS phone_ahead (tbl TEXT NOT NULL, row TEXT NOT NULL, stamp TEXT NOT NULL, PRIMARY KEY (tbl, row, stamp))")
+
+
+AHEAD = 5                      # seconds a stamp may be ahead of this computer before the clock it came from is wrong
+MAX_BATCH = 64 * 1024 * 1024   # phones up to 0.9.10 send a big farm back in one piece: more than sync.MAX_JSON
 
 
 def _now() -> str:
@@ -128,9 +135,31 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _later(stamp: Any, seconds: int) -> str:
+    """A stamp some seconds on; one that can't be read as a time stays as it is."""
+    import datetime as dt
+    try:
+        t = dt.datetime.fromisoformat(str(stamp or "").replace("Z", "+00:00"))
+    except ValueError:
+        return str(stamp or "")
+    return (t.astimezone(dt.timezone.utc) + dt.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def restored_id(con: sqlite3.Connection) -> str:
+    """Which restored backup this farm is ('' when none): a phone then sends again what the backup was too old for."""
+    r = con.execute("SELECT value FROM farm_meta WHERE key='restored'").fetchone()
+    try:
+        return str(json.loads(r[0]).get("id") or "") if r and r[0] else ""
+    except (ValueError, AttributeError):
+        return ""
+
+
 def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
     """Every Simple row (and Lite's plant rows) changed at or after `since` (a time stamp), table by table."""
     out: Dict[str, Any] = {}
+    now = _now()
+    if since > _later(now, AHEAD) and not since.startswith("9999"):   # 9999: a phone only asking if this farm shares
+        since = ""   # a wrong clock's stamp, kept by an older phone: what is changed until then would never be sent
     stamp = since
     late = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='phone_came'").fetchone())
     if late and since:
@@ -147,7 +176,9 @@ def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
             g = cols.index("geom") if "geom" in cols else -1
             out[t] = {"cols": cols, "rows": [[_gpkg.blob_to_geojson(v) if i == g and v is not None else v for i, v in enumerate(r)] for r in rows]}
             stamp = max(stamp, max(r[cols.index("updated_at")] for r in rows))
-    return {"since": since, "stamp": stamp, "tables": out, "plants": 2}   # plants: 1 shares Lite's plants, 2 also sends lines and points for its map
+    if out:
+        stamp = min(stamp, now)   # a row stamped by a clock ahead must not hide what is changed here until then
+    return {"since": since, "stamp": stamp, "tables": out, "restored": restored_id(con), "plants": 2}   # plants: 1 shares Lite's plants, 2 also sends lines and points for its map
 
 
 def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
@@ -155,6 +186,8 @@ def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
     n = {"added": 0, "changed": 0, "kept": 0}
     _came(con)
     now = _now()
+    ahead = _later(now, AHEAD)
+    again = got.get("again") is True   # rows the phone had sent before: added where missing
     for t, data in (got.get("tables") or {}).items():
         if t not in TABLES or not isinstance(data, dict):
             continue
@@ -177,6 +210,16 @@ def take(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
                     rec["geom"] = None
                 vals = [rec[c] for c in cols]
             have = con.execute('SELECT updated_at FROM "%s" WHERE uid=?' % t, (rec["uid"],)).fetchone()
+            stamp = str(rec["updated_at"] or "")
+            if have and (stamp > ahead and again or con.execute(
+                    "SELECT 1 FROM phone_ahead WHERE tbl=? AND row=? AND stamp=?", (t, rec["uid"], stamp)).fetchone()):
+                n["kept"] += 1           # the same version as before: what was changed here since stands
+                continue
+            if stamp > ahead and not (have and stamp == have[0]):
+                # the phone's clock is ahead: changed now, as far as anyone can tell
+                con.execute("INSERT OR IGNORE INTO phone_ahead VALUES (?,?,?)", (t, rec["uid"], stamp))
+                rec["updated_at"] = max(now, _later(have[0], 1)) if have else now
+                vals = [rec[c] for c in cols]
             if not have:
                 con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (t, ",".join('"%s"' % c for c in cols), ",".join("?" * len(cols))), vals)
                 n["added"] += 1
@@ -206,7 +249,7 @@ def handle_get(sync: Any, h: Any, where: Any) -> bool:
 def handle_post(sync: Any, h: Any, path: Any) -> bool:
     if path != "/phone/farm":
         return False
-    body = h._json()
+    body = h._json(MAX_BATCH)
     if body is None:
         return True
     try:

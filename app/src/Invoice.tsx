@@ -32,13 +32,15 @@ export type PricedLine = { id: string; service: string; what: string; why: strin
 /** Each job on the farm with what the same work would cost, from the farm's numbers: priced one by one and never added
  *  together, since the ways of counting overlap (Sneha Thapliyal's rule). The birds' watch over the land is
  *  priced as a naturalist's summer and winter surveys would be. */
+/** Nothing to price with yet is "not counted", never "worth 0". */
+const priced = (v: [number, number] | null) => (v && v[1] > 0 ? v : null)
 export function pricedLines(p: Period, f: FarmNumbers): PricedLine[] {
   const wild = p.species
   const rows: PricedLine[] = LINES.map((l) => {
     const members = wild.filter((k) => k.job?.job === l.id).sort((a, b) => b.detections - a.detections || b.times - a.times)
     const here = members.length > 0
     return { id: l.id, service: l.service, what: l.what, why: l.why, method: l.method, members, here,
-      calls: members.reduce((n, k) => n + k.detections, 0), v: here && l.value ? l.value(f) : null }
+      calls: members.reduce((n, k) => n + k.detections, 0), v: priced(here && l.value ? l.value(f) : null) }
   })
   const birds = wild.filter((k) => (k.group ?? '').toLowerCase() === 'aves')
   rows.push({ id: 'watch', service: 'Watching over the land', what: 'a daily health check of the farm', members: birds.slice().sort((a, b) => b.detections - a.detections),
@@ -67,9 +69,12 @@ function Jar({ fill, coins, sym }: { fill: number; coins: boolean; sym: string }
 }
 
 function Num({ label, k, f, set, step = 1, min = 0, hint }: { label: string; k: keyof FarmNumbers; f: FarmNumbers; set: (p: Partial<FarmNumbers>) => void; step?: number; min?: number; hint?: string }) {
+  // what is being typed stays as typed ("", "0."): a 0 put back at once made it impossible to type 0.5
+  const [typed, setTyped] = useState<string | null>(null)
   return (
     <label className="fnum"><span>{label}</span>
-      <input type="number" min={min} step={step} value={f[k]} onChange={(e) => set({ [k]: Math.max(min, +e.target.value || 0) })} />
+      <input type="number" min={min} step={step === 1 ? 'any' : step} value={typed ?? f[k]} onBlur={() => setTyped(null)}
+        onChange={(e) => { setTyped(e.target.value); if (e.target.value !== '') set({ [k]: Math.max(min, +e.target.value || 0) }) }} />
       {hint && <small>{hint}</small>}
     </label>
   )
@@ -83,7 +88,7 @@ function Cost({ label, k, f, set, step, c, tag }: { label: string; k: CostKey; f
     <div className="fnum from-books"><span>{label}</span><b>{inr(src.value)}</b>
       <small><span className="tag how-measured">From {src.bills} bill{src.bills === 1 ? '' : 's'}</span> {src.how}</small></div>
   )
-  return <Num label={label} k={k} f={f} set={set} step={step} hint={`${src?.from === 'typed' ? 'Your own figure' : 'A starter value'} until there are bills ${tag}.`} />
+  return <Num label={label} k={k} f={f} set={set} step={step} hint={f[k] ? `${src?.from === 'typed' ? 'Your own figure' : 'A starter value'} until there are bills ${tag}.` : `Type your own, until there are bills ${tag}.`} />
 }
 
 /** A fact the farm's records give (the land, young trees come up by themselves): shown with where it came from. */

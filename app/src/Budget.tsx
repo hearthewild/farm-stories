@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { Settings } from './farm'
 import { inr } from './lib/money'
-import { num, RecordForm, removeRecord, Tile, usePlaces, useWork, YearPick, type Field } from './Register'
+import { niceDay, num, RecordForm, removeRecord, Tile, usePlaces, useWork, YearPick, type Field } from './Register'
 
 type BRow = { category: string; planned: number; actual: number; left: number; used_pct: number | null; pace: number; state: 'none' | 'ok' | 'pace' | 'over' }
 type Budget = { budgets: { uid: string; name: string; first: string; last: string }[]; categories: { expense: string[]; sale: string[] }
@@ -73,7 +73,7 @@ export function BudgetPage({ settings, live }: { settings: Settings; live: boole
             <Tile label="To watch" value={B.over.length + B.pace.length || 'Nothing'} sub={[...B.over.map((c) => `${c} over`), ...B.pace.map((c) => `${c} on pace to go over`)].join(', ') || 'every category within plan'} tone={B.over.length ? 'warn' : 'ok'} />
           </section>
           <section className="frow two-col">
-            <div className="fcard"><div className="cardhead"><h2 className="serif">Spending</h2><span className="hint">{B.first} to {B.last}</span></div><Lines rows={B.spend_rows} kind="spend" /></div>
+            <div className="fcard"><div className="cardhead"><h2 className="serif">Spending</h2><span className="hint">{niceDay(B.first)} to {niceDay(B.last)}</span></div><Lines rows={B.spend_rows} kind="spend" /></div>
             <div className="fcard"><div className="cardhead"><h2 className="serif">Earning</h2></div><Lines rows={B.earn_rows} kind="earn" />
               <p className="hint">{B.how}</p>
               <button className="ghost small no-print" onClick={() => removeRecord(settings, 'budgets', B.uid, `the budget "${B.name}"`, () => { setUid(undefined); load() })}>Delete this budget</button></div>

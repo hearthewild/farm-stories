@@ -40,7 +40,8 @@ WORKER_OK = [
     ("GET", r"/journal(/.*)?"), ("GET", r"/water"), ("GET", r"/talk"), ("GET", r"/sync/role"),
     ("PUT", r"/plants/[0-9A-Za-z_-]{8,64}"),   # a plant's own details (approvals.PLANT_FIELDS), not its kind's
     ("POST|PUT", r"/sync/(shapes|events)"), ("POST|PUT", r"/sync/media/.+"),
-    ("POST|PUT|DELETE", r"/journal(/.*)?"), ("POST", r"/tasks/[^/]+/done"),
+    ("POST", r"/journal"), ("PUT|DELETE", r"/journal/[0-9a-zA-Z-]{8,64}"),   # only its own: others_entry
+    ("PUT", r"/journal/[0-9a-zA-Z-]{8,64}/media"), ("POST", r"/tasks/[^/]+/done"),
     ("POST", r"/expenses"), ("POST|PUT", r"/expenses/[^/]+/receipt"),
     ("POST", r"/book/(work_days|harvest_lots|irrigation_runs|compost_logs)"),
     ("POST|PUT", r"/book/[a-z_]+/[^/]+/media"),
@@ -122,6 +123,16 @@ def role_of(farm_path: str, device: str) -> str:
 def worker_may(method: str, path: str) -> bool:
     p = path.split("?")[0]
     return any(method in ms and rx.match(p) for ms, rx in _OK)
+
+
+_ENTRY = re.compile(r"^/journal/([0-9a-zA-Z-]{8,64})(/media)?$")
+
+
+def others_entry(con: sqlite3.Connection, method: str, path: str, device: str) -> bool:
+    """Would this change or delete a journal entry another device wrote? (One that isn't there is the route's to answer.)"""
+    m = _ENTRY.match(path) if method in ("PUT", "DELETE") else None
+    r = con.execute("SELECT device_uid FROM journal WHERE uid=?", (m.group(1),)).fetchone() if m else None
+    return bool(r and (r[0] or "") != device)
 
 
 REFUSED = ("This phone is set up as a worker's, so it isn't shown the farm's money or settings. The farm's owner can "

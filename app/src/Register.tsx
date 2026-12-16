@@ -9,7 +9,7 @@ import { formBody } from './lib/formBody'
 import { localDay } from './lib/day'
 
 export type FieldType = 'text' | 'date' | 'time' | 'number' | 'select' | 'bool' | 'area' | 'areas' | 'crop' | 'plants' | 'worker' | 'pump' | 'zone' | 'line' | 'stock' | 'species' | 'mother' | 'notes' | 'group' | 'water'
-export type Field = { key: string; label: string; type?: FieldType; choices?: [string, string][]; wide?: boolean; hint?: string; placeholder?: string; step?: string; required?: boolean; attr?: boolean }
+export type Field = { key: string; label: string; type?: FieldType; choices?: [string, string][]; wide?: boolean; hint?: string; placeholder?: string; step?: string; required?: boolean; attr?: boolean; clears?: string }   // clears: the other box this one stands in for (hours, days)
 
 export const today = () => localDay()
 export const niceDay = (d?: unknown) => d ? new Date(String(d) + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
@@ -17,11 +17,18 @@ export const num = (n: unknown, d = 1) => n == null || n === '' ? '' : Number(n)
 export const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
 
 let placesCache: Promise<Places> | null = null
+let placesOf = '', placesAt = 0        // whose farm they are, and when they were read: never another farm's blocks
 export function usePlaces(settings: Settings, bump = 0): Places | null {
   const [p, setP] = useState<Places | null>(null)
   useEffect(() => {
-    if (bump || !placesCache) placesCache = getWork<Places>(settings, 'places')
-    placesCache.then(setP).catch(() => { placesCache = null })
+    const farm = `${settings.address}|${settings.code}`
+    if (bump || !placesCache || placesOf !== farm || Date.now() - placesAt > 60_000) {
+      placesCache = getWork<Places>(settings, 'places'); placesOf = farm; placesAt = Date.now()
+    }
+    let live = true
+    const mine = placesCache
+    mine.then((x) => { if (live) setP(x) }).catch(() => { if (placesCache === mine) placesCache = null })
+    return () => { live = false }
   }, [settings, bump])
   return p
 }
@@ -62,7 +69,7 @@ function Choice({ f, v, set, places, all, setAll }: { f: Field; v: unknown; set:
     case 'time': return <input type="time" value={s} onChange={(e) => set(e.target.value || null)} />
     case 'number': return <input type="number" step={f.step ?? 'any'} required={f.required} value={s} placeholder={f.placeholder} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
     case 'bool': return <input type="checkbox" checked={v === 1 || v === true} onChange={(e) => set(e.target.checked)} />
-    case 'select': return <select value={s} required={f.required} onChange={(e) => set(e.target.value || null)}>{!f.required && <option value="">Not said</option>}{(f.choices ?? []).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+    case 'select': return <select value={s} required={f.required} onChange={(e) => set(e.target.value || null)}>{(!f.required || !s) && <option value="">{f.required ? 'Choose…' : 'Not said'}</option>}{(f.choices ?? []).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
     case 'area': return opts(places?.areas.map((a) => ({ uid: a.uid, name: `${a.name}${a.ha ? ` (${num(a.ha, 2)} ha)` : ''}` })))
     case 'worker': return opts(places?.workers, 'Someone not on the list')
     case 'pump': return opts(places?.pumps)
@@ -204,7 +211,7 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
         {fields.map((f) => (
           <label key={f.key} className={`${f.wide || f.type === 'notes' ? 'wide' : ''} ${f.type === 'bool' ? 'check' : ''}`}>{f.label}
             {f.type === 'notes' ? <textarea rows={2} value={String(d[f.key] ?? '')} onChange={(e) => set({ [f.key]: e.target.value || null })} />
-              : <Choice f={f} v={d[f.key]} set={(v) => set({ [f.key]: v })} places={places} all={d} setAll={set} />}
+              : <Choice f={f} v={d[f.key]} set={(v) => set({ [f.key]: v, ...(f.clears && v != null ? { [f.clears]: null } : {}) })} places={places} all={d} setAll={set} />}
             {f.hint && <small>{f.hint}</small>}
           </label>
         ))}
@@ -220,8 +227,14 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
 }
 
 export async function removeRecord(settings: Settings, kind: BookKind, uid: string, what: string, then: () => void) {
-  if (await ask(`Delete ${what}? It stays in the farm file, marked deleted.`)) dropBook(settings, kind, uid).then(then)
+  if (await ask(`Delete ${what}? It stays in the farm file, marked deleted.`)) await dropBook(settings, kind, uid).then(then).catch((e: Error) => said(`Not deleted: ${e.message}`))
 }
+
+/** Something the farmer must know, on a card of its own. */
+export const said = (text: string) => ask(text, 'OK').then(() => {})
+/** The record is in the farm and its photo is not. Said, never thrown: the form would stay open, and a second Save
+ *  would add the record again. */
+export const noPhoto = (e: unknown) => said(`Saved, but the photo did not go with it: ${(e as Error).message}\n\nAdd it to the record later.`)
 
 /** A year to look at; with `all`, also "All years" (year 0). */
 export function YearPick({ year, setYear, from = 2019, all }: { year: number; setYear: (y: number) => void; from?: number; all?: boolean }) {

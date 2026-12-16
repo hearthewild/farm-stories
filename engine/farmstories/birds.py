@@ -12,8 +12,9 @@ chosen source is read, and a day written by one source replaces that day from an
 - BirdNET-Pi: its SQLite database (~/BirdNET-Pi/scripts/birds.db, table detections) read with the Pi's own Python,
   opened read-only, over SSH with a key (station.ssh_run). Nothing on the Pi changes.
 
-Threatened species (by species_traits, filled from Hear The Wild when linked) are kept only as unnamed counts, and
-people, dogs, engines and other noises are left out, as with Hear The Wild.
+Threatened species (by species_traits: from Hear The Wild when linked, else looked up on iNaturalist after each read,
+sightings.check_names) are kept only as unnamed counts, and people, dogs, engines and other noises are left out, as
+with Hear The Wild. Until a bird's status is looked up it shows on the farm's own screens only.
 Settings: farm_meta 'birds': {"use": "htw"|"go"|"pi", "go": "<BirdNET-Go address>", "pi": {"host", "user", "key", "db"}}.
 """
 from __future__ import annotations
@@ -89,7 +90,9 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, An
 
 # ------------------------------------------------------------------ writing a day
 def _traits(con: sqlite3.Connection, sci: str) -> Dict[str, Any]:
-    r = con.execute("SELECT traits FROM species_traits WHERE scientific=?", (sci,)).fetchone()
+    # a threatened kind is kept without its name (sightings.hidden_id): that answer wins
+    r = con.execute("SELECT traits FROM species_traits WHERE scientific IN (?, ?) ORDER BY scientific=? DESC",
+                    (sci, _sight.hidden_id(sci), _sight.hidden_id(sci))).fetchone()
     return json.loads(r[0]) if r else {}
 
 
@@ -109,7 +112,6 @@ def write_day(con: sqlite3.Connection, day: str, species: List[Dict[str, Any]], 
                      "events": sum(hours), "max_confidence": sp.get("best"), "traits": tr})
     con.execute("DELETE FROM sound_hours WHERE day=? AND source != ?", (day, source))
     hourly = [{"events": sum(r["hours"][h] for r in rows)} for h in range(24)]
-    # _sound_day also refreshes species_traits from what it is given: pass back what is already kept.
     _sight._sound_day(con, day, {"species": rows, "hourly": hourly}, source)
     now = _sight._now()
     con.execute("UPDATE events SET deleted_at=?, updated_at=? WHERE uid LIKE ? AND deleted_at IS NULL",
@@ -201,6 +203,11 @@ def sync(con: sqlite3.Connection, which: str) -> Dict[str, Any]:
     fn = {"go": go_sync, "pi": pi_sync, "htw": _sight.htw_sync}[which]
     try:
         out = fn(con)
+        if which != "htw":
+            try:
+                _sight.check_names(con)
+            except (OSError, ValueError):     # offline: they stay unnamed outside the farm until the next time
+                pass
         if which == "htw":
             _set(con, "birds_synced_htw", _sight._now())
             _set(con, "birds_problem_htw", "")

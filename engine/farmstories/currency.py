@@ -120,11 +120,21 @@ def rate(con: sqlite3.Connection, day: str, frm: str, to: str) -> Optional[float
 def to_base(con: sqlite3.Connection, amount: float, cur: str, day: str, attrs: Optional[Dict[str, Any]] = None,
             base: Optional[str] = None) -> Optional[float]:
     base = base or settings(con)["base"]
+    if cur == base:        # a rate left from before the bill's currency was corrected must not touch it
+        return round(amount, 2)
     a = attrs or {}
     if a.get("rate") and a.get("rate_to") == base:          # a rate the farmer gave by hand
         return round(amount * float(a["rate"]), 2)
     r = rate(con, day, cur, base)
     return round(amount * r, 2) if r is not None else None
+
+
+def fresh(con: sqlite3.Connection) -> bool:
+    """Nobody has chosen a currency and nothing is written in one yet, so the app may start the farm in its own."""
+    if con.execute("SELECT 1 FROM farm_meta WHERE key='money'").fetchone():
+        return False
+    return not any(con.execute("SELECT 1 FROM %s LIMIT 1" % t).fetchone()
+                   for t in ("expenses", "assets", "workers", "work_days", "stock_items", "budgets", "animal_groups"))
 
 
 def info(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, Any]:
@@ -139,5 +149,5 @@ def info(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, Any]
                 r = rate(con, today, s["base"], s["display"])
         except sqlite3.OperationalError:
             pass
-    return {**s, "rate": r, "rate_day": today if r is not None else None, "currencies": list(ECB),
+    return {**s, "fresh": fresh(con), "rate": r, "rate_day": today if r is not None else None, "currencies": list(ECB),
             "credit": CREDIT if s["display"] != s["base"] else None}

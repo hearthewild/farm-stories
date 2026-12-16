@@ -1,5 +1,6 @@
 // Settings: the look (light, dark or auto, as on the desktop), the farm this phone syncs with, what is on the phone,
 // and about the app.
+import { farmPending } from '../farm/phone'
 import { t } from '../i18n/index.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
@@ -34,7 +35,7 @@ export function SettingsScreen() {
   const address = getSetting('laptop_address')
   const at = getSetting('last_sync_at')
   const p = pendingCount()
-  const waiting = p.events + p.media + mapPending() + diaryPending() + recordsPending()
+  const waiting = p.events + p.media + mapPending() + diaryPending() + recordsPending() + farmPending()
   const pick = (l: Look) => { setL(l); setLook(l) }
   const simple = useMode() === 'simple'
   return (
@@ -76,7 +77,7 @@ export function SettingsScreen() {
           <Badge icon="📱" c={c} />
           <Text style={s.cardTitle}>On this phone</Text>
           <Row s={s} k="Plants and places" v={String(plantCount())} />
-          <Row s={s} k="Waiting for the computer" v={waiting ? `${waiting} (${p.events} records, ${p.media} photos and videos, ${diaryPending()} journal, ${mapPending()} map, ${recordsPending()} harvests, work and money)` : 'Nothing: all sent'} />
+          <Row s={s} k="Waiting for the computer" v={waiting ? `${waiting} (${p.events} records, ${p.media} photos and videos, ${diaryPending()} journal, ${mapPending()} map, ${recordsPending() + farmPending()} harvests, work and money)` : 'Nothing: all sent'} />
           <Text style={s.hint}>Everything stays on this phone until you sync it to your own computer. Nothing goes to the internet.</Text>
         </Rise>}
 

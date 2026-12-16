@@ -137,11 +137,23 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen, takeFirst }: { se
     try {
       const r = await homeTake(settings, folder)
       onChanged()
+      if (failed.length) return   // what the farm refused is only listed here: shown before the farm is opened
       onOpen(r.farm)
       onClose()
     } catch (e) { setErr((e as Error).message) } finally { setBusy('') }
   }
   const p = st.progress
+  const failed = st.outbox.filter((x) => x.state === 'failed')
+  const outbox = (
+    <ol className="copy-outbox">
+      {(st.moved ? failed : st.outbox).map((x) => (
+        <li key={x.id} className={x.state}>
+          <b>{x.label ?? x.path}</b> <small>{when(x.at)}{x.state === 'failed' ? ` · not taken: ${x.error}` : ' · waiting'}</small>
+          {x.state === 'failed' && <button type="button" className="ghost" onClick={async () => {
+            if (await ask('Let this change go? It is in this computer\'s copy only, and will not reach the farm.', 'Let it go')) outboxDrop(settings, x.id).then(onChanged)
+          }}>Let it go</button>}
+        </li>))}
+    </ol>)
   return (
     <div className="scrim" onClick={onClose}>
       <article className="sheet copy-sheet" onClick={(e) => e.stopPropagation()} aria-label="The farm on your server">
@@ -150,6 +162,10 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen, takeFirst }: { se
         {err && <p className="err">{err}</p>}
         {st.moved ? <section>
           <p>This computer is now the farm's home: <code>{st.moved.farm}</code></p>
+          {failed.length > 0 && <>
+            <p className="err">The farm didn't take {failed.length === 1 ? 'this change' : `these ${failed.length} changes`} from this computer. Note {failed.length === 1 ? 'it' : 'them'} down and enter {failed.length === 1 ? 'it' : 'them'} again in the farm:</p>
+            {outbox}
+          </>}
           <button className="solid" onClick={() => { onOpen(st.moved!.farm); onClose() }}>Open it</button>
         </section> : <>
           <section>
@@ -165,15 +181,7 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen, takeFirst }: { se
           <section>
             <h3>Made offline, waiting to be sent</h3>
             {!st.outbox.length && <p className="hint">Nothing waiting.</p>}
-            <ol className="copy-outbox">
-              {st.outbox.map((x) => (
-                <li key={x.id} className={x.state}>
-                  <b>{x.label ?? x.path}</b> <small>{when(x.at)}{x.state === 'failed' ? ` · not taken: ${x.error}` : ' · waiting'}</small>
-                  {x.state === 'failed' && <button type="button" className="ghost" onClick={async () => {
-                    if (await ask('Let this change go? It is in this computer\'s copy only, and will not reach the farm.', 'Let it go')) outboxDrop(settings, x.id).then(onChanged)
-                  }}>Let it go</button>}
-                </li>))}
-            </ol>
+            {outbox}
             <p className="hint">{st.local_first
               ? 'Your everyday changes (records, the map, plants, tasks, money, the journal, undo) are made on this computer at once and sent to the farm behind the scenes, online or offline. Reading papers with AI, imports, settings and backups go to the farm and wait for it.'
               : 'Offline, this computer takes journal entries, work days, harvests and other new records, new plants on the map, photos, papers and vault papers. Changing or deleting what is already there waits for the server.'}</p>
@@ -192,6 +200,7 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen, takeFirst }: { se
                 <ul className="copy-others">{others.map((d) => <li key={d.uid}>{d.name ?? 'A computer'} · {ago(d.last_seen)}</li>)}</ul>
               </>}
               {!st.online && <p className="hint">If another computer has a newer copy, make that one the home instead.</p>}
+              {failed.length > 0 && <p className="err">{failed.length} change{failed.length > 1 ? 's' : ''} from this computer {failed.length > 1 ? 'were' : 'was'} not taken by the farm (the list above) and won't be in it. {failed.length > 1 ? 'They stay' : 'It stays'} listed here after the move.</p>}
               <div className="set-actions">
                 <button className="solid" disabled={!!busy || !st.has_copy} onClick={take}>{busy || 'Choose a folder and make it the home…'}</button>
                 <button className="ghost" onClick={() => setTaking(false)}>Not now</button>

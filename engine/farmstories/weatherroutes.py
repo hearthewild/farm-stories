@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from . import birds as _birds
+from . import counts as _c
 from . import forecast as _forecast
 from . import history as _history
 from . import seasons as _seasons
@@ -74,7 +75,7 @@ def handle_post(sync: Any, h: Any, path: str) -> bool:
         try:
             # a folder of inverter logs and/or Solar Assistant backups, or one backup .zip; the slow
             # decoding runs between short writes, so saves elsewhere don't wait for it
-            h._send(200, _solar.run_import(sync.write, str(body.get("folder") or "")))
+            h._send(200, _solar.run_import(sync.write, str(body.get("folder") or ""), sync.read(_c.farm_tz)))
         except ValueError as ex:
             h._send(400, {"error": str(ex)})
         return True

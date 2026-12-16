@@ -111,7 +111,8 @@ function PlanPanel({ settings, cert, it, onChanged }: { settings: Settings; cert
 function Item({ it, onMark, settings, cert, onChanged }: { it: CertItem; onMark: (status: string, notes?: string) => Promise<void>; settings: Settings; cert: string; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
-  const [notes, setNotes] = useState(it.notes ?? '')
+  const [typed, setTyped] = useState<string | null>(null)   // only what was typed here is sent: the kept notes may have changed since
+  const notes = typed ?? it.notes ?? ''
   const plannable = it.how === 'manual' && it.status !== 'na'
   return (
     <li className={`cert-item st-${it.status}`}>
@@ -130,9 +131,9 @@ function Item({ it, onMark, settings, cert, onChanged }: { it: CertItem; onMark:
         {planOpen && <PlanPanel settings={settings} cert={cert} it={it} onChanged={onChanged} />}
         {open && (
           <div className="ci-edit">
-            <textarea rows={2} placeholder="Notes or where the proof is kept (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea rows={2} placeholder="Notes or where the proof is kept (optional)" value={notes} onChange={(e) => setTyped(e.target.value)} />
             <div className="seg" role="radiogroup" aria-label="Mark this step">
-              {MARKS.map((m) => <button key={m} role="radio" aria-checked={it.status === m} className={it.status === m ? 'on' : ''} onClick={() => onMark(m, notes).then(() => setOpen(false))}>{LABEL[m]}</button>)}
+              {MARKS.map((m) => <button key={m} role="radio" aria-checked={it.status === m} className={it.status === m ? 'on' : ''} onClick={() => onMark(m, typed ?? undefined).then(() => { setTyped(null); setOpen(false) })}>{LABEL[m]}</button>)}
               {it.how === 'auto' && <button onClick={() => onMark('auto').then(() => setOpen(false))}>From records</button>}
             </div>
           </div>
@@ -270,7 +271,7 @@ export function CertsPage({ settings, live, onDiary }: { settings: Settings; liv
     <div className="page certs">
       <section className="certs-head no-print">
         <p className="eyebrow">Certifications</p>
-        <h1 className="hand">{done} of {total} steps done across {d.certs.length} certifications.</h1>
+        <h1 className="hand">{done} of {total} steps done across {d.certs.length} {d.certs.length === 1 ? 'certification' : 'certifications'}.</h1>
         <p className="lede">Each step comes from the standard's own rules. Steps your records can answer are filled in for you; mark the rest yourself.</p>
         <div className="certs-bar">
           <button className="solid" onClick={printPage}>Print the records</button>

@@ -361,6 +361,22 @@ def _bring_back(con: sqlite3.Connection, what: str, uid: str) -> Optional[str]:
     return uid
 
 
+def _sweep(con: sqlite3.Connection, media_dir: str) -> None:
+    """The photos of decided entries stay in the held folder as long as the entry is listed, so an Undo has them again;
+    after that they go. Never one whose entry still waits, or was decided lately."""
+    folder = os.path.join(media_dir, "held")
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=KEEP_DAYS)
+    keep = tuple(r[0] + "-" for r in con.execute("SELECT uid FROM held_entries WHERE state='waiting' OR decided_at >= ?",
+                                                 (old.strftime("%Y-%m-%dT%H:%M:%SZ"),)))
+    try:
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            if not name.startswith(keep) and os.path.getmtime(path) < old.timestamp():
+                os.remove(path)
+    except OSError:   # no folder yet, or a file in use: the next decision looks again
+        pass
+
+
 def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> Dict[str, Any]:
     from . import book as _book, expenses as _exp, talk as _talk
     h = _get(con, uid)
@@ -385,12 +401,7 @@ def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> 
         saved = _shp.plant_here(con, p, h["device"] or "", commit=False)["planting_uid"]
         _plant_moments(con, media_dir, saved, body.get("moments") or [],
                        {m["name"]: m["file"] for m in media}, h["device"] or "")
-        media = []   # moved in with their moments
-        for m in json.loads(h["media"] or "[]"):
-            try:
-                os.remove(os.path.join(media_dir, "held", m["file"]))
-            except OSError:
-                pass
+        media = []   # copied in with their moments
     elif what == "plant_edit":
         from . import plants as _pl
         try:
@@ -413,13 +424,10 @@ def approve(con: sqlite3.Connection, media_dir: str, uid: str, by: str = "") -> 
             _exp.add_receipt(con, media_dir, saved, m["name"], data)
         elif what.startswith("book:"):
             _book.add_media(con, media_dir, what[5:], saved, m["name"], data, m.get("caption"), m.get("taken"))
-        try:
-            os.remove(path)
-        except OSError:
-            pass
     con.execute("UPDATE held_entries SET state='approved', decided_at=?, decided_by=?, saved_as=? WHERE uid=?",
                 (_now(), (by or "")[:80] or None, saved, uid))
     con.commit()
+    _sweep(con, media_dir)
     return state(con)
 
 
@@ -432,14 +440,10 @@ def send_back(con: sqlite3.Connection, media_dir: str, uid: str, reason: str, by
     reason = (reason or "").strip()[:300]
     if not reason:
         raise ValueError("say why, so it can be done again right")
-    for m in json.loads(h["media"] or "[]"):
-        try:
-            os.remove(os.path.join(media_dir, "held", m["file"]))
-        except OSError:
-            pass
     con.execute("UPDATE held_entries SET state='sent_back', reason=?, decided_at=?, decided_by=?, media='[]' WHERE uid=?",
                 (reason, _now(), (by or "")[:80] or None, uid))
     con.commit()
+    _sweep(con, media_dir)
     return state(con)
 
 

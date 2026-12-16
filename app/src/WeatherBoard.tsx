@@ -170,7 +170,7 @@ function Week({ days, today, from, href }: { days: WxFcDay[]; today: string; fro
             <span className="wk-lo">{Math.round(tv(d.t_min))}°</span>
             <span className="wk-rain"><i style={{ height: `${Math.min(100, (d.rain_mm / maxR) * 100)}%` }} /></span>
             <span className="wk-mm">{d.rain_mm < 0.5 ? '–' : `${rv(d.rain_mm).toFixed(rd(d.rain_mm))} ${ru()}`}</span>
-            {d.wind_max_kmh >= 30 && <span className="wk-wind" title="Strongest gust">💨 {d.wind_max_kmh}</span>}
+            {d.wind_max_kmh >= 30 && <span className="wk-wind" title="Strongest gust">💨 {wv(d.wind_max_kmh)}</span>}
           </div>
         ))}
       </div>
@@ -224,7 +224,7 @@ function TempChart({ b }: { b: WxBoard }) {
     <section className="wb-tile wb-temp-c">
       <div className="wb-head"><div className="tile-title">Temperature this year</div>
         <span className={`wb-chip ${diff > 0.7 ? 'hot' : diff < -0.7 ? 'cool' : 'same'}`}>{Math.abs(diff) < 0.7 ? 'About as warm as usual' : `${(Math.abs(diff) * (getUnits().temp === 'F' ? 1.8 : 1)).toFixed(1)}° ${diff > 0 ? 'warmer' : 'cooler'} than usual`}</span></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="wb-chart" role="img" aria-label={`Daily temperature against the usual. Average ${avg.toFixed(1)} degrees, usual ${avgU.toFixed(1)}.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="wb-chart" role="img" aria-label={`Daily temperature against the usual. Average ${tv(avg).toFixed(1)} degrees, usual ${tv(avgU).toFixed(1)}.`}>
         <defs>
           <linearGradient id="tb-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#f2a93b" stopOpacity=".42" /><stop offset="1" stopColor="#7fb8d6" stopOpacity=".38" /></linearGradient>
           <linearGradient id="tb-line" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#c4552b" /><stop offset="1" stopColor="#e09a2a" /></linearGradient>
@@ -275,9 +275,9 @@ function RainCompare({ b }: { b: WxBoard }) {
           <button type="button" className={mode === 'month' ? 'on' : ''} aria-pressed={mode === 'month'} onClick={() => setMode('month')}>Month by month</button>
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="wb-chart wide" role="img" aria-label={`Rain from ${dShort(first)} to ${dShort(last)}: ${Math.round(mine)} millimetres against ${Math.round(avg)} usual.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="wb-chart wide" role="img" aria-label={`Rain from ${dShort(first)} to ${dShort(last)}: ${rv(mine).toFixed(rd(mine))} ${ru()} against ${rv(avg).toFixed(rd(avg))} usual.`}>
         <defs><linearGradient id="rc-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#38a3d8" stopOpacity=".55" /><stop offset="1" stopColor="#38a3d8" stopOpacity=".04" /></linearGradient></defs>
-        {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line)" /><text x={L - 7} y={y(v) + 4} textAnchor="end" fontSize="11" fill="var(--faint)">{Math.round(v)}</text></g>)}
+        {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line)" /><text x={L - 7} y={y(v) + 4} textAnchor="end" fontSize="11" fill="var(--faint)">{rv(v).toFixed(getUnits().rain === 'in' && top < 250 ? 1 : 0)}</text></g>)}
         {mode === 'run' ? <>
           <path d={`${line('mine')} L${x(run.length - 1)} ${y(0)} L${x(0)} ${y(0)}Z`} fill="url(#rc-fill)" />
           <path d={line('avg')} fill="none" stroke="#e09a2a" strokeWidth="3" strokeDasharray="7 6" strokeLinecap="round" />
@@ -290,8 +290,8 @@ function RainCompare({ b }: { b: WxBoard }) {
             <g key={r.m}>
               <rect x={cx - bw - 3} y={y(r.mine)} width={bw} height={y(0) - y(r.mine)} rx="6" fill="#1f7fb8"><title>{`${MON[r.m]}: ${rv(r.mine).toFixed(rd(r.mine))} ${ru()}`}</title></rect>
               <rect x={cx + 3} y={y(r.avg)} width={bw} height={y(0) - y(r.avg)} rx="6" fill="#e9b765"><title>{`${MON[r.m]} usual: ${rv(r.avg).toFixed(rd(r.avg))} ${ru()}`}</title></rect>
-              <text x={cx - bw / 2 - 3} y={y(r.mine) - 6} textAnchor="middle" fontSize="12" fontWeight="700" fill="#1f7fb8">{Math.round(r.mine)}</text>
-              <text x={cx + bw / 2 + 3} y={y(r.avg) - 6} textAnchor="middle" fontSize="12" fontWeight="700" fill="#b9700b">{Math.round(r.avg)}</text>
+              <text x={cx - bw / 2 - 3} y={y(r.mine) - 6} textAnchor="middle" fontSize="12" fontWeight="700" fill="#1f7fb8">{getUnits().rain === 'in' ? rv(r.mine).toFixed(rd(r.mine)) : Math.round(r.mine)}</text>
+              <text x={cx + bw / 2 + 3} y={y(r.avg) - 6} textAnchor="middle" fontSize="12" fontWeight="700" fill="#b9700b">{getUnits().rain === 'in' ? rv(r.avg).toFixed(rd(r.avg)) : Math.round(r.avg)}</text>
               <text x={cx} y={H - 8} textAnchor="middle" fontSize="12.5" fill="var(--muted)">{MON[r.m]}{r.n < 26 ? ` (${r.n} days)` : ''}</text>
             </g>
           )
@@ -320,8 +320,8 @@ export function WeatherBoard({ b }: { b: WxBoard }) {
             <div className="tile-title">Right now</div>
             <div className="wb-now"><WeatherIcon symbol={now.symbol ?? 'partlycloudy_day'} size={72} />
               <div><div className="wb-temp">{Math.round(tv(now.t))}°</div><div className="wb-sub">{skyName(now.symbol) ?? ''}{now.feels != null && Math.abs(now.feels - now.t) >= 1 ? ` · feels ${Math.round(tv(now.feels))}°` : ''}</div></div></div>
-            {now.today ? <div className="wb-sub">Today so far: {Math.round(now.today.t_min)}° to {Math.round(now.today.t_max)}°</div>
-              : hiLo && <div className="wb-sub">Next 24 hours: {Math.round(hiLo[1])}° to {Math.round(hiLo[0])}°</div>}
+            {now.today?.t_min != null && now.today.t_max != null ? <div className="wb-sub">Today so far: {Math.round(tv(now.today.t_min))}° to {Math.round(tv(now.today.t_max))}°</div>
+              : hiLo && <div className="wb-sub">Next 24 hours: {Math.round(tv(hiLo[1]))}° to {Math.round(tv(hiLo[0]))}°</div>}
             {hours.length > 3 && <Spark hours={hours} />}
             {now.pressure_hpa != null && <div className="wb-sub" style={{ fontSize: '.8438rem' }}>Pressure {Math.round(now.pressure_hpa)} hPa{now.trend_hpa != null ? `, ${now.trend_hpa > 0.5 ? 'rising' : now.trend_hpa < -0.5 ? 'falling' : 'steady'}` : ''}{now.sunrise && now.sunset ? ` · sun ${now.sunrise.slice(0, 5)} to ${now.sunset.slice(0, 5)}` : ''}</div>}
           </Tile>
@@ -330,7 +330,7 @@ export function WeatherBoard({ b }: { b: WxBoard }) {
           <Tile cls="wb-windt" from={nowFrom}>
             <div className="tile-title">Wind</div>
             <Compass from={now?.wind_from ?? null} speed={wind} />
-            <div className="wb-sub"><b>{windWord(wind)}</b>{now?.wind_from != null && <> from the {compass(now.wind_from)}</>}{now?.gust_ms != null && now.gust_ms * 3.6 > wind + 3 ? `, gusts ${kmh(now.gust_ms)} km/h` : ''}</div>
+            <div className="wb-sub"><b>{windWord(wind)}</b>{now?.wind_from != null && <> from the {compass(now.wind_from)}</>}{now?.gust_ms != null && now.gust_ms * 3.6 > wind + 3 ? `, gusts ${wv(kmh(now.gust_ms))}` : ''}</div>
           </Tile>
         )}
         {(hum != null || b.rain_today) && <WetTile hum={hum} r={b.rain_today} from={b.rain_today?.measured ? 'Your station' : fcFrom} />}

@@ -1,7 +1,7 @@
 import Constants from 'expo-constants'
 import { farmLength } from './ui/useLength'
-import { farmDb, hasFarm, startFarm } from './farm/phone'
-import { changedSince, farmSize, isBare, joinOf, take, type Batch } from './farm/both.ts'
+import { farmDb, farmPending, hasFarm, startFarm } from './farm/phone'
+import { exchange, farmSize, isBare, joinOf, type Batch } from './farm/both.ts'
 import { baseCurrency, meta } from './farm/store'
 import { farmChanged } from './simple/bits'
 import { Platform } from 'react-native'
@@ -62,12 +62,19 @@ function phoneName(): string {
  * many changes it still holds. The name is URI-encoded: a header carries only plain ASCII ("Asha’s iPhone"). */
 export function who(): Record<string, string> {
   const p = pendingCount()
-  const waiting = p.events + p.media + mapPending() + diaryPending() + unsentRecords().length
+  const waiting = p.events + p.media + mapPending() + diaryPending() + unsentRecords().length + farmPending()
   return {
     'X-Device': deviceUid(), 'X-Device-Kind': 'phone', 'X-Waiting': String(waiting),
     'X-Device-Name': encodeURIComponent(phoneName()),
     'X-App-Version': String(Constants.expoConfig?.version ?? ''),
   }
+}
+
+/** How far this phone's clock is ahead of the farm's, in ms: from the time on the farm's last quick answer. */
+let ahead = 0
+function farmClock(date: string | null, asked: number): void {
+  const t = Date.parse(date ?? ''), here = Date.now()
+  if (!isNaN(t) && here >= asked && here - asked < 10000) ahead = Math.round((asked + here) / 2 - (t + 500))
 }
 
 /** `wait` is how long to give the computer, in ms: the whole farm map takes longer from a small server far away. */
@@ -77,7 +84,9 @@ export async function call<T>(base: string, path: string, code: string | null, i
   try {
     const headers: Record<string, string> = { ...(init.headers as Record<string, string>) }
     if (code) { headers['X-Farm-Code'] = code; Object.assign(headers, who()) }
+    const asked = Date.now()
     const r = await fetch(base + path, { ...init, headers, signal: ctrl.signal })
+    farmClock(r.headers.get('date'), asked)
     const text = await r.text()
     let body: any = {}
     try { body = text ? JSON.parse(text) : {} } catch {
@@ -416,11 +425,7 @@ async function takeMoney(base: string, code: string, db: ReturnType<typeof farmD
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
 async function syncFarm(base: string, code: string, farmName: string, onStep: (s: string) => void): Promise<void> {
   onStep('Sharing money, work, harvests and plants…')
-  // Until a computer has said it shares plants and its map (plants: 2), each sync sends and takes everything: a computer
-  // updated later then gets this phone's plants, and this phone gets the plants the computer already had.
-  // Both sides keep what they have and take only newer changes, so sending all again changes nothing else.
-  const whole = getSetting('farm_plants') !== '2'
-  const fetchTheirs = () => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(whole ? '' : getSetting('farm_pulled') ?? '')}`, code, {}, 60000)
+  const pull = (since: string) => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(since)}`, code, {}, 60000)
   try {
     // Two farms (a farm made in Lite, then a computer with another): nothing moves until the owner chooses.
     const own = hasFarm() ? farmDb() : null
@@ -436,18 +441,13 @@ async function syncFarm(base: string, code: string, farmName: string, onStep: (s
       own!.run("UPDATE farm_meta SET value = ? WHERE key = 'farm_name'", [farmName])
     }
     // A phone with no farm yet asks first, so an older computer or a worker's phone never gets an empty farm.
-    const first = j === 'start' ? await fetchTheirs() : null
+    const first = j === 'start' ? await pull('') : null
     if (first) startFarm(farmName || 'My farm')
     setSetting('farm_with', farmName)
     const db = farmDb()
-    const mine = changedSince(db, whole ? '' : getSetting('farm_pushed') ?? '')
-    if (Object.keys(mine.tables).length)
-      await call(base, '/phone/farm', code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mine) }, 60000)
-    setSetting('farm_pushed', mine.stamp)
-    const theirs = first ?? await fetchTheirs()
-    take(db, theirs)
-    setSetting('farm_pulled', theirs.stamp)
-    if (theirs.plants) setSetting('farm_plants', String(theirs.plants))
+    await exchange(db, { get: getSetting, set: setSetting }, {
+      pull, push: (b) => call(base, '/phone/farm', code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }, 60000),
+    }, ahead, first)
     setSetting('farm_shared', 'yes')
     await takePlace(base, code, db)
     await takeMoney(base, code, db)

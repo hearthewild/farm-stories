@@ -8,7 +8,7 @@ import unittest
 import urllib.request
 import uuid
 
-from farmstories import survival
+from farmstories import plants, survival
 from farmstories.importers.qgis_gpkg import import_gpkg
 from farmstories.plants import GONE_REASON
 from tests.helpers import serve
@@ -100,6 +100,32 @@ class SurvivalTest(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+
+    def died_moment(self, uid, at, made, kind="died", attrs="{}"):
+        self.con.execute("INSERT INTO events (uid, created_at, updated_at, at, kind, subject_type, subject_uid, origin, attrs) "
+                         "VALUES (?, ?, ?, ?, ?, 'planting', ?, 'manual', ?)", (uuid.uuid4().hex, made, made, at, kind, uid, attrs))
+
+    def lost(self, uid):
+        r = next(r for r in survival.records(self.con, today=TODAY) if r["uid"] == uid)
+        return r["how"], str(r["lost_on"])
+
+    def test_a_death_put_right_counts_on_its_new_day(self):
+        self.con.execute("UPDATE plantings SET status='dead', planted_on='2018-01-01', ended_on='2022-05-01' WHERE uid=?", (self.oak,))
+        self.died_moment(self.oak, "2022-05-01", "2022-05-01T08:00:00Z")
+        self.con.commit()
+        plants.edit(self.con, self.oak, {"ended_on": "2021-03-04"}, "test")
+        self.con.row_factory = None
+        self.assertEqual(self.lost(self.oak), ("died", "2021-03-04"))
+        at = self.con.execute("SELECT at FROM events WHERE subject_uid=? AND kind='died' AND deleted_at IS NULL", (self.oak,)).fetchall()
+        self.assertEqual(at, [("2021-03-04",)])
+        changed = [json.loads(a)["changes"] for (a,) in self.con.execute("SELECT attrs FROM events WHERE subject_uid=? AND kind='changed'", (self.oak,))]
+        self.assertIn({"ended_on": ["2022-05-01", "2021-03-04"]}, changed)      # its story keeps the day it had
+
+    def test_marked_died_by_mistake_then_taken_out_is_not_a_death(self):
+        self.con.execute("UPDATE plantings SET status='removed', planted_on='2018-01-01', ended_on='2024-02-02', end_reason='Moved' WHERE uid=?", (self.oak,))
+        self.died_moment(self.oak, "2022-05-01", "2022-05-01T08:00:00Z")
+        self.died_moment(self.oak, "2022-05-02", "2022-05-02T08:00:00Z", "changed", '{"changes": {"status": ["dead", "alive"]}}')
+        self.assertEqual(self.lost(self.oak), ("taken out", "2024-02-02"))
 
 if __name__ == "__main__":
     unittest.main()

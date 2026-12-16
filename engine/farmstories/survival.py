@@ -48,8 +48,12 @@ def records(con: sqlite3.Connection, kind: Optional[str] = None, area: Optional[
     for r in con.execute(
             "SELECT p.uid, COALESCE(sp.common_name, sp.scientific_name, p.label, 'Plant') AS kind, sp.canopy_layer, "
             "a.name, p.source, COALESCE(p.count, 1), p.status, p.planted_on, p.created_at, p.ended_on, p.end_reason, "
+            # its death, unless it was put right afterwards (marked died by mistake, then living again)
             "(SELECT min(substr(e.at, 1, 10)) FROM events e WHERE e.subject_type='planting' AND e.subject_uid=p.uid "
-            "  AND e.kind='died' AND e.deleted_at IS NULL), p.updated_at "
+            "  AND e.kind='died' AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM events c "
+            "  WHERE c.subject_type='planting' AND c.subject_uid=p.uid AND c.kind='changed' AND c.deleted_at IS NULL "
+            "  AND json_extract(c.attrs, '$.changes.status[1]') IN ('alive', 'planned') "
+            "  AND (c.created_at > e.created_at OR (c.created_at = e.created_at AND c.fid > e.fid)))), p.updated_at "
             "FROM plantings p LEFT JOIN species sp ON sp.uid=p.species_uid LEFT JOIN areas a ON a.uid=p.area_uid "
             "WHERE p.deleted_at IS NULL AND COALESCE(sp.sensitive, 0)=0 AND p.status IN ('alive', 'dead', 'removed')"):
         uid, k, layer, where, source, n, status, planted_on, created, ended_on, reason, died_on, updated = r
@@ -61,7 +65,8 @@ def records(con: sqlite3.Connection, kind: Optional[str] = None, area: Optional[
         lost_on = None
         if status in ("dead", "removed"):
             how = "died" if status == "dead" or died_on else "not found" if reason == GONE_REASON else "taken out"
-            lost_on = (_day(died_on) if how == "died" else None) or _day(ended_on) or _day(died_on) or _day(updated) \
+            # a dead plant's own day is the one on its card (it can be put right); one taken out later died before that
+            lost_on = (_day(died_on) if how == "died" and status != "dead" else None) or _day(ended_on) or _day(died_on) or _day(updated) \
                 or today
         out.append({"uid": uid, "kind": k, "layer": layer, "area": where, "source": (source or "").strip() or None,
                     "n": max(int(n or 1), 1), "planted": planted, "start": start, "how": how, "lost_on": lost_on,

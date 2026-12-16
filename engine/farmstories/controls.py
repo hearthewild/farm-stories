@@ -7,8 +7,11 @@ never talk to Home Assistant themselves: they ask the farm, which checks, switch
 - farm_meta 'controls': {"url": "http://homeassistant.local:8123", "token": <sealed>} (the token is kept encrypted, the
   same way as the mail password, and never returned by the API).
 - farm_meta 'control_links': {spot uid: "switch.borewell_motor"}: which Home Assistant switch each map spot is.
-- farm_meta 'control_timers': {spot uid: {"until", "minutes", "by", "since"}}: what was switched on, and when it goes
-  off. The engine checks every 15 seconds (tick()); after a restart, anything overdue is switched off at once.
+- farm_meta 'control_timers': {spot uid: {"until", "minutes", "by", "since", "entity"}}: what was switched on, and when
+  it goes off. The engine checks every 15 seconds (tick()); after a restart, anything overdue is switched off at once.
+  It is written before the switch is told to go on ("unsure" until an answer comes), so a lost answer can't leave a
+  valve open without an end; and it stays until the switch itself says it is off ("off_at", "tries", "tried"): an off
+  that isn't confirmed is sent again (_retry_due) and said on the Switches page.
 - farm_meta 'control_log': the last LOG_KEEP starts and stops, with who did it. A valve's run also goes into the
   watering register (irrigation_runs) when it stops, so the water it gave is counted.
 
@@ -18,7 +21,9 @@ answers in its place from farm_meta 'pretend_states', so the demo shows valves, 
 valves are open and rises while the motor runs; soil moisture goes up while its zone is watered and dries slowly.
 
 Watering schedules: farm_meta 'control_schedules' [{uid, spot, at "06:00", minutes (None for a valve: as the
-watering plan says for its zone), every_days, skip_rain, on}], and the day each last ran in 'control_schedule_runs'. tick() starts each one once on its day, at its
+watering plan says for its zone, for this schedule's own days), every_days, skip_rain, on}], and the day each last ran
+in 'control_schedule_runs' (with "<uid>:skip", a day whose time had passed when the schedule was made, and
+"<uid>:tried", the last try that got no answer: tried again each minute within LATE_H). tick() starts each one once on its day, at its
 time by the farm's clock (not more than LATE_H hours late: after a long power cut it is noted as missed, not run in
 the heat of the day), valves before the motor; after RAIN_SKIP_MM of rain in two days it is noted as skipped.
 
@@ -32,6 +37,7 @@ import datetime as dt
 import json
 import re
 import sqlite3
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -46,6 +52,12 @@ READ_ONLY = ("sensor", "binary_sensor")                                   # show
 SERVICES = {"valve": ("open_valve", "close_valve"), "cover": ("open_cover", "close_cover")}
 LINKABLE = ("valve", "borewell", "switch", "sensor", "tank", "equipment", "gate")   # map kinds a switch can be
 ON_STATES = ("on", "open", "opening")
+OFF_STATES = ("off", "closed")         # only these confirm an off: not "closing", "unavailable" or no answer
+NO_STATES = (None, "unavailable", "unknown")
+SETTLE_S = 60                          # a switch may take this long to report what it was told
+CONFIRM_TRIES = 6                      # half-second looks for an off before a switch is disconnected
+QUICK_TRIES = 4                        # see _retry_due
+GIVE_UP_H = 1                          # after this long without a confirmed off, a dead switch may be disconnected
 PRETEND = "pretend:"
 MQTT = ("mqtt://", "mqtts://")         # straight to an MQTT broker, without Home Assistant (mqtt.py)
 LATE_H = 2                             # a schedule more than this many hours late is missed, not run
@@ -58,6 +70,15 @@ Fetch = Callable[[str, str, Dict[str, str], Optional[bytes]], Tuple[int, Any]]
 
 class Unreachable(Exception):
     """Home Assistant couldn't be reached or refused: the words say what to do."""
+
+
+class Refused(Unreachable):
+    """It answered no, or nothing was sent: the switch certainly didn't move. (A plain Unreachable may be a lost
+    answer: the switch may have moved all the same.)"""
+
+
+class NoOpenValve(ValueError):
+    """A motor asked to run against closed pipes."""
 
 
 def _now() -> dt.datetime:
@@ -93,7 +114,7 @@ def _unseal(sealed: Dict[str, str]) -> str:
     try:
         return AESGCM(_mail._key()).decrypt(bytes.fromhex(sealed["nonce"]), bytes.fromhex(sealed["ct"]), _AAD).decode()
     except (InvalidTag, ValueError, KeyError, TypeError) as ex:
-        raise Unreachable("the saved Home Assistant token can't be read on this computer; paste it again in Settings") from ex
+        raise Refused("the saved Home Assistant token can't be read on this computer; paste it again in Settings") from ex
 
 
 def _http(method: str, url: str, headers: Dict[str, str], body: Optional[bytes]) -> Tuple[int, Any]:
@@ -157,20 +178,20 @@ def _pretend(con: sqlite3.Connection, method: str, path: str, body: Any) -> Any:
     if method == "GET" and path.startswith("/api/states/"):
         e = path[len("/api/states/"):]
         if e not in st:
-            raise Unreachable("Home Assistant doesn't know that (%s)" % path)
+            raise Refused("Home Assistant doesn't know that (%s)" % path)
         return {"entity_id": e, **st[e]}
     m = re.fullmatch(r"/api/services/([a-z_]+)/([a-z_]+)", path)
     if method == "POST" and m:
         e = (body or {}).get("entity_id")
         if e not in st:
-            raise Unreachable("Home Assistant doesn't know that (%s)" % e)
+            raise Refused("Home Assistant doesn't know that (%s)" % e)
         svc = m.group(2)
         st[e]["state"] = ("open" if e.startswith("valve.") else "on") if svc in ("turn_on", "open_valve", "open_cover") else (
             "closed" if e.startswith("valve.") else "off")
         st[e]["last_changed"] = _iso(now)
         _put(con, "pretend_states", st)
         return []
-    raise Unreachable("Home Assistant doesn't know that (%s)" % path)
+    raise Refused("Home Assistant doesn't know that (%s)" % path)
 
 
 def pretend(con: sqlite3.Connection, devices: List[Tuple[str, str, str, Dict[str, Any]]]) -> None:
@@ -201,19 +222,21 @@ def _call(con: sqlite3.Connection, method: str, path: str, body: Any = None, fet
         from . import mqtt as _mqtt
         try:
             return _mqtt.call(method, path, body)
+        except _mqtt.NotSent as ex:
+            raise Refused(str(ex)) from ex
         except _mqtt.MqttError as ex:
             raise Unreachable(str(ex)) from ex
     url = (url or s.get("url") or "").rstrip("/")
     if not url or not (token or s.get("token")):
-        raise Unreachable("Home Assistant isn't set up: add its address and a token in Settings › Switches")
+        raise Refused("Home Assistant isn't set up: add its address and a token in Settings › Switches")
     token = token or _unseal(s["token"])
     st, out = (fetch or _http)(method, url + path, {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
                                json.dumps(body).encode() if body is not None else None)
     if st == 401:
-        raise Unreachable("Home Assistant didn't accept the token: make a new long-lived token in Home Assistant "
+        raise Refused("Home Assistant didn't accept the token: make a new long-lived token in Home Assistant "
                           "(your profile › Security) and paste it in Settings")
     if st == 404:
-        raise Unreachable("Home Assistant doesn't know that (%s)" % path)
+        raise Refused("Home Assistant doesn't know that (%s)" % path)
     if st >= 400:
         raise Unreachable("Home Assistant had a problem (%d)" % st)
     return out
@@ -223,6 +246,7 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any], fetch: Optional
     """Save the address and token after checking that Home Assistant answers with them. An empty address turns it off."""
     url = str(body.get("url") or "").strip().rstrip("/")
     if not url:
+        _off_first(con, list(_meta(con, "control_timers", {})), fetch)   # nothing could switch them off afterwards
         con.execute("DELETE FROM farm_meta WHERE key IN ('controls')")
         con.commit()
         return settings(con)
@@ -241,6 +265,8 @@ def save_settings(con: sqlite3.Connection, body: Dict[str, Any], fetch: Optional
     out = _call(con, "GET", "/api/", fetch=fetch, url=url, token=token)
     if not isinstance(out, dict) or "message" not in out:
         raise Unreachable("that address answered, but not as Home Assistant does")
+    if not str(old.get("url") or "").startswith("http"):   # from a broker or pretend switches: other names over there
+        _off_first(con, list(_meta(con, "control_timers", {})), fetch)
     _put(con, "controls", {"url": url, "token": _seal(token)})
     con.commit()
     return settings(con)
@@ -262,6 +288,8 @@ def _save_mqtt(con: sqlite3.Connection, url: str, body: Dict[str, Any]) -> Dict[
         _mqtt.check(url, user or None, pw or None)
     except _mqtt.MqttError as ex:
         raise Unreachable(str(ex)) from ex
+    if not str(old.get("url") or "").startswith(MQTT):
+        _off_first(con, list(_meta(con, "control_timers", {})))
     row: Dict[str, Any] = {"url": url, "user": user}
     if pw:
         row["token"] = _seal(pw)
@@ -296,10 +324,12 @@ def entities(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str
     return {"entities": xs}
 
 
-def _spots(con: sqlite3.Connection, uids: List[str]) -> Dict[str, Dict[str, Any]]:
+def _spots(con: sqlite3.Connection, uids: List[str], gone: bool = False) -> Dict[str, Dict[str, Any]]:
+    """The map's places by uid; with `gone`, also those removed from the map (to switch one off)."""
     if not uids:
         return {}
-    q = "SELECT uid, name, layer, attrs FROM spots WHERE deleted_at IS NULL AND uid IN (%s)" % ",".join("?" * len(uids))
+    q = "SELECT uid, name, layer, attrs FROM spots WHERE %suid IN (%s)" % ("" if gone else "deleted_at IS NULL AND ",
+                                                                                ",".join("?" * len(uids)))
     return {u: {"name": n or l, "layer": l, "attrs": json.loads(a or "{}")} for u, n, l, a in con.execute(q, uids)}
 
 
@@ -325,7 +355,7 @@ def overview(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str
         out["devices"].append({
             "uid": uid, "name": sp["name"], "layer": sp["layer"], "entity": eid, "domain": dom,
             "can_switch": dom in DOMAINS, "timed": sp["layer"] in TIMED,
-            "state": s.get("state") if s else None, "on": bool(s and s.get("state") in ON_STATES),
+            "state": s.get("state") if s and s.get("state") not in NO_STATES else None, "on": bool(s and s.get("state") in ON_STATES),
             "unit": a.get("unit_of_measurement"), "since": s.get("last_changed") if s else None,
             "timer": timers.get(uid), "fills": _fills(con, uid) if sp["layer"] == "borewell" else None})
     out["places"] = [{"uid": u, "name": n or l, "layer": l} for u, n, l in con.execute(
@@ -335,7 +365,7 @@ def overview(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str
     out["tanks"] = [{"uid": u, "name": n or "Tank"} for u, n in con.execute(
         "SELECT uid, name FROM spots WHERE layer='tank' AND deleted_at IS NULL UNION ALL "
         "SELECT uid, name FROM areas WHERE layer='tank' AND deleted_at IS NULL ORDER BY 2")]
-    out["notes"] = []
+    out["notes"] = _timer_notes(con, timers, states)
     for _u, n, v in _tanks(con, states):
         if v >= FULL_PCT:
             out["notes"].append("%s is full (%.0f %%)." % (n, v))
@@ -345,20 +375,74 @@ def overview(con: sqlite3.Connection, fetch: Optional[Fetch] = None) -> Dict[str
     return out
 
 
-def link(con: sqlite3.Connection, spot: str, entity: Optional[str]) -> Dict[str, Any]:
-    """Say which Home Assistant switch a map spot is (or none)."""
+def _clock(con: sqlite3.Connection, iso: str) -> str:
+    from . import counts as _counts
+    return _when(iso).astimezone(_counts.farm_tz(con)).strftime("%H:%M")
+
+
+def _timer_notes(con: sqlite3.Connection, timers: Dict[str, Any], states: Dict[str, Dict[str, Any]]) -> List[str]:
+    """What a person should go and look at: an off that isn't confirmed, an on that got no answer."""
+    out = []
+    spots = _spots(con, list(timers), gone=True)
+    for u, t in timers.items():
+        name = (spots.get(u) or {}).get("name") or t.get("entity") or "A switch"
+        if t.get("off_at") and (t.get("failed") or (t.get("tries") or 0) > 1):
+            out.append("%s was told to switch off at %s but hasn't said that it is off. Farm Stories keeps trying: look at "
+                       "it on the farm, and switch it off by hand if it is still on." % (name, _clock(con, t["off_at"])))
+        elif t.get("unsure") and t.get("until") and (states.get(t.get("entity") or "") or {}).get("state") in NO_STATES:
+            out.append("%s was told to switch on but didn't answer: it may be on. Farm Stories switches it off at %s."
+                       % (name, _clock(con, t["until"])))
+    return out
+
+
+def _off_first(con: sqlite3.Connection, spots: List[str], fetch: Optional[Fetch] = None,
+               now: Optional[dt.datetime] = None) -> None:
+    """Before a switch is disconnected: switch off what Farm Stories left running there, and refuse if it doesn't say
+    it is off, as nothing could switch it off afterwards. A switch that is gone for good can be let go GIVE_UP_H
+    after the first try (the Switches page has said so all that time)."""
+    for spot in spots:
+        t = _meta(con, "control_timers", {}).get(spot)
+        if not t:
+            continue
+        if t.get("until") or t.get("off_at"):          # a light that stays on is just let go
+            try:
+                switch(con, spot, False, by="Farm Stories (disconnecting)", fetch=fetch, now=now)
+                for _ in range(CONFIRM_TRIES):
+                    if spot not in _meta(con, "control_timers", {}):
+                        break
+                    time.sleep(0.5)                    # it may take a moment to report
+                    if _reported(con, t.get("entity") or "", fetch) in OFF_STATES:
+                        switch(con, spot, False, fetch=fetch, now=now)
+            except (Unreachable, KeyError) as ex:
+                why = str(ex).strip("'\"")
+            else:
+                why = "it hasn't said that it is off"
+            t = _meta(con, "control_timers", {}).get(spot)
+            if t and t.get("off_at") and (now or _now()) - _when(t["off_at"]) < dt.timedelta(hours=GIVE_UP_H):
+                raise ValueError("It may still be running, so it stays connected until it is switched off (%s). If the "
+                                 "switch is gone for good, see to the valve or motor by hand: it can be disconnected "
+                                 "an hour after the first try." % why)
+        ts = _meta(con, "control_timers", {})
+        if ts.pop(spot, None) is not None:
+            _put(con, "control_timers", ts)
+            con.commit()
+
+
+def link(con: sqlite3.Connection, spot: str, entity: Optional[str], fetch: Optional[Fetch] = None,
+         now: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    """Say which Home Assistant switch a map spot is (or none). What is running there is switched off first."""
     if not _spots(con, [spot]):
         raise KeyError("no such place on the map")
     links = _meta(con, "control_links", {})
     if entity:
         if not _ENTITY.match(entity):
             raise ValueError("a Home Assistant name looks like switch.borewell_motor")
+    if links.get(spot) != entity:
+        _off_first(con, [spot], fetch, now)
+    if entity:
         links[spot] = entity
     else:
         links.pop(spot, None)
-        t = _meta(con, "control_timers", {})
-        if t.pop(spot, None) is not None:
-            _put(con, "control_timers", t)
     _put(con, "control_links", links)
     con.commit()
     return {"links": links}
@@ -377,19 +461,41 @@ def _service(eid: str, on: bool) -> str:
     return "/api/services/%s/%s" % (dom, on_s if on else off_s)
 
 
+def _when(iso: str) -> dt.datetime:
+    return dt.datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+
+
+def _reported(con: sqlite3.Connection, eid: str, fetch: Optional[Fetch] = None) -> Optional[str]:
+    """What the switch says it is now, or None when that can't be read."""
+    try:
+        return (_call(con, "GET", "/api/states/" + eid, fetch=fetch) or {}).get("state")
+    except Unreachable:
+        return None
+
+
+def _running(state: Optional[str], t: Optional[Dict[str, Any]], now: dt.datetime) -> bool:
+    """Is it on: as it reports, or, while its report can't have come yet (or it gives none), by its running timer."""
+    if state in ON_STATES:
+        return True
+    if not t or not t.get("until") or t["until"] <= _iso(now) or t.get("off_at"):
+        return False
+    return state in NO_STATES or now - _when(t.get("asked") or t["since"]) < dt.timedelta(seconds=SETTLE_S)
+
+
 def _record_run(con: sqlite3.Connection, spot: str, sp: Dict[str, Any], timer: Dict[str, Any], end: dt.datetime) -> None:
     """A valve that ran goes into the watering register, so the water it gave is counted."""
     if sp["layer"] != "valve":
         return
     try:
-        start = dt.datetime.strptime(timer["since"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-    except (KeyError, ValueError):
+        start = _when(timer["since"])
+    except (KeyError, ValueError, TypeError):
         return
     minutes = round((end - start).total_seconds() / 60, 1)
     if minutes < 0.5:
         return
     from . import book as _book
-    local = start.astimezone()
+    from . import counts as _counts
+    local = start.astimezone(_counts.farm_tz(con))      # the farm's clock: a server's is UTC
     zone = sp["attrs"].get("zone")
     try:
         _book.add(con, "irrigation_runs", {"day": local.date().isoformat(), "start": local.strftime("%H:%M"),
@@ -403,69 +509,161 @@ def switch(con: sqlite3.Connection, spot: str, on: bool, minutes: Optional[float
            fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     now = now or _now()
     links = _meta(con, "control_links", {})
-    eid = links.get(spot)
+    timers = _meta(con, "control_timers", {})
+    # an off goes to what was switched on, even if the place was unlinked or removed from the map since
+    eid = (not on and (timers.get(spot) or {}).get("entity")) or links.get(spot)
     if not eid:
         raise KeyError("this place isn't linked to a Home Assistant switch")
     if eid.split(".", 1)[0] not in DOMAINS:
         raise ValueError("this is a sensor: it can be read, not switched")
-    sp = _spots(con, [spot]).get(spot)
+    sp = _spots(con, [spot], gone=not on).get(spot)
+    if not sp and not on and spot in timers:
+        sp = {"name": eid, "layer": "", "attrs": {}}
     if not sp:
         raise KeyError("no such place on the map")
-    timers = _meta(con, "control_timers", {})
-    if on:
-        if minutes in (None, "", 0) and sp["layer"] in TIMED:
-            raise ValueError("say for how many minutes: a valve or a motor is never left on without an end")
-        if minutes not in (None, "", 0):
-            try:
-                minutes = float(minutes)  # type: ignore[arg-type]
-            except (TypeError, ValueError):
-                raise ValueError("minutes is a number")
-            if not 1 <= minutes <= MAX_MINUTES:
-                raise ValueError("between 1 and %d minutes" % MAX_MINUTES)
-        if sp["layer"] == "borewell" and not _fills(con, spot):
-            valves = [u for u, s in _spots(con, list(links)).items() if s["layer"] == "valve"]
-            if valves:
-                st = _states(con, fetch)
-                if not any((st.get(links[u]) or {}).get("state") in ON_STATES for u in valves):
-                    raise ValueError("open a valve first: the motor would run against closed pipes")
-    else:
-        # closing the last open valve: stop the motor first
-        if sp["layer"] == "valve":
-            others = {u: s for u, s in _spots(con, list(links)).items() if u != spot}
-            st = None
-            for u, s in others.items():
-                if s["layer"] != "borewell" or _fills(con, u):
-                    continue
-                st = st or _states(con, fetch)
-                if (st.get(links[u]) or {}).get("state") not in ON_STATES:
-                    continue
-                if not any(o["layer"] == "valve" and (st.get(links[o_u]) or {}).get("state") in ON_STATES
-                           for o_u, o in others.items()):
-                    switch(con, u, False, by="Farm Stories (last valve closing)", fetch=fetch, now=now)
-                    timers = _meta(con, "control_timers", {})
-    try:
-        _call(con, "POST", _service(eid, on), {"entity_id": eid, **({"minutes": minutes} if on and minutes and
-                                                                   str(_meta(con, "controls", {}).get("url") or "").startswith(MQTT) else {})},
-              fetch=fetch)
-    except Unreachable as ex:
-        _log(con, "on" if on else "off", spot, sp["name"], by, ok=False, words=str(ex))
+    if not on:
+        return _switch_off(con, spot, sp, eid, by, fetch, now)
+    if minutes in (None, "", 0) and sp["layer"] in TIMED:
+        raise ValueError("say for how many minutes: a valve or a motor is never left on without an end")
+    if minutes not in (None, "", 0):
+        try:
+            minutes = float(minutes)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise ValueError("minutes is a number")
+        if not 1 <= minutes <= MAX_MINUTES:
+            raise ValueError("between 1 and %d minutes" % MAX_MINUTES)
+    if sp["layer"] == "borewell" and not _fills(con, spot):
+        valves = [u for u, s in _spots(con, list(links)).items() if s["layer"] == "valve"]
+        if valves:
+            st = _states(con, fetch)
+            # a valve just opened may not have reported yet; one that never answered doesn't count as open
+            if not any(_running((st.get(links[u]) or {}).get("state"),
+                                None if (timers.get(u) or {}).get("unsure") else timers.get(u), now) for u in valves):
+                raise NoOpenValve("open a valve first: the motor would run against closed pipes")
+    old = timers.get(spot)
+    t: Dict[str, Any] = {"since": _iso(now), "by": by[:80], "minutes": minutes or None, "entity": eid, "asked": _iso(now),
+                         "until": _iso(now + dt.timedelta(minutes=float(minutes))) if minutes else None}
+    unsure = {"unsure": True}                            # until an answer comes
+    if old and not old.get("off_at") and _running(_reported(con, eid, fetch), old, now):
+        # already on: it started when it started, and whichever end is later stands
+        t["since"] = old.get("since") or t["since"]
+        unsure = {"unsure": True} if old.get("unsure") else {}
+        if not old.get("until") or (t["until"] and old["until"] > t["until"]):
+            t["until"], t["minutes"] = old.get("until"), old.get("minutes")
+    # The end is written down before the switch is told: if the answer is lost, or this computer stops here, it
+    # still goes off on time.
+    if t["until"]:
+        _put(con, "control_timers", dict(timers, **{spot: dict(t, **unsure)}))
         con.commit()
-        raise
-    old = timers.pop(spot, None)
-    if on:
-        timers[spot] = {"since": _iso(now), "by": by[:80], "minutes": minutes or None,
-                        "until": _iso(now + dt.timedelta(minutes=float(minutes))) if minutes else None}
-    elif old:
-        _record_run(con, spot, sp, old, now)
+    body: Dict[str, Any] = {"entity_id": eid}
+    if t["until"] and str(_meta(con, "controls", {}).get("url") or "").startswith(MQTT):
+        body["minutes"] = (_when(t["until"]) - now).total_seconds() / 60      # for the board's own off-timer
+    try:
+        _call(con, "POST", _service(eid, True), body, fetch=fetch)
+    except Unreachable as ex:
+        words = str(ex)
+        if isinstance(ex, Refused):                    # it certainly didn't go on: as it was before
+            _put(con, "control_timers", timers)
+        elif t["until"]:
+            words += ". It may have gone on all the same: Farm Stories switches it off at %s" % _clock(con, t["until"])
+        _log(con, "on", spot, sp["name"], by, ok=False, words=words)
+        con.commit()
+        raise type(ex)(words) from ex
+    timers[spot] = t
     _put(con, "control_timers", timers)
-    _log(con, "on" if on else "off", spot, sp["name"], by,
-         words=("for %g minutes" % minutes) if on and minutes else "")
+    _log(con, "on", spot, sp["name"], by, words=("for %g minutes" % minutes) if minutes else "")
     con.commit()
-    try:  # what Home Assistant says now (it may take a moment to report)
-        s = _call(con, "GET", "/api/states/" + eid, fetch=fetch) or {}
+    s = _reported(con, eid, fetch)      # it may take a moment to report
+    return {"uid": spot, "state": s, "on": s in ON_STATES, "timer": t}
+
+
+def _switch_off(con: sqlite3.Connection, spot: str, sp: Dict[str, Any], eid: str, by: str, fetch: Optional[Fetch],
+                now: dt.datetime) -> Dict[str, Any]:
+    """Switch off, and keep the timer until the switch itself says it is off (tick() sends it again)."""
+    timers = _meta(con, "control_timers", {})
+    t = timers.get(spot) or {"since": None, "by": by[:80], "minutes": None, "until": None, "entity": eid}
+    again = bool(t.get("off_at"))
+    end = now
+    said = _reported(con, eid, fetch) if again or t.get("unsure") else None
+    went_on = said in ON_STATES and bool(t.pop("unsure", None))     # so it did go on: the water counts
+    if went_on or not by.startswith("Farm Stories"):
+        _no_second_start(con, spot, now)
+    if not (again and said in OFF_STATES):
+        t.update(off_at=t.get("off_at") or _iso(now), off_by=t.get("off_by") or by[:80], tried=_iso(now),
+                 tries=(t.get("tries") or 0) + 1)
+        try:
+            if sp["layer"] == "valve":
+                _motor_first(con, spot, fetch, now)
+            _call(con, "POST", _service(eid, False), {"entity_id": eid}, fetch=fetch)
+        except Unreachable as ex:
+            if not t.get("failed"):                     # said once, not at every try
+                _log(con, "off", spot, sp["name"], by, ok=False, words=str(ex))
+            t["failed"] = True
+            _put(con, "control_timers", dict(_meta(con, "control_timers", {}), **{spot: t}))
+            con.commit()
+            raise
+        t["sent"] = _iso(now)
+        said = _reported(con, eid, fetch)
+    else:                                               # it went off since the last try
+        end = min(now, _when(t.get("sent") or t.get("until") or _iso(now)))
+    timers = _meta(con, "control_timers", {})           # read again: the motor's may have gone
+    if said in OFF_STATES:
+        timers.pop(spot, None)
+        if t.get("since") and not t.get("unsure"):
+            _record_run(con, spot, sp, t, end)
+    else:
+        timers[spot] = t
+    _put(con, "control_timers", timers)
+    if not again or (said in OFF_STATES and t.get("failed")):
+        _log(con, "off", spot, sp["name"], t.get("off_by") or by)
+    elif t["tries"] == QUICK_TRIES and not t.get("failed"):
+        _log(con, "off", spot, sp["name"], by, ok=False, words="it hasn't said that it is off: look at it on the farm")
+        t["failed"] = True
+        _put(con, "control_timers", timers)
+    con.commit()
+    return {"uid": spot, "state": said, "on": said in ON_STATES, "timer": timers.get(spot)}
+
+
+def _motor_first(con: sqlite3.Connection, valve: str, fetch: Optional[Fetch], now: dt.datetime) -> None:
+    """Closing the last open valve: a running motor is stopped before it."""
+    links, timers = _meta(con, "control_links", {}), _meta(con, "control_timers", {})
+    others = {u: s for u, s in _spots(con, list(links)).items() if u != valve}
+    motors = [u for u, s in others.items() if s["layer"] == "borewell" and not _fills(con, u)]
+    if not motors:
+        return
+    try:
+        st = _states(con, fetch)
     except Unreachable:
-        s = {}
-    return {"uid": spot, "state": s.get("state"), "on": s.get("state") in ON_STATES, "timer": timers.get(spot)}
+        st = {}                                         # go by the timers
+    said = lambda u: (st.get(links[u]) or {}).get("state")   # noqa: E731
+    if any(s["layer"] == "valve" and _running(said(u), None if (timers.get(u) or {}).get("unsure") else timers.get(u), now)
+           for u, s in others.items()):
+        return
+    for u in motors:
+        if _running(said(u), timers.get(u), now):
+            switch(con, u, False, by="Farm Stories (last valve closing)", fetch=fetch, now=now)
+
+
+def _no_second_start(con: sqlite3.Connection, spot: str, now: dt.datetime) -> None:
+    """A schedule's start that got no answer isn't tried again today once the switch ran, or a person switched it off."""
+    from . import counts as _counts
+    runs = _meta(con, "control_schedule_runs", {})
+    day = now.astimezone(_counts.farm_tz(con)).date().isoformat()
+    waiting = [x["uid"] for x in _meta(con, "control_schedules", [])
+               if x["spot"] == spot and runs.pop(x["uid"] + ":tried", None)]
+    for u in waiting:
+        runs[u + ":skip"] = day
+    if waiting:
+        _put(con, "control_schedule_runs", runs)
+
+
+def _retry_due(t: Dict[str, Any], now: dt.datetime) -> bool:
+    """An unconfirmed off is sent again at each check (15 seconds) QUICK_TRIES times, then once a minute for an hour,
+    then every five minutes until the switch says it is off."""
+    if (t.get("tries") or 0) < QUICK_TRIES:
+        return True
+    gap = 60 if now - _when(t["off_at"]) < dt.timedelta(hours=1) else 300
+    return (now - _when(t["tried"])).total_seconds() >= gap
 
 
 # ------------------------------------------------------------------ watering advice and schedules
@@ -557,8 +755,9 @@ def schedules(con: sqlite3.Connection) -> List[Dict[str, Any]]:
     return sorted(out, key=lambda x: (x["at"], x.get("layer") == "borewell", x["name"]))
 
 
-def save_schedule(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
+def save_schedule(con: sqlite3.Connection, body: Dict[str, Any], now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """Add or change a schedule; {"uid", "delete": true} removes it."""
+    from . import counts as _counts
     xs = _meta(con, "control_schedules", [])
     uid = str(body.get("uid") or "")
     if body.get("delete"):
@@ -605,8 +804,41 @@ def save_schedule(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, An
     else:
         xs.append(row)
     _put(con, "control_schedules", xs)
+    # Made, resumed or moved after its time today: it starts at its next time, not now.
+    now = now or _now()
+    local = now.astimezone(_counts.farm_tz(con))
+    if row["on"] and not (old and old.get("on") and old["at"] == at):
+        runs = _meta(con, "control_schedule_runs", {})
+        runs.pop(row["uid"] + ":tried", None)
+        runs.pop(row["uid"] + ":skip", None)
+        if at < local.strftime("%H:%M"):
+            runs[row["uid"] + ":skip"] = local.date().isoformat()
+        _put(con, "control_schedule_runs", runs)
     con.commit()
     return {"schedules": schedules(con)}
+
+
+def _plan_minutes(zone: Optional[Dict[str, Any]], every: int) -> Optional[int]:
+    """The plan's minutes are for the plan's own days between waterings: a schedule with other days gets its share."""
+    if not zone or not zone.get("minutes"):
+        return None
+    return int(min(MAX_MINUTES, max(1, round(zone["minutes"] * every / (zone.get("every_days") or 1)))))
+
+
+def _went_on(con: sqlite3.Connection, spot: str, by: str, fetch: Optional[Fetch]) -> bool:
+    """After a start whose answer was lost: did it go on all the same? Raises Unreachable while that can't be told."""
+    timers = _meta(con, "control_timers", {})
+    t = timers.get(spot) or {}
+    if not t.get("unsure") or t.get("by") != by:
+        return False
+    s = (_call(con, "GET", "/api/states/" + t["entity"], fetch=fetch) or {}).get("state")
+    if s in NO_STATES:
+        raise Unreachable("the switch doesn't say whether it is on")
+    if s not in ON_STATES:
+        return False
+    t.pop("unsure")
+    _put(con, "control_timers", timers)
+    return True
 
 
 def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> List[str]:
@@ -618,8 +850,11 @@ def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: O
     day, hm = local.date(), local.strftime("%H:%M")
     done = []
     rain = None
+    waiting = down = False                               # something due got no answer yet; nothing answers just now
     for x in schedules(con):
-        if not x.get("on") or not x.get("layer") or x["at"] > hm or x.get("last") == day.isoformat():
+        runs = _meta(con, "control_schedule_runs", {})
+        if (not x.get("on") or not x.get("layer") or x["at"] > hm or x.get("last") == day.isoformat()
+                or runs.get(x["uid"] + ":skip") == day.isoformat()):
             continue
         if x.get("last"):
             try:
@@ -630,8 +865,15 @@ def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: O
         due = dt.datetime.combine(day, dt.time(*map(int, x["at"].split(":"))), tzinfo=local.tzinfo)
         what = "%s at %s" % (x["name"], x["at"])
         by = "Schedule (%s)" % x["at"]
+        tried = runs.get(x["uid"] + ":tried")            # the last try that got no answer
+        tried = _when(tried) if tried and _when(tried) >= due else None
         if (local - due).total_seconds() > LATE_H * 3600:
-            _log(con, "on", x["spot"], x["name"], by, ok=False, words="missed: the farm's computer was off at %s" % x["at"])
+            _log(con, "on", x["spot"], x["name"], by, ok=False,
+                 words="missed: the switch didn't answer for %d hours" % LATE_H if tried
+                 else "missed: the farm's computer was off at %s" % x["at"])
+        elif down or (tried and (now - tried).total_seconds() < 60):
+            waiting = True
+            continue
         else:
             if x.get("skip_rain"):
                 rain = _water.recent_rain(con, day) if rain is None else rain
@@ -641,16 +883,32 @@ def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: O
             elif zone and zone.get("skip"):
                 _log(con, "on", x["spot"], x["name"], by, ok=True, words="skipped: %s" % zone["why"])
             else:
-                minutes = x.get("minutes") or (zone or {}).get("minutes") or None
+                minutes = x.get("minutes") or _plan_minutes(zone, int(x.get("every_days") or 1))
+                log = _meta(con, "control_log", [])
                 try:
                     if not minutes:
                         raise ValueError("the watering plan has no minutes for this zone")
-                    switch(con, x["spot"], True, minutes, by=by, fetch=fetch, now=now)
+                    if not (tried and _went_on(con, x["spot"], by, fetch)):      # never told twice
+                        switch(con, x["spot"], True, minutes, by=by, fetch=fetch, now=now)
+                except (Unreachable, NoOpenValve) as ex:
+                    if isinstance(ex, Unreachable) or waiting:     # the valve this motor waits for may still answer
+                        waiting = True
+                        down = isinstance(ex, Unreachable) and not isinstance(ex, Refused)
+                        if tried:                       # said once, not at every try
+                            _put(con, "control_log", log)
+                        elif len(_meta(con, "control_log", [])) == len(log) < LOG_KEEP:    # not logged by switch()
+                            _log(con, "on", x["spot"], x["name"], by, ok=False, words=str(ex))
+                        runs = _meta(con, "control_schedule_runs", {})
+                        runs[x["uid"] + ":tried"] = _iso(now)
+                        _put(con, "control_schedule_runs", runs)
+                        con.commit()
+                        continue
+                    _log(con, "on", x["spot"], x["name"], by, ok=False, words=str(ex))
                 except (ValueError, KeyError) as ex:
                     _log(con, "on", x["spot"], x["name"], by, ok=False, words=str(ex).strip("'\""))
-                except Unreachable:
-                    pass   # switch() logged it
         runs = _meta(con, "control_schedule_runs", {})
+        runs.pop(x["uid"] + ":tried", None)
+        runs.pop(x["uid"] + ":skip", None)
         runs[x["uid"]] = day.isoformat()
         _put(con, "control_schedule_runs", runs)
         con.commit()
@@ -658,24 +916,36 @@ def run_schedules(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: O
     return done
 
 
+def _drop_timer(con: sqlite3.Connection, spot: str) -> None:
+    ts = _meta(con, "control_timers", {})
+    ts.pop(spot, None)
+    _put(con, "control_timers", ts)
+    con.commit()
+
+
 def tick(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[dt.datetime] = None) -> List[str]:
-    """Switch off whatever's time is up. Returns the spots switched off (a failed try is logged and tried again)."""
+    """Switch off whatever's time is up. Returns the spots that say they are off (the others are tried again)."""
     now = now or _now()
     done = []
     for spot, t in list(_meta(con, "control_timers", {}).items()):
         until = t.get("until")
-        if not until or until > _iso(now):
+        sp = _spots(con, [spot], gone=True).get(spot) or {}
+        if t.get("off_at"):
+            if not _retry_due(t, now):
+                continue
+            if sp.get("layer") not in TIMED and not until and now - _when(t["off_at"]) > dt.timedelta(hours=GIVE_UP_H):
+                _drop_timer(con, spot)     # a light nobody timed: not fought over for ever
+                continue
+        elif not until or until > _iso(now):
             continue
         try:
-            switch(con, spot, False, by="Farm Stories (time up)", fetch=fetch, now=now)
-            done.append(spot)
-        except KeyError:  # unlinked or removed from the map meanwhile
-            ts = _meta(con, "control_timers", {})
-            ts.pop(spot, None)
-            _put(con, "control_timers", ts)
-            con.commit()
+            r = switch(con, spot, False, by="Farm Stories (time up)", fetch=fetch, now=now)
+            if not r["timer"]:
+                done.append(spot)
+        except KeyError:  # an old timer that doesn't say which switch it was, for a place that is gone
+            _drop_timer(con, spot)
         except (Unreachable, ValueError):
-            pass   # logged by switch(); tried again at the next tick
+            pass   # logged by switch(); tried again (_retry_due)
     if _meta(con, "control_schedules", []) and settings(con)["on"]:
         run_schedules(con, fetch=fetch, now=now)
     done += _tank_full(con, fetch=fetch, now=now)
@@ -727,7 +997,7 @@ def _tank_full(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Opti
     links = _meta(con, "control_links", {})
     timers = _meta(con, "control_timers", {})
     spots = _spots(con, list(links))
-    motors = [(u, t) for u in timers if (spots.get(u) or {}).get("layer") == "borewell"
+    motors = [(u, t) for u in timers if not timers[u].get("off_at") and (spots.get(u) or {}).get("layer") == "borewell"
               for t in _fills(con, u) if t in links]
     if not motors:
         return []

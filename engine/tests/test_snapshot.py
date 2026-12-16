@@ -1,5 +1,6 @@
 """Snapshots of a served farm into a backup store (farmstories.snapshot, docs/SELF-HOSTING.md)."""
 import datetime as dt
+import json
 import os
 import sqlite3
 import tempfile
@@ -68,7 +69,7 @@ class SnapshotTest(unittest.TestCase):
         os.makedirs(os.path.dirname(dest))
         sn.get(self.s(), "latest", dest)
         c = sqlite3.connect(dest)
-        self.assertEqual(c.execute("SELECT count(*) FROM farm_meta").fetchone()[0], 5000)
+        self.assertEqual(c.execute("SELECT count(*) FROM farm_meta WHERE key != 'restored'").fetchone()[0], 5000)
         c.close()
         with self.assertRaises(sn.SnapshotError):
             sn.get(self.s(), "latest", dest)
@@ -77,6 +78,24 @@ class SnapshotTest(unittest.TestCase):
         with open(os.path.join(media, "a1.jpg"), "rb") as a, \
                 open(os.path.join(os.path.dirname(self.farm), "farm.media", "a1.jpg"), "rb") as b:
             self.assertEqual(a.read(), b.read())
+
+    def test_a_restored_snapshot_is_a_farm_of_its_own(self):
+        self.con.execute("INSERT INTO farm_meta VALUES ('home', ?)", ('{"where": "server", "number": 2}',))
+        self.con.commit()
+        sn.run(self.s(FARM_BACKUP_KEY=""))
+        ids = []
+        for n in "ab":
+            dest = os.path.join(self.tmp.name, n + ".gpkg")
+            sn.get(self.s(FARM_BACKUP_KEY=""), "latest", dest)
+            c = sqlite3.connect(dest)
+            try:
+                got = dict(c.execute("SELECT key, value FROM farm_meta WHERE key IN ('home', 'restored')"))
+            finally:
+                c.close()
+            self.assertEqual(json.loads(got["home"]), {"number": 2})
+            ids.append(json.loads(got["restored"])["id"])
+        self.assertNotEqual(ids[0], ids[1])
+        self.assertEqual([x for x in os.listdir(self.tmp.name) if "-wal" in x or ".part" in x], [])
 
     def test_tampered_or_cut_or_wrong_key(self):
         sn.new_key(self.key)

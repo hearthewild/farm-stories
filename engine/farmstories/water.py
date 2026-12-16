@@ -258,7 +258,7 @@ def save_work(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
     ensure_layers(con)
     now = _now()
     sizes = ("depth_m", "width_m", "length_m", "height_m", "diameter_m", "water_depth_m", "capacity_liters", "bed_slope_pct",
-             "count", "yield_lph", "area_m2")
+             "count", "yield_lph", "pump_hours", "area_m2")
     if body.get("uid"):
         w = next((x for x in works(con) if x["uid"] == body["uid"]), None)
         if not w:
@@ -740,13 +740,14 @@ def _watering(con: sqlite3.Connection, ws: List[Dict[str, Any]], st: Dict[str, A
         else:
             have += cap
     # Water that comes in: borewells (litres an hour x pump hours).
-    inflow = sum((_num(w["attrs"].get("yield_lph")) or 0) * (_num(w["attrs"].get("pump_hours")) or 2)
+    hours = lambda w: _num(w["attrs"].get("pump_hours"))   # noqa: E731 - 0 is an answer: not pumped; unknown is 2
+    inflow = sum((_num(w["attrs"].get("yield_lph")) or 0) * (2 if hours(w) is None else hours(w))
                  for w in ws if w["kind"] == "borewell" and w["state"] == "built")
     pond_m2 = sum(w["area_m2"] or 0 for w in stores if w["kind"] in ("pond", "bund"))
     wet = next((m for m in list(range(today.month + 1, 13)) + list(range(1, today.month + 1))
                 if normal[m - 1] is not None and et[m - 1] and normal[m - 1] >= 0.5 * et[m - 1] and m not in dry and
                 (m - 1 or 12) in dry), None)
-    lasts, left, d, used, evap = None, have, today, 0.0, 0.0
+    lasts, left, d, used, evap, short = None, have, today, 0.0, 0.0, 0.0
     for i in range(366):
         d = today + dt.timedelta(days=i)
         if wet and d.month == wet and i > 0:
@@ -757,13 +758,15 @@ def _watering(con: sqlite3.Connection, ws: List[Dict[str, Any]], st: Dict[str, A
         e = et[m - 1] or 0
         ev = pond_m2 * max(0.0, e * OPEN_WATER_KC - (normal[m - 1] or 0)) if m in dry else 0.0
         need = need_l(m) if m in dry else 0.0
-        left += inflow - need - ev
+        left += inflow
+        ev = min(ev, left)                # an empty pond loses nothing to the sun
+        short += max(0.0, need - (left - ev))
+        left = max(0.0, left - ev - need)
         used += need
         evap += ev
-        if left <= 0 and lasts is None:
+        if left <= 0 and lasts is None:   # the days after it count too: how much is missing before the rains
             lasts = i
-            break
-    until = d
+    until = d if lasts is None else today + dt.timedelta(days=lasts)
     return {"et0_from": et_from, "months": months, "dry_months": dry, "groups": sorted(groups.values(), key=lambda g: -g["watered"]),
             "plants_watered": sum(g["watered"] for g in groups.values()), "plants": sum(g["plants"] for g in groups.values()),
             "need_l_day_now": round(need_l(today.month)), "need_l_day_peak": max((x["need_l_day"] for x in months), default=0),
@@ -772,7 +775,7 @@ def _watering(con: sqlite3.Connection, ws: List[Dict[str, Any]], st: Dict[str, A
             "stored_l": round(have), "store_notes": notes, "inflow_l_day": round(inflow), "pond_evap_l": round(evap),
             "lasts_days": lasts, "runs_out_on": (today + dt.timedelta(days=lasts)).isoformat() if lasts is not None else None,
             "rains_month": wet, "enough_until": until.isoformat(), "need_until_rains_l": round(used + evap),
-            "short_l": round(max(0.0, used + evap - have - inflow * max(0, (until - today).days))),
+            "short_l": round(short),
             "how": ["Each plant's need = reference evaporation (%s) × crop factor for its layer × crown area for "
                     "its age, less the rain that usually falls, divided by %.0f%% for %s watering. A young plant gets at "
                     "least 0.2–3 litres a day by layer." % (et_from, eff * 100, METHODS[st["method"]][0].lower()),
@@ -813,7 +816,7 @@ def kml_contours(data: bytes, name: str, farm_alt_m: Optional[float] = None) -> 
     ns = {"k": root.tag.split("}")[0].strip("{")} if root.tag.startswith("{") else {}
     q = (lambda t: "k:" + t) if ns else (lambda t: t)
     feats = []
-    unit = "ft" if re.search(r"ft|feet", name, re.I) else None
+    unit = "ft" if re.search(r"(?<![a-z])(ft|feet)(?![a-z])", name, re.I) else None      # the word, not "draft"
     for pm in root.iter(("{%s}" % ns["k"] if ns else "") + "Placemark"):
         elev = None
         for d in pm.iter(("{%s}" % ns["k"] if ns else "") + "Data"):

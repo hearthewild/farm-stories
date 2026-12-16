@@ -10,7 +10,8 @@ export const PLANT_TABLES = ['species', 'areas', 'spots', 'plantings', 'events',
 // Lite draws the farm's map too (walked or tapped areas, lines and points), so all of them go; of the events, plant notes
 const ONLY: Record<string, string> = { events: "subject_type = 'planting'" }
 const TABLES: readonly string[] = [...SIMPLE_TABLES, ...PLANT_TABLES]
-export type Batch = { since: string; stamp: string; tables: Record<string, { cols: string[]; rows: Val[][] }> }
+/** `again`: rows sent before, to add where missing. `restored`: which restored backup the computer's farm is (older ones don't say). */
+export type Batch = { since: string; stamp: string; tables: Record<string, { cols: string[]; rows: Val[][] }>; again?: boolean; restored?: string }
 
 const colsOf = (db: FarmDb, t: string) => db.all<{ name: string }>(`PRAGMA table_info("${t}")`).map((r) => r.name).filter((c) => c !== 'fid')
 
@@ -29,8 +30,149 @@ export function changedSince(db: FarmDb, since = ''): Batch {
   return out
 }
 
-export function take(db: FarmDb, got: Batch): { added: number; changed: number; kept: number } {
+// ---- what was changed on this phone and has not reached the computer yet. Each such row is marked as it is written:
+// finding them by time lost entries for good when the phone's clock and the computer's were minutes apart. At a sync a
+// row goes with its time put right to the computer's clock, and never older than the version it was changed from.
+// kind: 1 changed here; 0 perhaps not sent yet; -1 sent before; 2 too big for any computer (not tried again until it changes). base: the stamp of the version it was changed from.
+const SKEW = 5                       // seconds: less than this between two clocks is nothing
+const PIECE = 1_000_000              // letters in one batch: at most 3 MB in any script, the computer takes 5
+const ROWS = 400
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19) + 'Z'
+const later = (stamp: string, seconds: number) => { const t = Date.parse(stamp); return isNaN(t) ? stamp : iso(t + seconds * 1000) }
+const most = (a: string, b: string) => (a > b ? a : b)
+type Mark = { n: number; kind: number; base: string }
+
+/** Mark every change from now on. Called each time the farm file is opened: the triggers are this connection's own. */
+export function watch(db: FarmDb): void {
+  db.exec('CREATE TABLE IF NOT EXISTS phone_marks (tbl TEXT NOT NULL, row TEXT NOT NULL, n INTEGER NOT NULL, kind INTEGER NOT NULL, base TEXT NOT NULL, PRIMARY KEY (tbl, row))')
+  for (const t of TABLES) {
+    if (!colsOf(db, t).length) continue
+    const when = ONLY[t] ? ` WHEN NEW.${ONLY[t]}` : ''
+    const mark = (base: string) => `INSERT INTO phone_marks (tbl, row, n, kind, base) VALUES ('${t}', NEW.uid, 1, 1, ${base})
+      ON CONFLICT (tbl, row) DO UPDATE SET n = n + 1, base = CASE WHEN kind = 1 THEN base ELSE excluded.base END, kind = 1;`
+    db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS mark_new_${t} AFTER INSERT ON main."${t}"${when} BEGIN ${mark("''")} END;
+      CREATE TEMP TRIGGER IF NOT EXISTS mark_change_${t} AFTER UPDATE ON main."${t}"${when} BEGIN ${mark("COALESCE(OLD.updated_at, '')")} END;`)
+  }
+}
+
+/** How many entries made here have not reached the computer. A plant is its kind, its point and itself: one entry, not three. */
+export function unsentRows(db: FarmDb): number {
+  if (!db.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'phone_marks'")) return 0
+  const n = (where: string) => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM phone_marks WHERE kind = 1${where}`)?.n ?? 0
+  return n(" AND tbl NOT IN ('species', 'spots')") || n('')
+}
+
+/** Mark every row to go once more. Rows older than `sent` went before; '' says nothing is known to have gone. */
+export function markAll(db: FarmDb, sent = ''): void {
+  db.tx(() => {
+    for (const t of TABLES) if (colsOf(db, t).length)
+      db.run(`INSERT OR IGNORE INTO phone_marks (tbl, row, n, kind, base) SELECT '${t}', uid, 1, CASE WHEN updated_at >= ? THEN 0 ELSE -1 END, '' FROM "${t}"${ONLY[t] ? ` WHERE ${ONLY[t]}` : ''}`, [sent])
+  })
+}
+
+/** A row's stamp by the computer's clock. `ahead`: how far this phone's clock is ahead of it, in ms. */
+function stampOf(m: Mark, stamp: string, ahead: number): string {
+  const t = Date.parse(stamp)
+  if (m.kind !== 1 || isNaN(t)) return stamp
+  const next = m.base ? later(m.base, 1) : ''
+  const now = iso(Date.now() - ahead), right = most(iso(t - ahead), next)
+  return right > most(now, next) ? most(now, next) : right
+}
+
+type Sent = { t: string; uid: string; n: number; was: string; stamp: string }
+/** The next rows to send, at most about PIECE letters; null when all have gone. `skip` gets a row too big for any computer. */
+export function nextBatch(db: FarmDb, ahead: number, skip: Set<string>, piece = PIECE): { batch: Batch; rows: Sent[] } | null {
+  for (const kind of [1, 0, -1]) {
+    const batch: Batch = { since: '', stamp: '', tables: {}, ...(kind < 0 ? { again: true } : {}) }
+    const rows: Sent[] = []
+    let size = 0
+    for (const t of TABLES) {
+      const cols = colsOf(db, t)
+      if (!cols.length || size >= piece) continue
+      const sel = cols.map((c) => (c === 'geom' ? `hex(x."geom") AS "geom"` : `x."${c}"`)).join(',')
+      const from = db.all<Record<string, Val>>(`SELECT m.n AS _n, m.base AS _base, ${sel} FROM phone_marks m JOIN "${t}" x ON x.uid = m.row
+        WHERE m.tbl = ? AND m.kind = ? ORDER BY x.fid LIMIT ${ROWS + skip.size}`, [t, kind])
+      for (const r of from) {
+        const uid = String(r.uid), was = String(r.updated_at ?? ''), stamp = stampOf({ n: Number(r._n), kind, base: String(r._base) }, was, ahead)
+        if (skip.has(`${t}/${uid}`)) continue
+        const row = cols.map((c) => (c === 'geom' ? (hexToGeo(r.geom as string) as unknown as Val) : c === 'updated_at' ? stamp : r[c] ?? null))
+        const long = JSON.stringify(row).length
+        if (long > 1_500_000) { skip.add(`${t}/${uid}`); continue }   // it stays marked; the rest goes on
+        if (size && size + long > piece) { size = piece; break }
+        const to = (batch.tables[t] ??= { cols, rows: [] })
+        to.rows.push(row)
+        rows.push({ t, uid, n: Number(r._n), was, stamp })
+        size += long
+      }
+    }
+    if (rows.length) return { batch, rows }
+  }
+  return null
+}
+
+/** The computer has these rows: their marks go and they keep the stamp they went with. One changed here meanwhile stays to send. */
+export function sentRows(db: FarmDb, rows: Sent[]): void {
+  db.tx(() => {
+    for (const r of rows) {
+      const m = db.get<Mark>('SELECT n, kind, base FROM phone_marks WHERE tbl = ? AND row = ?', [r.t, r.uid])
+      if (m?.n === r.n) {
+        if (r.stamp !== r.was) db.run(`UPDATE "${r.t}" SET updated_at = ? WHERE uid = ?`, [r.stamp, r.uid])
+        db.run('DELETE FROM phone_marks WHERE tbl = ? AND row = ?', [r.t, r.uid])
+      } else if (m) db.run('UPDATE phone_marks SET base = ? WHERE tbl = ? AND row = ?', [most(m.base, r.stamp), r.t, r.uid])
+    }
+  })
+}
+
+/** One sync of the phone's farm with the computer's. What is kept between syncs: farm_marks (changes are marked; 'half': the first sending is not through),
+ *  farm_pushed ('' sends everything once), farm_pulled, farm_plants, farm_copy (which restored backup the computer has). */
+export async function exchange(db: FarmDb, kept: { get(k: string): string | null; set(k: string, v: string): void },
+  net: { pull(since: string): Promise<Batch & { plants?: number }>; push(b: Batch): Promise<unknown> }, ahead: number, first: (Batch & { plants?: number }) | null = null): Promise<void> {
+  if (Math.abs(ahead) < SKEW * 1000) ahead = 0
+  const clock = () => iso(Date.now() - ahead)
+  watch(db)
+  for (let restored = false; ; restored = true) {
+    // Until a computer has said it shares plants and its map (plants: 2), each sync sends and takes everything: a computer
+    // updated later then gets this phone's plants, and this phone gets the plants the computer already had.
+    // Both sides keep what they have and take only newer changes, so sending all again changes nothing else.
+    const whole = kept.get('farm_plants') !== '2', sent = kept.get('farm_pushed') ?? '', marks = kept.get('farm_marks')
+    // Also at the first sync since changes are marked (no farm_marks): what the clocks had lost comes right.
+    if (!sent || !marks || (whole && marks === '1')) {
+      markAll(db, whole ? '' : sent)
+      kept.set('farm_pulled', '')
+      kept.set('farm_pushed', clock())
+      kept.set('farm_marks', 'half')   // until this sync is through; cut short, only what is still marked goes next time
+    }
+    const skip = new Set<string>()
+    for (let b = nextBatch(db, ahead, skip); b; b = nextBatch(db, ahead, skip)) {   // cut short, the next sync goes on from here
+      await net.push(b.batch)
+      sentRows(db, b.rows)
+    }
+    for (const k of skip) { const [t, uid] = k.split('/'); db.run('UPDATE phone_marks SET kind = 2 WHERE tbl = ? AND row = ?', [t, uid]) }
+    kept.set('farm_pushed', clock())
+    const asked = later(clock(), -2)
+    const theirs: Batch & { plants?: number } = first ?? await net.pull(kept.get('farm_pulled') ?? '')
+    first = null
+    // The computer's farm came back from a backup: it lacks what this phone sent since, so everything goes once more,
+    // before its older rows are taken.
+    const copy = theirs.restored === undefined ? '' : theirs.restored || '-', had = kept.get('farm_copy')
+    if (copy && had && copy !== had && !restored) {
+      kept.set('farm_pushed', '')
+      kept.set('farm_copy', copy)
+      continue
+    }
+    if (copy) kept.set('farm_copy', copy)
+    take(db, theirs, ahead)
+    kept.set('farm_pulled', theirs.stamp > asked ? asked : theirs.stamp)   // never past now: an older computer may say so
+    if (theirs.plants) kept.set('farm_plants', String(theirs.plants))
+    kept.set('farm_marks', '1')
+    return
+  }
+}
+
+export function take(db: FarmDb, got: Batch, ahead = 0): { added: number; changed: number; kept: number } {
   const n = { added: 0, changed: 0, kept: 0 }
+  const marked = !!db.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'phone_marks'")
+  const soon = iso(Date.now() - ahead + SKEW * 1000)
   db.tx(() => {
     for (const [t, data] of Object.entries(got.tables ?? {})) {
       if (!TABLES.includes(t)) continue
@@ -52,14 +194,19 @@ export function take(db: FarmDb, got: Batch): { added: number; changed: number; 
         }
         const ph = (c: string) => (c === 'geom' ? 'unhex(?)' : '?')
         const have = db.get<{ updated_at: string | null }>(`SELECT updated_at FROM "${t}" WHERE uid = ?`, [rec.uid])
+        const mine = marked ? db.get<Mark>('SELECT n, kind, base FROM phone_marks WHERE tbl = ? AND row = ?', [t, rec.uid]) : undefined
+        const at = String(have?.updated_at ?? ''), now = mine ? stampOf(mine, at, ahead) : at
+        // nothing changed here, and a stamp from a clock that was ahead: the computer's is the one that counts
+        const wrong = marked && !mine && at > soon && at !== rec.updated_at
         if (!have) {
           db.run(`INSERT INTO "${t}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${cols.map(ph).join(',')})`, vals)
           n.added++
-        } else if (String(rec.updated_at ?? '') > String(have.updated_at ?? '')) {
+        } else if (wrong || String(rec.updated_at ?? '') > now) {
           const sets = cols.filter((c) => c !== 'uid')
           db.run(`UPDATE "${t}" SET ${sets.map((c) => `"${c}"=${ph(c)}`).join(',')} WHERE uid = ?`, [...sets.map((c) => rec[c]), rec.uid])
           n.changed++
-        } else n.kept++
+        } else { n.kept++; continue }
+        if (marked) db.run('DELETE FROM phone_marks WHERE tbl = ? AND row = ?', [t, rec.uid])   // it came from there
       }
     }
   })

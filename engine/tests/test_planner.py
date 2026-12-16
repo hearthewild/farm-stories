@@ -165,5 +165,18 @@ class PlannerTest(unittest.TestCase):
         self.assertAlmostEqual(y, 40, places=0)
 
 
+    def test_undo_leaves_planted_plants_their_spot_and_adding_again_fills_only_the_rest(self):
+        jamun = P.draft(self.con, ["birds"], ask=self.fake)["plans"][0]["items"][0]
+        P.decide(self.con, jamun["uid"], "accepted")
+        pl, spot = self.con.execute("SELECT uid, spot_uid FROM plantings WHERE status='planned' AND deleted_at IS NULL ORDER BY fid").fetchall()[0]
+        self.con.execute("UPDATE plantings SET status='alive', planted_on='2026-06-01' WHERE uid=?", (pl,))
+        P.decide(self.con, jamun["uid"], "draft")
+        self.assertIsNone(self.con.execute("SELECT deleted_at FROM spots WHERE uid=?", (spot,)).fetchone()[0])
+        P.decide(self.con, jamun["uid"], "accepted")
+        rows = self.con.execute("SELECT p.status, s.geom FROM plantings p JOIN spots s ON s.uid=p.spot_uid WHERE p.deleted_at IS NULL "
+                                "AND s.deleted_at IS NULL AND json_extract(s.attrs,'$.from')='plan'").fetchall()
+        self.assertEqual(sorted(r[0] for r in rows), ["alive", "planned"])
+        self.assertEqual(len({bytes(r[1]) for r in rows}), 2)      # at the two points of the plan, one each
+
 if __name__ == "__main__":
     unittest.main()

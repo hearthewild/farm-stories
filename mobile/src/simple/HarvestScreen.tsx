@@ -6,7 +6,7 @@ import { Alert, Modal, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, kg, money, useT } from '../i18n/index.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
 import { addHarvest, crops, dropLot, lots, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -80,7 +80,7 @@ function HarvestFormBody({ onClose }: { onClose: () => void }) {
   }
   const leave = () => askLeave(!!(crop.trim() !== (known[0] ?? '') || w.trim() || price.trim() || buyer.trim()), onClose)
   const save = (anyway = false) => {
-    const k = num(w), p = num(price)
+    const k = num(w), p = cash(price)
     if (!crop.trim()) { Alert.alert(t('say_crop')); return }
     if (!k || k <= 0) { Alert.alert(t('say_kg')); return }
     if (sold && price.trim() && p == null) { Alert.alert(t('say_amount')); return }

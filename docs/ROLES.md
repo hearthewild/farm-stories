@@ -15,6 +15,8 @@ see. On the computer: click the farm's name in the sidebar (**Where is my farm**
   say so.
 - On a worker's phone the Farm screen leaves out Money, Work this month and Switches. The people list comes without
   day wages, and the farm assistant keeps that phone's own conversation and never tells it about money.
+- In the journal a worker adds entries, and changes or deletes only their own. The journal's settings and its AI reader
+  are the owner's.
 - WhatsApp has the same split: each number is a **worker** or **owner or partner** (docs/ASSISTANT.md).
 
 ## Workers' entries wait for your OK
@@ -32,7 +34,8 @@ waits at the top of **Home** under **Waiting for your OK** instead of becoming a
    **Today** under **Sent back by the owner**, with your reason. They tap **Got it** and enter it afresh if it needs
    doing again. **Decline…** discards an entry not wanted at all. Before deciding, **See details** shows all they entered, the photos, and a plant's place on the map.
 3. Entries still waiting show on the worker's phone as **Waiting for the owner's OK**.
-4. **Decided lately**, under the list, keeps three days of what was approved, sent back or declined.
+4. **Decided lately**, under the list, keeps three days of what was approved, sent back or declined. Its photos stay on the
+   farm's computer for 60 days after the decision, so **Undo** has them again, and are then deleted.
 
 **From a phone too:** an owner's or manager's paired phone shows the same list from its **Today** page, in Lite and Advanced, with
 the details, the photos and a small map. It is read at each sync and can be read without a connection; deciding needs the farm to

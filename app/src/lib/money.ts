@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getFarmCosts, getFarmNumbers, getMoneySettings, setFarmNumbers, setMoneySettings, type Settings } from '../farm'
+import { currencyFor } from './currency'
 import type { FarmCosts, MoneySettings } from '../types'
 
 /** The farmer's own numbers for Nature's invoice (ported from Hear The Wild's lib/farm.ts), kept in the farm file so
@@ -16,6 +17,9 @@ let typed: FarmNumbers = FARM_DEFAULTS
 let costs: FarmCosts | null = null
 let current: FarmNumbers = FARM_DEFAULTS
 let loadedFor = ''
+// The starter prices are India's, in rupees. A farm that counts in other money starts them at 0 (as the engine does).
+const RUPEES = ['chem', 'labour', 'rat', 'harvest', 'wage', 'sapling', 'upkeep', 'survey'] as const
+let changed: Partial<FarmNumbers> = {}        // typed here and not yet in the farm file
 let saveTimer = 0
 const listeners = new Set<() => void>()
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f) } }
@@ -36,7 +40,9 @@ const merge = () => {
   if (r?.seedlings) rec.seedlings = r.seedlings.value
   const ci = cropIndex(r?.crop_name?.value)
   if (ci != null) rec.crop = ci
-  current = { ...typed, ...rec, ...books }
+  const none = money.base === 'INR' ? {} : Object.fromEntries(RUPEES.filter((k) => typed[k] === FARM_DEFAULTS[k] && !(k in changed)).map((k) => [k, 0]))
+  current = { ...typed, ...none, ...rec, ...books }
+  current.skip = Math.min(current.skip, current.sprays)     // here, not in what was typed: "1" of "12" sprays would lose it
   listeners.forEach((l) => l())
 }
 
@@ -56,11 +62,15 @@ export function useFarmNumbers(settings: Settings): [FarmNumbers, (patch: Partia
   }, [settings])
   const set = useCallback((patch: Partial<FarmNumbers>) => {
     const next = { ...typed, ...patch }
-    next.skip = Math.min(next.skip, next.sprays)
     typed = next
     merge()
     window.clearTimeout(saveTimer)
-    saveTimer = window.setTimeout(() => { setFarmNumbers(settings, next).then(() => reloadFarmCosts(settings)).catch(() => {}) }, 600)
+    changed = { ...changed, ...patch }
+    // only what was typed: the rest are starter values still, and must not turn into "your own figure"
+    saveTimer = window.setTimeout(() => {
+      const mine = changed
+      setFarmNumbers(settings, mine).then(() => { if (changed === mine) changed = {}; return reloadFarmCosts(settings) })   // a failure shows on App's card
+    }, 600)
   }, [settings])
   return [s, set]
 }
@@ -77,11 +87,13 @@ let money: MoneySettings = { base: 'INR', display: 'INR', rate: 1, rate_day: nul
 let moneyFor = ''
 const moneyListeners = new Set<() => void>()
 const onMoney = (f: () => void) => { moneyListeners.add(f); return () => { moneyListeners.delete(f) } }
-const setMoney = (m: MoneySettings) => { money = m; moneyListeners.forEach((l) => l()) }
+const setMoney = (m: MoneySettings) => { money = m; moneyListeners.forEach((l) => l()); merge() }
 
-export function plainMoney(n: number, cur: string) {
+/** `exact`: a bill's own amount, to the cent. Totals are whole, but small ones keep their cents too. */
+export function plainMoney(n: number, cur: string, exact = false) {
+  const cents = Math.abs(n - Math.round(n)) >= 0.005 && (exact || Math.abs(n) < 100) ? 2 : 0
   try {
-    return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : undefined, { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n)
+    return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : undefined, { style: 'currency', currency: cur, minimumFractionDigits: cents, maximumFractionDigits: cents }).format(n)
   } catch { return `${cur} ${Math.round(n).toLocaleString()}` }
 }
 export const symbol = (cur: string) => {
@@ -91,6 +103,13 @@ export const symbol = (cur: string) => {
 export const inr = (n: number) => {
   const m = money
   return m.display !== m.base && m.rate ? plainMoney(n * m.rate, m.display) : plainMoney(n, m.base)
+}
+
+/** A farm just started, with nothing written in any currency: it counts in its own country's money, not in rupees. */
+export async function startMoney(settings: Settings, zone: string) {
+  const m = await getMoneySettings(settings)
+  const cur = currencyFor(zone, navigator.language)
+  if (m.fresh && cur && cur !== m.base) setMoney(await setMoneySettings(settings, { base: cur, display: cur }))
 }
 
 export function useMoney(settings: Settings) {

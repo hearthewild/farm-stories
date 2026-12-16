@@ -22,7 +22,7 @@ export function InspectionCard({ settings, onDiary }: { settings: Settings; onDi
   const [open, setOpen] = useState<string | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => { getInspection(settings, year).then((r) => { setD(r); setErr('') }).catch((e: Error) => setErr(e.message)) }, [settings, year])
-  if (err) return <section className="fcard insp"><p className="err">{err}</p></section>
+  if (err && !d) return <section className="fcard insp"><p className="err">{err}</p></section>
   if (!d) return null
   const mark = async (body: Record<string, unknown>) => {
     try { setD(await markInspection(settings, { year: d.year, ...body })); setErr('') } catch (e) { setErr((e as Error).message) }
@@ -50,6 +50,7 @@ export function InspectionCard({ settings, onDiary }: { settings: Settings; onDi
         </div>
       </header>
 
+      {err && <p className="err">{err}</p>}
       {fresh.map((a) => (
         <div key={a.i} className={`insp-alert ${a.level}`}>
           <span>{a.level === 'major' ? '⛔' : '⚠️'}</span>
@@ -70,7 +71,7 @@ export function InspectionCard({ settings, onDiary }: { settings: Settings; onDi
           </button>
         ))}
       </div>
-      {sel && <SubjectPanel s={sel} mark={mark} settings={settings} reload={reload} />}
+      {sel && <SubjectPanel key={`${d.year}:${sel.key}`} s={sel} mark={mark} settings={settings} reload={reload} />}
 
       <SignBox d={d} settings={settings} onData={setD} />
       <p className="hint insp-rule">{d.rule} From the farmer's copy of the form. Automatic checks read the diary, bills and map; they ask, they don't decide: mark “not a fault” with your reason if they're wrong.</p>

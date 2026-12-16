@@ -621,7 +621,12 @@ class FarmSync:
                 out = _journal.update_entry(con, uid, body.get("text") if "text" in body else None,
                                             body.get("at") or None, body.get("starred") if "starred" in body else None)
             except _journal.Stale:
-                raise
+                # sent again because the answer to the first time was lost: it already says this
+                e = _journal.entry(con, uid)
+                if (e["text"] != str(body.get("text", e["text"])).strip() or e["at"] != _journal._at(body.get("at") or e["at"])
+                        or bool(e["starred"]) != bool(body.get("starred", e["starred"]))):
+                    raise
+                out = e
             except ValueError as ex:
                 raise SyncError(str(ex))
             finally:
@@ -694,25 +699,48 @@ class FarmSync:
         if n == 0 or self._read_lock.locked():
             return n
 
+        tried: set = set()
+
+        def waiting(con: sqlite3.Connection) -> List[Tuple[str, str, str]]:
+            """Not tried yet as they are now: one whose words changed while it was read is tried again."""
+            rows = [con.execute("SELECT uid, at, text FROM journal WHERE uid=?", (u,)).fetchone() for u in _journal.waiting(con)]
+            return [r for r in rows if r and r not in tried]
+
+        def left() -> bool:
+            con = self._con()
+            try:
+                return bool(waiting(con))
+            finally:
+                con.close()
+
         def run() -> None:
+            # An entry saved while this one reads finds the reader busy and leaves it to us: look again after each
+            # round, and once more after letting the reader go (one saved just before that is not missed).
+            while one_round() and left():
+                pass
+
+        def one_round() -> bool:
             with self._read_lock:
                 self.reader_state = {"busy": True, "last_problem": None}
                 con = self._con()
                 try:
-                    for uid in _journal.waiting(con):
+                    for e in waiting(con):
                         if self.stopping.is_set():   # the farm is closing: the rest are read next time
-                            break
+                            return False
+                        tried.add(e)
+                        uid = e[0]
                         try:
                             _journal.read_entry(con, uid)
                         except _journal.ReaderUnavailable as ex:
                             self.reader_state = {"busy": True, "last_problem": str(ex)}
-                            break  # offline or not signed in: the rest wait too
+                            return False  # offline or not signed in: the rest wait too
                         except Exception as ex:  # keep the words; mark this one and go on
                             con.execute("UPDATE journal SET status='failed', error=? WHERE uid=?", (str(ex)[:300], uid))
                             con.commit()
                 finally:
                     con.close()
                     self.reader_state = dict(self.reader_state, busy=False)
+            return True
 
         self._watch(run)
         return n
@@ -831,7 +859,7 @@ class FarmSync:
                         r = self.source_sync("station")
                         if r.get("added"):
                             print("station: %d new readings" % r["added"])
-                    except SyncError as ex:
+                    except Exception as ex:  # never stops the watching; tried again in a few minutes
                         print("station: %s" % ex)
                 if self.stopping.wait(_station.POLL_S):   # the farm is closing
                     return
@@ -944,10 +972,15 @@ class FarmSync:
                                     print("inspection: %s" % ", ".join("%s (%s)" % (a["title"], a["level"]) for a in new))
                             except Exception as ex:  # noqa: BLE001 - never stop the mail watcher
                                 print("inspection: %s" % ex)
-                            sent = _mail.run(con)
                             look = _guidelines.due(con)
                         finally:
                             con.close()
+                    # outside the lock: a slow mail server must not keep every save on the farm waiting
+                    con = _LockWhileWriting(self._con(), self.lock)
+                    try:
+                        sent = _mail.run(con)
+                    finally:
+                        con.close()
                     if look:   # the weekly look at the organic standards (slow; outside the lock; the farm file is
                         # open only to read the last look and to save this one, not during the downloads)
                         print("guidelines: %s" % _guidelines.check(self._con, self.media_dir,
@@ -1446,6 +1479,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     ok = True   # a malformed question is answered (refused) by the series route itself
             if not ok:
                 self._send(403, {"error": _roles.REFUSED, "role": "worker"})
+            elif sync.read(_roles.others_entry, method, url.path, str(self.headers.get("X-Device") or "")[:64]):
+                # 409, not 403: a phone then keeps its words as an entry of its own and goes on with its sync
+                self._send(409, {"error": "Someone else wrote this journal entry, so a worker's phone can't change it."})
+                ok = False
             return ok
 
         def _send_kept(self, make: Callable[[], Dict[str, Any]]) -> None:
@@ -1666,8 +1703,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 return
             self._send(404, {"error": "not found"})
 
-        def _json(self) -> Optional[Dict[str, Any]]:
-            raw = self._body(MAX_JSON)
+        def _json(self, limit: int = MAX_JSON) -> Optional[Dict[str, Any]]:
+            raw = self._body(limit)
             if raw is None:
                 return None
             try:

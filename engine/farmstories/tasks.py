@@ -11,6 +11,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import counts as _counts
 from . import ids as _ids
 
 DEFAULT_LISTS = (("Farm work", "#3f7d4e"), ("Planting", "#6a9a3a"), ("Errands", "#b0873a"), ("Certification", "#5b7fa6"))
@@ -32,6 +33,10 @@ def _date(v: Any) -> Optional[str]:
         raise ValueError("dates are YYYY-MM-DD")
 
 
+def _today(con: sqlite3.Connection, today: Optional[dt.date] = None) -> dt.date:
+    return today or _counts.today(con)          # the farm's day, not the server's
+
+
 # ------------------------------------------------------------------ quick add
 def _day_of(word: str) -> Optional[int]:
     w = word.lower()[:3]
@@ -41,6 +46,12 @@ def _day_of(word: str) -> Optional[int]:
 def _next_weekday(today: dt.date, wd: int, skip_today: bool = True) -> dt.date:
     ahead = (wd - today.weekday()) % 7
     return today + dt.timedelta(days=ahead or (7 if skip_today else 0))
+
+
+# Whole names and their usual short forms only: "sunflower", "monsoon", "marigolds" and "money" are not days.
+WD = r"(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sunday|(?<!in )(?<!the )sun(?![ -]dr))"
+MON = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
+       r"nov(?:ember)?|dec(?:ember)?)")
 
 
 def parse(text: str, today: Optional[dt.date] = None) -> Dict[str, Any]:
@@ -59,7 +70,7 @@ def parse(text: str, today: Optional[dt.date] = None) -> Dict[str, Any]:
     m = take(r"\s!([1-3])\b")
     if m:
         out["priority"] = 4 - int(m.group(1))          # !1 is the most pressing: priority 3
-    m = take(r"\s#([\w-]+)")
+    m = take(r"\s#(?!\d+\b)([\w-]+)")       # "Mango #12" is a plant's number, not a list
     if m:
         out["list"] = m.group(1).replace("-", " ")
     m = take(r"\s(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b") or take(r"\sat\s+(\d{1,2}):(\d{2})()\b")
@@ -71,7 +82,7 @@ def parse(text: str, today: Optional[dt.date] = None) -> Dict[str, Any]:
             h = 0
         if h < 24 and mi < 60:
             out["due_time"] = "%02d:%02d" % (h, mi)
-    m = take(r"\severy\s+(day|daily|week|month|year|(\d+)\s+days?|(\d+)\s+weeks?|(mon|tue|wed|thu|fri|sat|sun)\w*)\b") \
+    m = take(r"\severy\s+(day|daily|week|month|year|(\d+)\s+days?|(\d+)\s+weeks?|%s)\b" % WD) \
         or take(r"\s(daily|weekly|monthly|yearly)\b")
     if m:
         w = m.group(1).lower()
@@ -104,8 +115,8 @@ def parse(text: str, today: Optional[dt.date] = None) -> Dict[str, Any]:
             n, u = int(m.group(1)), m.group(2).lower()
             out["due"] = (today + dt.timedelta(days=n * (7 if u == "week" else 30 if u == "month" else 1))).isoformat()
     if not out["due"]:
-        m = take(r"\s(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?:\s+(\d{4}))?\b") \
-            or take(r"\s(?:on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?\b")
+        m = take(r"\s(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+%s(?:\s+(\d{4}))?\b" % MON) \
+            or take(r"\s(?:on\s+)?%s\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(\d{4}))?\b" % MON)
         if m:
             a, b, y = m.group(1), m.group(2), m.group(3)
             day, mon = (int(a), MONTHS[b.lower()[:3]]) if a.isdigit() else (int(b), MONTHS[a.lower()[:3]])
@@ -117,7 +128,7 @@ def parse(text: str, today: Optional[dt.date] = None) -> Dict[str, Any]:
             except ValueError:
                 pass
     if not out["due"]:
-        m = take(r"\s(?:on\s+)?(next\s+)?(mon|tue|wed|thu|fri|sat|sun)\w*\b")
+        m = take(r"\s(?:on\s+)?(next\s+)?%s\b" % WD)
         if m:
             d = _next_weekday(today, _day_of(m.group(2)), skip_today=True)
             out["due"] = d.isoformat()
@@ -129,7 +140,8 @@ def parse(text: str, today: Optional[dt.date] = None) -> Dict[str, Any]:
     return out
 
 
-def next_due(due: str, repeat: str) -> str:
+def next_due(due: str, repeat: str, day: Optional[int] = None) -> str:
+    """The next date. `day`: the day of the month it is kept on, so one due on the 31st goes 31 Jan, 28 Feb, 31 Mar."""
     d = dt.date.fromisoformat(due)
     if repeat == "daily":
         return (d + dt.timedelta(days=1)).isoformat()
@@ -139,7 +151,7 @@ def next_due(due: str, repeat: str) -> str:
         return (d + dt.timedelta(days=max(1, int(repeat[5:])))).isoformat()
     if repeat in ("monthly", "yearly"):
         y, m = (d.year + 1, d.month) if repeat == "yearly" else (d.year + d.month // 12, d.month % 12 + 1)
-        return dt.date(y, m, min(d.day, calendar.monthrange(y, m)[1])).isoformat()
+        return dt.date(y, m, min(max(d.day, day or 0), calendar.monthrange(y, m)[1])).isoformat()
     raise ValueError("repeat is daily, weekly, monthly, yearly or days:N")
 
 
@@ -178,12 +190,13 @@ def save_list(con: sqlite3.Connection, body: Dict[str, Any]) -> List[Dict[str, A
 
 
 def _list_uid(con: sqlite3.Connection, name: Optional[str]) -> Optional[str]:
+    name = (name or "").strip()[:60].strip()        # as long as a list's name is kept, or it would never be found again
     if not name:
         return None
     ls = lists(con)
     hit = next((l for l in ls if l["name"].lower() == name.lower()), None) or \
         next((l for l in ls if l["name"].lower().startswith(name.lower())), None)
-    return hit["uid"] if hit else save_list(con, {"name": name.title()}) and _list_uid(con, name)
+    return hit["uid"] if hit else save_list(con, {"name": name[:1].upper() + name[1:]}) and _list_uid(con, name)
 
 
 # ------------------------------------------------------------------ tasks
@@ -206,15 +219,15 @@ def one(con: sqlite3.Connection, uid: str) -> Dict[str, Any]:
 
 def add(con: sqlite3.Connection, body: Dict[str, Any], today: Optional[dt.date] = None) -> Dict[str, Any]:
     """A new task. `text` is parsed like quick add; explicit fields win over what the words say."""
-    p = parse(body["text"], today) if body.get("text") else {}
+    p = parse(body["text"], _today(con, today)) if body.get("text") else {}
     title = str(body.get("title") or p.get("title") or "").strip()[:300]
     if not title:
         raise ValueError("say what the task is")
     repeat = body.get("repeat", p.get("repeat"))
     due = _date(body.get("due", p.get("due")))
     if repeat:
-        next_due(due or dt.date.today().isoformat(), repeat)     # checks the rule
-        due = due or (today or dt.date.today()).isoformat()
+        next_due(due or _today(con).isoformat(), repeat)     # checks the rule
+        due = due or _today(con, today).isoformat()
     lu = body.get("list_uid") or _list_uid(con, p.get("list"))
     src = body.get("source") or "user"
     if src not in ("user", "system", "ai"):
@@ -242,7 +255,7 @@ def change(con: sqlite3.Connection, uid: str, body: Dict[str, Any]) -> Dict[str,
             if k == "title" and not str(v or "").strip():
                 raise ValueError("say what the task is")
             if k == "repeat" and v:
-                next_due(t["due"] or dt.date.today().isoformat(), v)
+                next_due(t["due"] or _today(con).isoformat(), v)
             sets.append("%s=?" % k), vals.append(v or None)
     if "due" in body:
         sets.append("due=?"), vals.append(_date(body["due"]))
@@ -276,14 +289,19 @@ def done(con: sqlite3.Connection, uid: str, undo: bool = False, today: Optional[
     con.execute("UPDATE tasks SET status='done', done_at=?, updated_at=? WHERE uid=?", (now, now, uid))
     nxt = None
     if t["repeat"]:
-        base = t["due"] or (today or dt.date.today()).isoformat()
-        nd = next_due(base, t["repeat"])
-        while nd < (today or dt.date.today()).isoformat():     # caught up after a missed spell: the next one is ahead
-            nd = next_due(nd, t["repeat"])
+        base = t["due"] or _today(con, today).isoformat()
+        # the day of the month it began on, unless it was moved since to a day that month has room for
+        d0 = dt.date.fromisoformat(base)
+        dom = t["attrs"].get("dom") if d0.day == calendar.monthrange(d0.year, d0.month)[1] else None
+        dom = max(d0.day, int(dom or 0))
+        nd = next_due(base, t["repeat"], dom)
+        while nd < _today(con, today).isoformat():     # caught up after a missed spell: the next one is ahead
+            nd = next_due(nd, t["repeat"], dom)
         steps = [dict(s, done=False) for s in t["attrs"].get("steps", [])]
         nxt = add(con, {"title": t["title"], "notes": t["notes"], "list_uid": t["list_uid"], "due": nd, "due_time": t["due_time"],
                         "repeat": t["repeat"], "priority": t["priority"], "subject_uid": t["subject_uid"], "source": t["source"],
-                        "reason": t["reason"], "steps": steps})
+                        "reason": t["reason"], "steps": steps,
+                        "attrs": {"dom": dom} if t["repeat"] in ("monthly", "yearly") and dom > 28 else {}})
         con.execute("UPDATE tasks SET attrs=? WHERE uid=?", (json.dumps(dict(t["attrs"], next_uid=nxt["uid"])), uid))
     con.commit()
     if t["status"] != "done":
@@ -304,7 +322,7 @@ def remove(con: sqlite3.Connection, uid: str) -> Dict[str, Any]:
 def listing(con: sqlite3.Connection, start: Optional[str] = None, end: Optional[str] = None, list_uid: str = "",
             done_too: bool = False, today: Optional[dt.date] = None) -> Dict[str, Any]:
     """Open tasks (and, if asked, those done in the range), with today's and overdue ones counted."""
-    today_s = (today or dt.date.today()).isoformat()
+    today_s = _today(con, today).isoformat()
     q = "SELECT %s FROM tasks WHERE deleted_at IS NULL" % ", ".join(COLS)
     a: List[Any] = []
     q += " AND (status='open'" + (" OR (status='done' AND substr(done_at,1,10) >= ?)" if done_too else "") + ")"
@@ -336,7 +354,7 @@ def _taken(con: sqlite3.Connection) -> set:
 
 
 def suggestions(con: sqlite3.Connection, today: Optional[dt.date] = None) -> List[Dict[str, Any]]:
-    today = today or dt.date.today()
+    today = _today(con, today)
     skip = _dismissed(con) | _taken(con)
     out: List[Dict[str, Any]] = []
 

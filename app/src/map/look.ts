@@ -4,7 +4,7 @@ import { localDay } from '../lib/day'
 import { kindShown, type Filters } from './filterRules'
 import type { FarmData, Feature } from '../types'
 import type { Geom, TimeSpan } from '../farm'
-import { circle, inside, measure, middle as labelPoint } from './geo'
+import { circle, insideArea, measure, pieces, middle as labelPoint } from './geo'
 import { LAYER_COLOURS, NO_LAYER, type FarmSources } from './style'
 import { areaThing, iconFor, STUMP, thingFor, type PlantIcon } from './plantIcons'
 
@@ -158,10 +158,10 @@ export function build(data: FarmData, f: Filters, by: ColourBy, on: string | nul
     ? spans.filter((s) => s.table === 'lines' && (!s.from || s.from <= day) && (!s.to || s.to > day))
       .map((s) => ({ type: 'Feature', geometry: s.geometry as Feature['geometry'], properties: { uid: s.uid, layer: s.layer, name: s.name, planned: s.planned ? 1 : 0, ...measure(s.geometry) } as Feature['properties'] }))
     : data['lines.geojson'].features
-  const areas = areaFeats.filter((x) => x.geometry.type === 'Polygon' && shown(f.areas, str((x.properties as P).layer)))
+  const areas = areaFeats.filter((x) => pieces(x.geometry).length > 0 && shown(f.areas, str((x.properties as P).layer)))
   const lines = lineFeats.filter((x) => shown(f.lines, str((x.properties as P).layer)))
   const within = f.insideArea ? areaFeats.find((a) => (a.properties as P).uid === f.insideArea) : null
-  const ring = within && within.geometry.type === 'Polygon' ? (within.geometry.coordinates[0] as number[][]) : null
+  const only = within && pieces(within.geometry).length ? within.geometry : null
   const all = data['spots.geojson'].features
   const points = all.filter((x) => !(x.properties as P).last_planting_uid && shown(f.points, str((x.properties as P).layer)))
   const plantFeats = all.filter((x) => (x.properties as P).last_planting_uid)
@@ -185,7 +185,7 @@ export function build(data: FarmData, f: Filters, by: ColourBy, on: string | nul
     if (f.named && !p.nickname) continue
     if (f.attention && !p.attention) continue
     if (f.toCheck && !p.to_check) continue
-    if (ring && !inside((x.geometry as GeoJSON.Point).coordinates, ring)) continue
+    if (only && !insideArea((x.geometry as GeoJSON.Point).coordinates, only)) continue
     visible.push(x)
   }
   const crowns: GeoJSON.Feature[] = [], trunks: GeoJSON.Feature[] = [], spots: GeoJSON.Feature[] = [], tiers: GeoJSON.Feature[] = []
@@ -225,7 +225,7 @@ export function build(data: FarmData, f: Filters, by: ColourBy, on: string | nul
   for (const a of areas) {
     const q = a.properties as P
     const t = areaThing(str(q.layer), str(q.name))
-    if (!t || a.geometry.type !== 'Polygon') continue
+    if (!t) continue
     marks.push({ type: 'Feature', geometry: { type: 'Point', coordinates: labelPoint(a.geometry as unknown as Geom) }, properties: { uid: q.uid, icon: `thing:${t}`, planned: q.planned ? 1 : 0 } })
   }
   // Areas: the planned flag as 0/1 so the style's 'case' reads it the same whether it came from the engine or a span.

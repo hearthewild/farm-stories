@@ -24,7 +24,10 @@ export function SurvivalReport({ data, settings }: { data: FarmData; settings: S
   const [saved, setSaved] = useState('')
   const [showName, setShowName] = useState(false)
   useEffect(() => {
-    plantSurvival(settings, kind, area).then((r) => { setRep(r); setErr('') }).catch((e: Error) => setErr(e.message))
+    plantSurvival(settings, kind, area).then((r) => {
+      setRep(r); setErr('')
+      if (kind && !r.kinds.includes(kind)) setKind('')     // the kind kept from before isn't on this farm (or was renamed)
+    }).catch((e: Error) => setErr(e.message))
   }, [settings, kind, area])
   useEffect(() => { localStorage.setItem('farmstories.survival.kind', kind) }, [kind])
 

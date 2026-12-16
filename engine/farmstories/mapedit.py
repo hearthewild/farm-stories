@@ -41,18 +41,19 @@ def _cross(p1: Pt, p2: Pt, q1: Pt, q2: Pt) -> Optional[Tuple[float, float, Pt]]:
 
 
 def inner_point(g: Dict[str, Any]) -> Optional[Pt]:
-    """A point inside the area (its middle if that is inside, else the middle of a line across it)."""
+    """A point inside the area (its middle if that is inside, else the middle of a line across it, clear of any hole)."""
     ps = _polys(g)
     if not ps:
         return None
-    ring = max(ps, key=lambda r: _s.measure({"type": "Polygon", "coordinates": r}).get("area_m2", 0))[0]
+    rings = max(ps, key=lambda r: _s.measure({"type": "Polygon", "coordinates": r}).get("area_m2", 0))
+    ring = rings[0]
     n = len(ring) - 1 or 1
     cx, cy = sum(p[0] for p in ring[:n]) / n, sum(p[1] for p in ring[:n]) / n
     if polygon_contains(g, cx, cy):
         return cx, cy
-    ys = sorted({p[1] for p in ring})
+    ys = sorted({p[1] for r in rings for p in r})
     for y in [cy] + [(a + b) / 2 for a, b in zip(ys, ys[1:])]:
-        xs = sorted(x1 + (y - y1) * (x2 - x1) / (y2 - y1) for (x1, y1, *_), (x2, y2, *_) in zip(ring, ring[1:])
+        xs = sorted(x1 + (y - y1) * (x2 - x1) / (y2 - y1) for r in rings for (x1, y1, *_), (x2, y2, *_) in zip(r, r[1:])
                     if (y1 > y) != (y2 > y))
         for a, b in zip(xs[::2], xs[1::2]):
             if polygon_contains(g, (a + b) / 2, y):
@@ -134,8 +135,10 @@ def split_area(con: sqlite3.Connection, uid: str, line: Dict[str, Any], device: 
     if not old or old.get("deleted_at"):
         raise KeyError(uid)
     g = old.get("geometry")
-    if not g or g["type"] != "Polygon":
-        raise ValueError("only an area drawn as one shape can be split")
+    if not g:
+        raise ValueError("this area isn't drawn yet: draw its outline first")
+    if _s.in_pieces(g):     # a cut follows the outer edge only: the hole would be filled in
+        raise ValueError("%s, so it can't be split here: split it in QGIS" % _s.in_pieces(g))
     if not isinstance(line, dict) or line.get("type") != "LineString" or len(line.get("coordinates") or []) < 2:
         raise ValueError("draw a line across the area")
     a, b = split_ring(g["coordinates"][0], _s.clean_geometry("lines", line)["coordinates"])
@@ -177,6 +180,8 @@ def merge_areas(con: sqlite3.Connection, uids: List[str], geometry: Dict[str, An
         r = _s._row(con, "areas", u)
         if not r or r.get("deleted_at") or not r.get("geometry"):
             raise KeyError(u)
+        if r["geometry"]["type"] != "Polygon":
+            raise ValueError("%s is in several separate pieces, so it can't be joined here: join it in QGIS" % (r.get("name") or "one of the areas"))
         rows.append(r)
     total, joined = sum(_m2(r["geometry"]) for r in rows), _m2(g)
     for r in rows:
@@ -188,12 +193,10 @@ def merge_areas(con: sqlite3.Connection, uids: List[str], geometry: Dict[str, An
     rows.sort(key=lambda r: -_m2(r["geometry"]))
     keep, rest = rows[0], rows[1:]
     for r in rest:
-        _s.remove_shape(con, "areas", r["uid"], device, why="merged into %s" % keep["uid"], commit=False)
+        _s.remove_shape(con, "areas", r["uid"], device, why="merged into %s" % keep["uid"], commit=False, into=keep["uid"])
         attrs = dict(r.get("attrs") or {})
         attrs["merged_into"] = keep["uid"]
         con.execute("UPDATE areas SET attrs=? WHERE uid=?", (json.dumps(attrs), r["uid"]))
-        for t, c in (("spots", "area_uid"), ("plantings", "area_uid"), ("areas", "parent_uid")):
-            con.execute("UPDATE %s SET %s=? WHERE %s=? AND deleted_at IS NULL" % (t, c, c), (keep["uid"], r["uid"]))
     _s.save_shape(con, {"table": "areas", "uid": keep["uid"], "geometry": g, "why": "merged", "how": "drawn"}, device, commit=False)
     con.commit()
     return {"kept": keep["uid"], "removed": [r["uid"] for r in rest], "m2": joined}
@@ -228,6 +231,11 @@ def revert(con: sqlite3.Connection, table: str, uid: str, version: str, device: 
     layer, name, parent, notes, attrs, was_deleted, blob = v
     if was_deleted:
         raise ValueError("that version was already removed from the map")
+    if cur.get("deleted_at") and table == "areas":
+        _s.give_back(con, uid, parent)
+    old_attrs = json.loads(attrs or "{}")
+    if old_attrs.pop("held", None):     # a note for putting it back, not one of its details
+        attrs = json.dumps(old_attrs)
     _s._keep_version(con, table, cur, "before putting back", device)
     now = _s._now()
     g = blob_to_geojson(blob) if blob else None
@@ -236,7 +244,11 @@ def revert(con: sqlite3.Connection, table: str, uid: str, version: str, device: 
                 % (table, pcol), (layer, name, parent, notes, attrs, make_blob(geojson_to_wkb(g)) if g else None, now,
                                   device or cur.get("device_uid"), uid))
     if table == "areas" and g:
-        _s._refile(con, uid, layer, cur.get("geometry") if not cur.get("deleted_at") else None, g)
+        there = not cur.get("deleted_at")
+        _s._refile_kept(con, uid, cur.get("layer") if there else None, cur.get("geometry") if there else None, layer, g)
+    if table == "spots":     # its plant is filed where the spot is, as when it is moved
+        con.execute("UPDATE plantings SET area_uid=?, updated_at=? WHERE spot_uid=? AND deleted_at IS NULL "
+                    "AND status IN ('alive','planned')", (parent, now, uid))
     con.commit()
     return _s._row(con, table, uid)  # type: ignore[return-value]
 
@@ -343,16 +355,17 @@ def _parents(items: List[Dict[str, Any]]) -> Dict[str, Optional[str]]:
 def _plants(con: sqlite3.Connection) -> List[Tuple[Pt, Dict[str, Any]]]:
     out = []
     q = ("SELECT s.geom, p.uid, p.label || COALESCE(' #' || p.number, ''), p.nickname, p.status, "
-         "COALESCE(sp.common_name, sp.scientific_name), sp.sensitive FROM plantings p "
+         "COALESCE(sp.common_name, sp.scientific_name), sp.sensitive, p.count FROM plantings p "
          "JOIN spots s ON s.uid = p.spot_uid LEFT JOIN species sp ON sp.uid = p.species_uid "
          "WHERE p.deleted_at IS NULL AND s.deleted_at IS NULL AND p.status IN ('alive','planned')")
-    for blob, puid, label, nick, status, common, sensitive in con.execute(q):
+    for blob, puid, label, nick, status, common, sensitive, n in con.execute(q):
         if sensitive:
             continue
         g = blob_to_geojson(blob)
         if g and g["type"] == "Point":
             out.append(((g["coordinates"][0], g["coordinates"][1]),
-                        {"uid": puid, "label": label, "nickname": nick, "status": status, "kind": common}))
+                        {"uid": puid, "label": label, "nickname": nick, "status": status, "kind": common,
+                         "count": max(1, int(n or 1))}))
     return out
 
 
@@ -362,11 +375,16 @@ def _inside_of(g: Optional[Dict[str, Any]], plants: List[Tuple[Pt, Dict[str, Any
     return [p for (x, y), p in plants if polygon_contains(g, x, y)]
 
 
+def _count(ps: List[Dict[str, Any]], status: str) -> int:
+    """How many plants these are: a row of several counts each, as on every page (counts.living_plants' rule)."""
+    return sum(p["count"] for p in ps if p["status"] == status)
+
+
 def _kinds(ps: List[Dict[str, Any]]) -> List[List[Any]]:
     c: Dict[str, int] = {}
     for p in ps:
         if p["status"] == "alive":
-            c[p["kind"] or "Unknown"] = c.get(p["kind"] or "Unknown", 0) + 1
+            c[p["kind"] or "Unknown"] = c.get(p["kind"] or "Unknown", 0) + p["count"]
     return [[k, n] for k, n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
@@ -390,7 +408,7 @@ def area_tree(con: sqlite3.Connection) -> Dict[str, Any]:
             "parent_chosen": bool(a["parent_uid"]), "drawn": bool(a["geometry"]), "m2": a["m2"],
             "perimeter_m": a["perimeter_m"], "record_m2": _record_m2(a), "planned": bool(a["attrs"].get("planned")),
             "share": round(100 * a["m2"] / p["m2"], 1) if a["m2"] and p and p["m2"] else None,
-            "plants": sum(1 for x in inside if x["status"] == "alive"), "planned_plants": sum(1 for x in inside if x["status"] == "planned"),
+            "plants": _count(inside, "alive"), "planned_plants": _count(inside, "planned"),
             "kinds": _kinds(inside)[:6],
             "parts_m2": round(sum(k["m2"] for k in drawn_kids), 1) if drawn_kids else None,
             "free_m2": round(max(0.0, a["m2"] - sum(k["m2"] for k in drawn_kids)), 1) if drawn_kids and a["m2"] else None,
@@ -403,15 +421,20 @@ def area_tree(con: sqlite3.Connection) -> Dict[str, Any]:
             t["drawn"] += 1
             t["m2"] = round(t["m2"] + r["m2"], 1)
         t["plants"] += r["plants"]
-    lands = [r for r in rows if r["layer"] == "land" and r["m2"]]
-    farm = max(lands, key=lambda r: r["m2"]) if lands else None
+    # the farm can be several parcels: each boundary counts, but one drawn again inside another only once
+    lands: List[Dict[str, Any]] = []
+    for r in sorted((r for r in rows if r["layer"] == "land" and r["m2"]), key=lambda r: -r["m2"]):
+        if not any(overlaps(by_uid[r["uid"]]["geometry"], by_uid[x["uid"]]["geometry"]) for x in lands):
+            lands.append(r)
     plots = [r for r in rows if r["layer"] == "plot" and r["m2"]]
-    farm_m2 = farm["m2"] if farm else (round(sum(r["m2"] for r in plots), 1) if plots else None)
-    rec = [r for r in rows if r["layer"] == "land" and r["record_m2"]]
+    farm_m2 = round(sum(r["m2"] for r in lands), 1) if lands else (round(sum(r["m2"] for r in plots), 1) if plots else None)
+    rec = [r["record_m2"] for r in rows if r["layer"] == "land" and r["record_m2"]]
+    if len(lands) > 1:     # the papers' size is for all the parcels, or it can't be held against the map's
+        rec = [round(sum(r["record_m2"] for r in lands), 1)] if all(r["record_m2"] for r in lands) else []
     return {"areas": rows, "totals": sorted(totals.values(), key=lambda t: -t["m2"]),
-            "farm": {"m2": farm_m2, "from": "boundary" if farm else "plots" if plots else None,
-                     "record_m2": max(r["record_m2"] for r in rec) if rec else None,
-                     "plants": len([p for _, p in plants if p["status"] == "alive"])},
+            "farm": {"m2": farm_m2, "from": "boundary" if lands else "plots" if plots else None,
+                     "record_m2": max(rec) if rec else None,
+                     "plants": _count([p for _, p in plants], "alive")},
             "not_drawn": [{"uid": r["uid"], "layer": r["layer"], "name": r["name"]} for r in rows if not r["drawn"]]}
 
 
@@ -439,8 +462,7 @@ def shape_info(con: sqlite3.Connection, table: str, uid: str) -> Dict[str, Any]:
             out["part_of"] = [{"uid": a["uid"], "name": a["name"], "layer": a["layer"], "m2": a["m2"]} for a in items
                               if a["uid"] != uid and a["layer"] in ("land", "plot", "grove")]
         ins = _inside_of(g, _plants(con)) if g else []
-        out["inside"] = {"plants": sum(1 for p in ins if p["status"] == "alive"),
-                         "planned": sum(1 for p in ins if p["status"] == "planned"),
+        out["inside"] = {"plants": _count(ins, "alive"), "planned": _count(ins, "planned"),
                          "kinds": _kinds(ins), "list": sorted(ins, key=lambda p: (p["kind"] or "", p["label"] or ""))[:300]}
         if g:
             lands = [a for a in items if a["layer"] == "land" and a["geometry"] and a["uid"] != uid]

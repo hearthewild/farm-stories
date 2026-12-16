@@ -17,7 +17,7 @@ export async function searchPlaces(words: string): Promise<Place[]> {
   const key = q.toLowerCase()
   const had = kept.get(key)
   if (had) return had
-  const wait = last + GAP_MS - Date.now()
+  const wait = Math.min(GAP_MS, last + GAP_MS - Date.now())
   if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   last = Date.now()
   let r: Response

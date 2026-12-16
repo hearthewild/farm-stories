@@ -1,5 +1,6 @@
 // The organic rules, watched: each standard's official documents are looked at weekly; changes show here.
 import { useEffect, useState } from 'react'
+import { said } from './Register'
 import { checkGuides, getGuides, seenGuide, type GuideStatus, type Settings } from './farm'
 
 const nice = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -22,7 +23,7 @@ export function GuidesCard({ settings }: { settings: Settings }) {
           <div className="cp-btns">
             <button className="wc-btn" onClick={() => setOpen(open === c.i ? null : c.i)}>{open === c.i ? 'Hide' : 'What changed'}</button>
             <a className="wc-btn off" href={c.url} target="_blank" rel="noreferrer">Open the document ↗</a>
-            <button className="wc-btn off" onClick={async () => setG(await seenGuide(settings, c.i))}>I've checked it</button>
+            <button className="wc-btn off" onClick={() => seenGuide(settings, c.i).then(setG).catch((e: Error) => said(`Not saved: ${e.message}`))}>I've checked it</button>
           </div>
           {open === c.i && <div className="gd-diff">{c.sample_added.map((l, k) => <p key={'a' + k} className="add">+ {l}</p>)}{c.sample_gone.map((l, k) => <p key={'g' + k} className="gone">− {l}</p>)}</div>}
         </div>
@@ -32,7 +33,7 @@ export function GuidesCard({ settings }: { settings: Settings }) {
           {g.sources.flatMap((x) => x.sections ?? []).filter((x) => x.since).map((x) => <small key={x.key}>📋 {x.title} watched on its own: {x.lines} lines, unchanged since {nice(x.since!)}.</small>)}</div></div>
       )}
       {broken.length > 0 && <p className="hint">Couldn't reach: {broken.map((s) => s.title).join(', ')}. Trying again next week.</p>}
-      <button className="link" disabled={busy} onClick={async () => { setBusy(true); try { setG(await checkGuides(settings)) } finally { setBusy(false) } }}>{busy ? 'Looking…' : 'Look now'}</button>
+      <button className="link" disabled={busy} onClick={async () => { setBusy(true); try { setG(await checkGuides(settings)) } catch (e) { void said((e as Error).message) } finally { setBusy(false) } }}>{busy ? 'Looking…' : 'Look now'}</button>
     </section>
   )
 }

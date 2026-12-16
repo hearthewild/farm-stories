@@ -8,7 +8,7 @@ import { farmDb } from '../farm/phone'
 import { meta } from '../farm/store.ts'
 import { rows } from '../farm/records.ts'
 import { simpleTotals } from '../farm/totals.ts'
-import { kg, money, t } from '../i18n/index.ts'
+import { kg, money, moneyOf, t } from '../i18n/index.ts'
 import { catName, taskName } from '../i18n/names'
 
 const INPUTS = ['Seeds and plants', 'Manure and compost', 'Organic sprays', 'Fertiliser', 'Pest control', 'Animal feed']
@@ -18,15 +18,15 @@ export function pgsHtml(year: string): string {
   const db = farmDb()
   const first = `${year}-01-01`, last = `${year}-12-31`
   const farm = meta(db, 'farm_name') ?? ''
-  const inputs = db.all<{ day: string; category: string; what: string | null; supplier: string | null; amount: number; organic: string | null }>(
-    `SELECT day, category, what, supplier, amount, organic FROM expenses WHERE deleted_at IS NULL AND kind = 'expense' AND day BETWEEN ? AND ? ` +
+  const inputs = db.all<{ day: string; category: string; what: string | null; supplier: string | null; amount: number; currency: string; organic: string | null }>(
+    `SELECT day, category, what, supplier, amount, currency, organic FROM expenses WHERE deleted_at IS NULL AND kind = 'expense' AND day BETWEEN ? AND ? ` +
     `AND category IN (${INPUTS.map(() => '?').join(',')}) ORDER BY day`, [first, last, ...INPUTS])
   const work = rows(db, 'work_days', 'day BETWEEN ? AND ?', [first, last])
   const byTask = new Map<string, number>()
   for (const w of work) byTask.set(String(w.task ?? 'other'), (byTask.get(String(w.task ?? 'other')) ?? 0) + Number(w.days || (w.hours ? Number(w.hours) / 8 : 0)))
   const lots = rows(db, 'harvest_lots', 'day BETWEEN ? AND ?', [first, last]).reverse()
-  const sales = db.all<{ day: string; category: string | null; what: string | null; supplier: string | null; amount: number }>(
-    "SELECT day, category, what, supplier, amount FROM expenses WHERE deleted_at IS NULL AND kind = 'sale' AND day BETWEEN ? AND ? ORDER BY day", [first, last])
+  const sales = db.all<{ day: string; category: string | null; what: string | null; supplier: string | null; amount: number; currency: string }>(
+    "SELECT day, category, what, supplier, amount, currency FROM expenses WHERE deleted_at IS NULL AND kind = 'sale' AND day BETWEEN ? AND ? ORDER BY day", [first, last])
   const tot = simpleTotals(db, first, last)
   const flagged = (x: { what: string | null; category: string }) => /urea|dap|npk|chemical|pesticide|herbicide|glyphosate|यूरिया|ಯೂರಿಯಾ|யூரியா/i.test(`${x.what ?? ''} ${x.category}`)
   const table = (head: string[], body: string[][]) =>
@@ -42,15 +42,15 @@ export function pgsHtml(year: string): string {
     <p class="muted">${esc(t('pgs_about'))}</p>
     <h2>1. ${esc(t('pgs_inputs'))}</h2>
     ${table([t('day'), t('for_what'), t('what_placeholder'), t('shop'), t('how_much')], inputs.map((x) => [
-      esc(x.day), esc(catName(x.category)), (flagged(x) ? `<span class="warn">⚠ ${esc(x.what)}</span>` : esc(x.what)), esc(x.supplier), esc(money(x.amount))]))}
+      esc(x.day), esc(catName(x.category)), (flagged(x) ? `<span class="warn">⚠ ${esc(x.what)}</span>` : esc(x.what)), esc(x.supplier), esc(moneyOf(x.amount, x.currency))]))}
     ${inputs.some(flagged) ? `<p class="warn">⚠ ${esc(t('pgs_flagged'))}</p>` : ''}
     <h2>2. ${esc(t('pgs_work'))}</h2>
     ${table([t('what_work'), t('days_worked')], [...byTask.entries()].map(([k, v]) => [esc(taskName(k)), esc(Math.round(v * 10) / 10)]))}
     <h2>3. ${esc(t('harvests'))}</h2>
-    ${table([t('day'), t('crop'), t('how_many_kg'), 'Lot'], lots.map((l) => [esc(l.day), esc(l.crop), esc(l.weight_kg != null ? kg(Number(l.weight_kg)) : ''), esc(l.code)]))}
+    ${table([t('day'), t('crop'), t('how_many_kg'), t('xl_code')], lots.map((l) => [esc(l.day), esc(l.crop), esc(l.weight_kg != null ? kg(Number(l.weight_kg)) : ''), esc(l.code)]))}
     <p><b>${esc(t('picked'))}:</b> ${esc(kg(tot.harvest.kg))}</p>
     <h2>4. ${esc(t('pgs_sales'))}</h2>
-    ${table([t('day'), t('for_what'), t('what_placeholder'), t('buyer'), t('how_much')], sales.map((s) => [esc(s.day), esc(catName(s.category ?? 'Other produce')), esc(s.what), esc(s.supplier), esc(money(s.amount))]))}
+    ${table([t('day'), t('for_what'), t('what_placeholder'), t('buyer'), t('how_much')], sales.map((s) => [esc(s.day), esc(catName(s.category ?? 'Other produce')), esc(s.what), esc(s.supplier), esc(moneyOf(s.amount, s.currency))]))}
     <p><b>${esc(t('money_in'))}:</b> ${esc(money(tot.money.sold))} &nbsp; <b>${esc(t('money_out'))}:</b> ${esc(money(tot.money.spent))}</p>
     <h2>5. ${esc(t('pgs_declaration'))}</h2>
     <p>${esc(t('pgs_declaration_text'))}</p>

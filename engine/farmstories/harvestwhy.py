@@ -132,8 +132,14 @@ CARE = {"input_applied": "fed", "mulched": "mulched", "watered": "watered", "pru
 TROUBLE = ("pest", "disease")
 
 
+# peppers that are not black pepper: they grow on a small bush, in other months, and need other things
+CAPSICUM = re.compile(r"\b(bell|sweet|hot|chil+[iy]|cayenne|jalape\w*|banana|shishito) peppers?\b|capsicum", re.I)
+
+
 def profile(crop: str) -> Tuple[str, Dict[str, Any]]:
     for rx, p in CROPS:
+        if p["name"] == "Pepper" and CAPSICUM.search(crop or ""):
+            continue
         if re.search(rx, crop or "", re.I):
             return rx, dict(p, name=p["name"] or (crop or "").strip().capitalize())
     return "", dict(GENERIC, name=(crop or "").strip().capitalize())
@@ -263,7 +269,9 @@ def insights(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[s
     from . import counts as _c
     from . import history as _history
     from . import weather as _w
+    from . import location as _loc
     today = today or _c.today(con)
+    south = (_loc.get(con).get("lat") or 0) < 0
     lots = con.execute(
         "SELECT day, crop, weight_kg, dry_kg, species_uid, planting_uid, attrs FROM harvest_lots "
         "WHERE deleted_at IS NULL AND crop IS NOT NULL AND weight_kg > 0 ORDER BY day").fetchall()
@@ -284,6 +292,8 @@ def insights(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[s
 
     for key, rows in by_crop.items():
         rx, prof = profile(rows[0][1])
+        if south:              # the months are the ones north of the equator: better none than half a year out
+            prof = dict(prof, windows=[], harvest=None)
         species = sorted({r[4] for r in rows if r[4]})
         plants = _plants(con, species, rx, key)
         seasons: Dict[int, Dict[str, Any]] = {}

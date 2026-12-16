@@ -11,7 +11,9 @@ farm chose (Claude, or the computer model), so the assistant is off until the fa
 'on', Settings › Assistant): that is between the farm and the AI service it chose.
 
 Each conversation is kept in farm_meta 'talk:<who>' (the last KEEP messages): 'app' for the app, 'wa:<number>' for
-each WhatsApp number.
+each WhatsApp number. Every message has an id of its own, and a Save button names it (whatsapp.py, the app). The
+phone names a message by its place in the list it was given: places move only when a long conversation is cut back
+(cut), and then a Save from a list given before is refused, never taken for another message (_same_list).
 """
 from __future__ import annotations
 
@@ -21,7 +23,10 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional
 
-KEEP = 30
+KEEP = 30           # a conversation is cut back to this many messages...
+LONG = 3 * KEEP     # ...once it is this long: rarely, so a message keeps its place in the list meanwhile
+ID_FROM = 10 ** 6   # message ids are times in milliseconds; anything smaller is a place in the list
+MOVED = "This conversation has moved on. Open it again, then save."
 _BLANK = {"", "none", "null", "n/a", "na", "-", "unknown", "not specified", "not given", "not mentioned"}
 KINDS = ("note", "expense", "work", "harvest", "done", "switch")
 _N = {"type": ["number", "null"]}
@@ -88,8 +93,52 @@ def _key(who: str) -> str:
     return "talk:" + who
 
 
+def _ms(at: Any) -> int:
+    try:
+        return int(dt.datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return ID_FROM
+
+
+def named(past: List[Dict[str, Any]], keep: int) -> List[Dict[str, Any]]:
+    """Messages kept before they had ids get one, the same each time they are read. In a conversation that was never
+    cut (`keep` was the most it held) it is the message's place, which is what the buttons sent then say."""
+    for i, m in enumerate(past):
+        if "id" not in m:
+            m["id"] = i if len(past) < keep else _ms(m.get("at")) + i
+            if i == 0 and len(past) >= keep:
+                m["cut"] = True
+    return past
+
+
+def new_id(past: List[Dict[str, Any]]) -> int:
+    return max([int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)] + [m["id"] + 1 for m in past])
+
+
+def place(past: List[Dict[str, Any]], msg: int) -> int:
+    """Where in the list the message is that `msg` names: its id, or its place (from the end when negative)."""
+    if msg >= ID_FROM:
+        return next((i for i, m in enumerate(past) if m["id"] == msg), -1)
+    return len(past) + msg if msg < 0 else msg
+
+
+def cut(past: List[Dict[str, Any]], keep: int, long: int) -> List[Dict[str, Any]]:
+    """A conversation that grew too long keeps its newest messages; the first says it was cut."""
+    if len(past) <= long:
+        return past
+    past = past[-keep:]
+    past[0]["cut"] = True
+    return past
+
+
+def alone(con: sqlite3.Connection) -> None:
+    """Start a change that nobody else's can slip into, between reading the conversation and writing it back."""
+    if not con.in_transaction:      # one already writing has the file to itself
+        con.execute("BEGIN IMMEDIATE")
+
+
 def history(con: sqlite3.Connection, who: str = "app") -> List[Dict[str, Any]]:
-    return _meta(con, _key(who), []) or []
+    return named(_meta(con, _key(who), []) or [], KEEP)
 
 
 def forget(con: sqlite3.Connection, who: str = "app") -> Dict[str, Any]:
@@ -312,10 +361,14 @@ def say(con: sqlite3.Connection, text: str, who: str = "app", by: str = "", hear
     me = {"role": "person", "text": text, "at": now, "by": by[:80]}
     if heard:
         me["heard"] = {"lang": heard.get("lang"), "by": heard.get("by")}
-    past += [me, {"role": "assistant", "text": reply, "at": now, "drafts": drafts, "model": model_used}]
-    con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", (_key(who), json.dumps(past[-KEEP:], ensure_ascii=False)))
+    alone(con)
+    past = history(con, who)     # again: drafts may have been saved, or the talk cleared, while the answer was thought of
+    me["id"] = new_id(past)
+    past += [me, {"role": "assistant", "text": reply, "at": now, "drafts": drafts, "model": model_used, "id": me["id"] + 1}]
+    past = cut(past, KEEP, LONG)
+    con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", (_key(who), json.dumps(past, ensure_ascii=False)))
     con.commit()
-    return {"messages": past[-KEEP:]}
+    return {"messages": past}
 
 
 def _save_one(con: sqlite3.Connection, d: Dict[str, Any], by: str, rec_workers: List[Dict[str, Any]]) -> Optional[str]:
@@ -347,14 +400,16 @@ def _save_one(con: sqlite3.Connection, d: Dict[str, Any], by: str, rec_workers: 
 
 def save(con: sqlite3.Connection, msg: int, which: Optional[List[int]] = None, who: str = "app", by: str = "",
          drop: bool = False, hold: Optional[Callable[[Dict[str, Any]], str]] = None) -> Dict[str, Any]:
-    """Save (or drop) the drafts of message `msg`: all of them, or those numbered in `which`. With `hold` (a worker's,
-    when the owner wants to approve: approvals.py), money, work and harvest drafts wait for the owner instead."""
+    """Save (or drop) the drafts of message `msg` (its id, or its place): all of them, or those numbered in `which`.
+    With `hold` (a worker's, when the owner wants to approve: approvals.py), money, work and harvest drafts wait for
+    the owner instead."""
     from . import book as _book
     past = history(con, who)
-    if msg < 0:
-        msg = len(past) + msg
+    msg = place(past, msg)
     try:
-        drafts = past[msg]["drafts"]
+        if msg < 0:
+            raise KeyError(msg)
+        drafts, mid = past[msg]["drafts"], past[msg]["id"]
     except (IndexError, KeyError, TypeError):
         raise KeyError("no such message")
     workers = _book.listing(con, "workers")["rows"]
@@ -374,17 +429,21 @@ def save(con: sqlite3.Connection, msg: int, which: Optional[List[int]] = None, w
         except Exception as ex:  # noqa: BLE001 - the words go back to the person; the other drafts still save
             d["state"] = "failed"
             d["error"] = str(ex)[:300]
+    alone(con)
+    past = history(con, who)     # again: an answer may have come in while these were being saved
+    for m in past:
+        if m["id"] == mid:
+            m["drafts"] = drafts
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES (?, ?)", (_key(who), json.dumps(past, ensure_ascii=False)))
     con.commit()
-    return {"messages": past[-KEEP:]}
+    return {"messages": past}
 
 
 def last_open(con: sqlite3.Connection, who: str) -> Optional[int]:
-    """The newest message with drafts still waiting (for a WhatsApp "yes")."""
-    past = history(con, who)
-    for i in range(len(past) - 1, -1, -1):
-        if any(d.get("state") == "draft" for d in past[i].get("drafts") or []):
-            return i
+    """The id of the newest message with drafts still waiting (for a WhatsApp "yes")."""
+    for m in reversed(history(con, who)):
+        if any(d.get("state") == "draft" for d in m.get("drafts") or []):
+            return m["id"]
     return None
 
 
@@ -403,10 +462,31 @@ def _who(h: Any) -> str:
     return "dev:" + d if re.match(r"^[0-9A-Za-z_.:-]{4,64}$", d) else "dev:unknown"
 
 
+# The first message of the list each device was last given: what the places its Save names are counted from.
+_GIVEN: Dict[tuple, Optional[int]] = {}
+
+
+def _given(sync: Any, h: Any, r: Dict[str, Any]) -> Dict[str, Any]:
+    ms = r.get("messages") or []
+    _GIVEN[(sync.farm_path, _who(h), str(h.headers.get("X-Device") or ""))] = ms[0]["id"] if ms else None
+    return r
+
+
+def _same_list(sync: Any, h: Any, con: sqlite3.Connection, msg: int) -> bool:
+    """Does a place in the list still mean what it did on the list this device was given?"""
+    past = history(con, _who(h))
+    if msg < 0 or msg >= ID_FROM or not past:
+        return True
+    k = (sync.farm_path, _who(h), str(h.headers.get("X-Device") or ""))
+    if k not in _GIVEN:                  # the farm's app was started again since: the place holds unless it was ever cut
+        return not past[0].get("cut")
+    return _GIVEN[k] == past[0]["id"]
+
+
 def handle_get(sync: Any, h: Any, path: str) -> bool:
     if path != "/talk":
         return False
-    h._send(200, sync.read(state, _who(h)))
+    h._send(200, _given(sync, h, sync.read(state, _who(h))))
     return True
 
 
@@ -421,7 +501,7 @@ def _worker_say(con: sqlite3.Connection, worker: bool, *a: Any, **k: Any) -> Dic
     if worker:
         sw = [i for i, d in enumerate(r["messages"][-1]["drafts"]) if d["kind"] == "switch"]
         if sw:
-            r = save(con, -1, which=sw, who=k.get("who", "app"), drop=True)
+            r = save(con, r["messages"][-1]["id"], which=sw, who=k.get("who", "app"), drop=True)
     return r
 
 
@@ -445,7 +525,8 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
             con = sync._con()                 # slow: heard and answered without holding the farm's lock
             try:
                 heard = _speech.transcribe(con, data, h.headers.get("Content-Type") or "audio/mp4", (q.get("lang") or [None])[0])
-                h._send(200, _worker_say(con, worker, heard["text"], who=who, by=_by(h), heard=heard, use=(q.get("use") or ["auto"])[0]))
+                h._send(200, _given(sync, h, _worker_say(con, worker, heard["text"], who=who, by=_by(h), heard=heard,
+                                                         use=(q.get("use") or ["auto"])[0])))
             finally:
                 con.close()
             return True
@@ -477,16 +558,20 @@ def handle_post(sync: Any, h: Any, path: str, copy: bool) -> bool:
                 held = None
                 if worker and _approvals.needs_ok(con, "worker", dev):
                     held = lambda d: _approvals.hold_draft(con, d, dev, by)   # noqa: E731
-                return save(con, int(body.get("msg", -1)), [int(i) for i in which] if isinstance(which, list) else None,
+                msg = int(body.get("msg", -1))
+                if not _same_list(sync, h, con, msg):
+                    raise ValueError(MOVED)
+                return save(con, msg, [int(i) for i in which] if isinstance(which, list) else None,
                             who, by, body.get("drop") is True, held)
-            h._send(200, sync.write(saving))
+            h._send(200, _given(sync, h, sync.write(saving)))
+            sync.read_waiting()          # a note saved here is a journal entry: read like any other
         else:
             use = str(body.get("use") or "auto")
             if use not in ("auto", "claude", "local"):
                 raise ValueError("use is auto, claude or local")
             con = sync._con()
             try:
-                h._send(200, _worker_say(con, worker, str(body.get("text") or ""), who=who, by=_by(h), use=use))
+                h._send(200, _given(sync, h, _worker_say(con, worker, str(body.get("text") or ""), who=who, by=_by(h), use=use)))
             finally:
                 con.close()
     except KeyError as ex:

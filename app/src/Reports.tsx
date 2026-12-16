@@ -4,6 +4,7 @@
 // reports often get passed on.
 import { SustainReport } from './Sustain'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { getUnits, inUnits } from './lib/units'
 import { getBoards, getPeriod, type Boards, type FarmReport, type Settings } from './farm'
 import { MyReport, newReport } from './MyReport'
 import { DiaryReport } from './Diary'
@@ -58,6 +59,9 @@ const KINDS: [Kind, string, string, string][] = [
   ['diary', '✍️', 'Yearly diary for the inspector', 'The year\'s work, inputs, planting material and harvests, with the Format-9 checklist and lines for the inspector to sign.'],
 ]
 
+/** The report opens under the list of them, often below the window: bring it into view once it is chosen. */
+const toReport = () => window.setTimeout(() => document.querySelector('.rp-mine')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60)
+
 export function Reports({ data, settings, live }: { data: FarmData; settings: Settings; live: boolean }) {
   // Another page can open a report here (Certifications › "the diary to sign" leaves "diary:<year>").
   const [kind, setKind] = useState<Kind>(() => { const r = localStorage.getItem('farmstories.report') ?? ''; return r.startsWith('diary') ? 'diary' : r.startsWith('sustain') ? 'sustain' : r.startsWith('plants') ? 'plants' : r.startsWith('survival') ? 'survival' : r.startsWith('nature') ? 'nature' : r.startsWith('harvest') ? 'harvest' : r.startsWith('invoice') ? 'invoice' : r.startsWith('wages') ? 'wages' : 'story' })
@@ -80,7 +84,7 @@ export function Reports({ data, settings, live }: { data: FarmData; settings: Se
         <h1 className="hand">Pages to print, keep and pass on.</h1>
         <div className="rp-kinds" role="radiogroup" aria-label="Report">
           {KINDS.map(([k, ic, t, about]) => (
-            <button key={k} role="radio" aria-checked={!mine && kind === k} className={`rp-kind k-${k}${!mine && kind === k ? ' on' : ''}`} onClick={() => { setMine(null); setKind(k) }}>
+            <button key={k} role="radio" aria-checked={!mine && kind === k} className={`rp-kind k-${k}${!mine && kind === k ? ' on' : ''}`} onClick={() => { setMine(null); setKind(k); toReport() }}>
               <span className="rp-ic" aria-hidden>{ic}</span><b>{t}</b><small>{about}</small>
             </button>
           ))}
@@ -89,11 +93,11 @@ export function Reports({ data, settings, live }: { data: FarmData; settings: Se
           <p className="eyebrow">Your reports</p>
           <div className="row">
             {(boards?.reports ?? []).map((r) => (
-              <button key={r.uid} className={`chip${mine?.uid === r.uid ? ' on' : ''}`} aria-pressed={mine?.uid === r.uid} onClick={() => setMine(r)}>📑 {r.title}</button>
+              <button key={r.uid} className={`chip${mine?.uid === r.uid ? ' on' : ''}`} aria-pressed={mine?.uid === r.uid} onClick={() => { setMine(r); toReport() }}>📑 {r.title}</button>
             ))}
-            <button className="ghost small" onClick={() => setMine(newReport(''))}>+ New report</button>
+            <button className="ghost small" onClick={() => { setMine(newReport('')); toReport() }}>+ New report</button>
             {!mine && <button className="ghost small" title="A report of your own that starts as this one, to add charts, numbers and words around it"
-              onClick={() => setMine(newReport(`My ${label.toLowerCase()}`, [{ uid: crypto.randomUUID().replace(/-/g, ''), kind: 'builtin', name: kind, size: 3 }]))}>Copy and change “{label}”</button>}
+              onClick={() => { setMine(newReport(`My ${label.toLowerCase()}`, [{ uid: crypto.randomUUID().replace(/-/g, ''), kind: 'builtin', name: kind, size: 3 }])); toReport() }}>Copy and change “{label}”</button>}
           </div>
         </div>
       </section>
@@ -165,7 +169,7 @@ function StoryReport({ data, settings }: { data: FarmData; settings: Settings })
             <div className="t-green"><i aria-hidden>🌳</i><b>{alive}</b><span>living plants today</span></div>
             <div className="t-lime"><i aria-hidden>🌱</i><b>{plantedN}</b><span>planted in this period</span></div>
             <div className="t-amber"><i aria-hidden>🐦</i><b>{wild}</b><span>kinds of wildlife recorded</span></div>
-            <div className="t-blue"><i aria-hidden>🌧</i><b>{wx?.rain_mm != null ? `${wx.rain_mm} mm` : '—'}</b><span>rain{wx?.rain_days ? `, ${wx.rain_days} ${wx.rain_days === 1 ? 'day' : 'days'} over 1 mm` : ''}</span></div>
+            <div className="t-blue"><i aria-hidden>🌧</i><b>{wx?.rain_mm != null ? inUnits(`${wx.rain_mm} mm`, getUnits()) : '—'}</b><span>rain{wx?.rain_days ? `, ${wx.rain_days} ${wx.rain_days === 1 ? 'day' : 'days'} over 1 mm` : ''}</span></div>
           </section>
 
           <section className="r-two">
@@ -185,7 +189,7 @@ function StoryReport({ data, settings }: { data: FarmData; settings: Settings })
 
               <h2 className="serif">Weather</h2>
               {wx && wx.days.length
-                ? <p>Lows of {wx.low != null ? `${Math.round(wx.low)} °C` : '—'} and highs of {wx.high != null ? `${Math.round(wx.high)} °C` : '—'}; {wx.rain_mm ?? 0} mm of rain{wx.rain_days ? `, with ${wx.rain_days} ${wx.rain_days === 1 ? 'day' : 'days'} over 1 mm` : wx.rain_mm ? ', and no day over 1 mm' : ''}.
+                ? <p>Lows of {wx.low != null ? inUnits(`${Math.round(wx.low)} °C`, getUnits()) : '—'} and highs of {wx.high != null ? inUnits(`${Math.round(wx.high)} °C`, getUnits()) : '—'}; {inUnits(`${wx.rain_mm ?? 0} mm of rain`, getUnits())}{wx.rain_days ? `, with ${wx.rain_days} ${wx.rain_days === 1 ? 'day' : 'days'} over 1 mm` : wx.rain_mm ? ', and no day over 1 mm' : ''}.
                     {' '}{wx.measured_days} of {wx.days.length} days were measured by the farm's own station{wx.measured_days < wx.days.length ? ', the rest estimated' : ''}.</p>
                 : <p>No weather recorded for this period.</p>}
 
@@ -200,7 +204,7 @@ function StoryReport({ data, settings }: { data: FarmData; settings: Settings })
             <div>
               <h2 className="serif">Who shared the farm</h2>
               <p>{wild
-                ? `${wild} kinds: ${heard} heard by the microphones${p.heard_days ? ` on ${p.heard_days} days` : ''}, ${seen} seen or written down${p.unnamed ? `, and ${p.unnamed} threatened ${p.unnamed === 1 ? 'kind' : 'kinds'} not named` : ''}.`
+                ? `${wild} kinds: ${heard} heard by the microphones${p.heard_days ? ` on ${p.heard_days} days` : ''}, ${seen} seen or written down${p.unnamed ? `, and ${p.unnamed} threatened ${p.unnamed === 1 ? 'kind' : 'kinds'} not named` : ''}${p.unchecked?.length ? `, and ${p.unchecked.length} not named until checked as not threatened` : ''}.`
                 : 'No wildlife recorded in this period.'}</p>
               <ol className="r-species">
                 {p.species.slice(0, 18).map((s) => (

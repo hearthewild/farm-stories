@@ -445,7 +445,16 @@ def decide(con: sqlite3.Connection, item_uid: str, status: str, device: str = "d
             con.execute("UPDATE species SET scientific_name=COALESCE(scientific_name, ?) WHERE uid=?", (sci, sp))
         area = con.execute("SELECT uid FROM areas WHERE lower(name)=lower(?) AND deleted_at IS NULL",
                            (w.get("area") or "",)).fetchone()
-        for lon, lat in w.get("map") or []:
+        points = [list(p) for p in w.get("map") or []]
+        # A line undone after some of its plants went in kept those: added again, it fills only the other points.
+        there = con.execute("SELECT p.uid, s.geom FROM plantings p LEFT JOIN spots s ON s.uid=p.spot_uid "
+                            "WHERE p.deleted_at IS NULL AND p.uid IN (%s)" % ",".join("?" * len(made)), made).fetchall()
+        for _uid, blob in there:
+            g = blob_to_geojson(blob)
+            if points:
+                points.remove(min(points, key=lambda p: (p[0] - g["coordinates"][0]) ** 2 + (p[1] - g["coordinates"][1]) ** 2)
+                              if g and g["type"] == "Point" else points[0])
+        for lon, lat in points:
             spot, pl = _ids.uuid4().hex, _ids.uuid4().hex
             con.execute("INSERT INTO spots (uid, layer, name, area_uid, attrs, geom, created_at, updated_at, device_uid) "
                         "VALUES (?,?,?,?,?,?,?,?,?)", (spot, "plant_spot", name, area[0] if area else None,
@@ -462,7 +471,8 @@ def decide(con: sqlite3.Connection, item_uid: str, status: str, device: str = "d
         for pl in made:
             con.execute("UPDATE plantings SET deleted_at=?, updated_at=? WHERE uid=? AND status='planned'", (now, now, pl))
             con.execute("UPDATE spots SET deleted_at=?, updated_at=? WHERE uid=(SELECT spot_uid FROM plantings WHERE uid=?) "
-                        "AND json_extract(attrs,'$.from')='plan'", (now, now, pl))
+                        "AND json_extract(attrs,'$.from')='plan' AND NOT EXISTS (SELECT 1 FROM plantings p "
+                        "WHERE p.spot_uid=spots.uid AND p.deleted_at IS NULL)", (now, now, pl))   # not from under a plant
         made = [pl for pl in made if con.execute("SELECT status FROM plantings WHERE uid=?", (pl,)).fetchone()[0] != "planned"]
     con.execute("UPDATE plan_items SET status=?, planting_uids=?, updated_at=? WHERE uid=?",
                 (status, json.dumps(made), now, item_uid))

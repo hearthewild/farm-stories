@@ -239,17 +239,21 @@ class ServerCopy:
                 out.append(None)
         return tuple(out)
 
-    def current(self, force: bool = False) -> Dict[str, Any]:
+    def current(self, force: bool = False, stamp: Optional[Callable[[], str]] = None) -> Dict[str, Any]:
+        """stamp: the farm's own (/sync/stamp), given with the copy it belongs to: this copy may be a minute old."""
         with self.mu:
+            told = stamp() if stamp else None   # before the copy: a change during it makes the stamp differ, never the same
             st = self._stamp()
             fresh = self.info and (st == self.stamp or time.time() - self.made < COPY_MIN_AGE)
             if fresh and not force and os.path.exists(self.path):
+                if told and st == self.stamp:
+                    self.info["stamp"] = told   # type: ignore[index]   # the same farm on a new day
                 return self.info  # type: ignore[return-value]
             consistent_copy(self.farm, self.path)
             hashes = piece_hashes(self.path)
             sha = file_sha(self.path)
             self.info = {"gen": sha[:20], "size": os.path.getsize(self.path), "sha256": sha, "piece": PIECE,
-                         "hashes": hashes, "made": _now()}
+                         "hashes": hashes, "made": _now(), **({"stamp": told} if told else {})}
             self.made = time.time()
             self.stamp = st
             return self.info
@@ -301,14 +305,19 @@ def rows_since(con: sqlite3.Connection, t: str, limit: int = 20000) -> Dict[str,
     """Every row with a uid created after `t`, table by table (blobs as base64), for a computer that took over."""
     out: Dict[str, Any] = {}
     n = 0
+    phones = con.execute("SELECT 1 FROM sqlite_master WHERE name='phone_came'").fetchone()
     for (name,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall():
         if SKIP_TABLES.search(name):
             continue
         cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % name)]
-        if "uid" not in cols or "created_at" not in cols:
+        at = "at" if name == "held_entries" else "created_at"   # what waits for the owner's OK keeps its time there
+        if "uid" not in cols or at not in cols:
             continue
-        rows = con.execute('SELECT * FROM "%s" WHERE created_at > ? ORDER BY created_at LIMIT ?' % name,
-                           (t, limit - n)).fetchall()
+        late, args = "", [t]
+        if phones:   # written on a phone before, sent after: its own time says before
+            late, args = ' OR uid IN (SELECT uid FROM phone_came WHERE tbl=? AND at > ?)', [t, name, t]
+        rows = con.execute('SELECT * FROM "%s" WHERE %s > ?%s ORDER BY %s LIMIT ?' % (name, at, late, at),
+                           args + [limit - n]).fetchall()
         if not rows:
             continue
         enc = [[{"b64": base64.b64encode(v).decode()} if isinstance(v, (bytes, memoryview)) else v for v in r]
@@ -322,7 +331,11 @@ def rows_since(con: sqlite3.Connection, t: str, limit: int = 20000) -> Dict[str,
 
 def take_rows(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
     """Add rows from rows_since that this farm lacks (by uid). Nothing here is changed or removed."""
+    from . import approvals, phonefarm
     added: Dict[str, int] = {}
+    if "held_entries" in (got.get("tables") or {}):
+        approvals.schema(con)   # made when first used, so this farm may not have it yet
+    phonefarm._came(con)
     have_tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     for name, t in (got.get("tables") or {}).items():
         if name not in have_tables or SKIP_TABLES.search(name):
@@ -340,6 +353,8 @@ def take_rows(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
                 con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (name, ",".join('"%s"' % c for c in cols),
                                                                    ",".join("?" * len(cols))), vals)
                 added[name] = added.get(name, 0) + 1
+                if name in phonefarm.TABLES:   # with today's time, so the other phones are sent it too
+                    con.execute("INSERT OR REPLACE INTO phone_came VALUES (?,?,?)", (name, uid, _now()))
             except sqlite3.Error as ex:
                 print("late entry in %s not added: %s" % (name, ex))
     return added
@@ -365,7 +380,7 @@ def handle_get(sync: Any, h: Any, remote: bool) -> bool:
                 con.close()
             return True
         if path == "/sync/copy/pieces":
-            h._send(200, sync.server_copy.current())
+            h._send(200, sync.server_copy.current(stamp=sync.stamp))
             return True
         if path == "/sync/copy/piece":
             q = _q(h)
@@ -995,10 +1010,11 @@ class Outbox:
         finally:
             c.close()
 
-    def clear(self) -> None:
+    def clear_waiting(self) -> None:
+        """What waited is in the farm now. What was refused is nowhere else: it stays until someone lets it go."""
         c = self._c()
         try:
-            c.execute("DELETE FROM outbox")
+            c.execute("DELETE FROM outbox WHERE state='waiting'")
             c.commit()
         finally:
             c.close()
@@ -1090,6 +1106,9 @@ class Front:
         # local-first: the server makes the same ids for the same change (its /sync/hello says same_ids), kept from
         # the last time it answered so offline changes can go further too
         self.same_ids = bool(self.copy.state.get("same_ids"))
+        self.again = 0.0                        # when to copy again though the stamp is the same (an older server)
+        # changes the farm took that no copy here has shown yet: id -> when (kept, so a restart knows them too)
+        self.sent: Dict[str, float] = self.copy.state.setdefault("sent", {})
         self.writes = 0                         # changes made on the copy: a refresh started before one is dropped
         # a change made on the copy is shown to the app as TOKEN_BASE + n, tied to its key (the same on the farm): the
         # copy's own numbers become the farm's at the next copy, so a number kept for "Undo" must not depend on them
@@ -1274,6 +1293,8 @@ class Front:
             except Offline:
                 self.online = False
                 return
+        if self.again and time.time() > self.again:
+            self.again, due = 0.0, True
         if (due or self.inner is None or self.copy.state.get("want")) and self.outbox.waiting() == 0:
             self.refresh()
 
@@ -1289,10 +1310,20 @@ class Front:
                     pass
                 made = self.writes
                 new, info = self.copy.fetch_farm(self.remote, self.seeds)
+                if self.lacks_sent(new):
+                    # the server's copy is from before a change it took from here (it makes one a minute at most):
+                    # putting it in place would take that change off the screen. This one stays; the next look asks again.
+                    os.remove(new)
+                    self.copy.state["want"] = True
+                    return
                 if not self.swap(new, made):
                     self.copy.state["want"] = True   # a change was made here meanwhile: send it, then copy again
                     self.wake.set()
                     return
+                if info.get("stamp"):
+                    stamp = info["stamp"]            # the copy's own, not that of a farm already further on
+                elif info["gen"] != self.copy.state.get("gen"):
+                    self.again = time.time() + COPY_MIN_AGE + 10   # an older server doesn't say, so look once more
                 self.copy.state["stamp"] = stamp
                 if not stamp or stamp != self.copy.state.get("own_stamp"):
                     self.copy.state["news_at"] = _now()   # changes made elsewhere: the app reloads its pages
@@ -1307,6 +1338,25 @@ class Front:
             finally:
                 self.busy = None
                 self.copy.progress = {}
+
+    def lacks_sent(self, new: str) -> bool:
+        """Is a change this computer sent missing from the fetched copy? The farm keeps the ids of the changes it took
+        (sync_requests). After some minutes a change counts as there: a server that keeps no id must not stop the copies."""
+        sent = [k for k, at in list(self.sent.items()) if 0 <= time.time() - at < 5 * max(COPY_MIN_AGE, 60)]
+        if not sent:
+            self.sent.clear()
+            return False
+        c = sqlite3.connect(new)
+        try:
+            lacks = [k for k in sent if not c.execute("SELECT 1 FROM sync_requests WHERE id=?", (k,)).fetchone()]
+        except sqlite3.Error:   # no such table: from before the farm took anything from a computer
+            lacks = sent
+        finally:
+            c.close()
+        if not lacks:
+            for k in sent:
+                self.sent.pop(k, None)
+        return bool(lacks)
 
     def swap(self, new: str, made: Optional[int] = None) -> bool:
         """Put the fetched copy in place. False (and nothing changed) when a change was made on the copy since the
@@ -1335,6 +1385,7 @@ class Front:
             sent = self._send_outbox()
         finally:
             if sent:
+                self.copy.save()
                 # the farm's stamp with this computer's own changes in: a copy at this stamp brings nothing new to show
                 try:
                     st, got = self.remote.json("GET", "/sync/stamp", timeout=10)
@@ -1360,6 +1411,7 @@ class Front:
             except ValueError:
                 out = {}
             if st < 300:
+                self.sent[it["id"]] = time.time()
                 self.outbox.done(it["id"])
                 self.copy.state["want"] = True   # the copy catches up with what the farm made of it
                 n += 1
@@ -1383,6 +1435,7 @@ class Front:
                     self.online = False
                     return n
                 if st2 < 300:
+                    self.sent[it["id"] + "-new"] = time.time()
                     self.outbox.done(it["id"])
                     n += 1
                     continue
@@ -1471,7 +1524,8 @@ class Front:
                 else:
                     home = {"where": "computer", "device": self.remote.device, "name": self.remote.name,
                             "since": _now(), "number": int(home_before.get("number") or 0) + 1, "from": "takeover",
-                            "copy_of": self.copy.state.get("copied_at"), "server": self.remote.url,
+                            # the server's own time for the copy: what it took while the photos came across is later than this
+                            "copy_of": self.copy.state.get("server_made") or self.copy.state.get("copied_at"), "server": self.remote.url,
                             "old_server_pending": True}
                     how = "took over"
                 self.gate.close()
@@ -1489,8 +1543,8 @@ class Front:
                         src, dst = self.copy.root(which), files_root(dest, which)
                         if os.path.isdir(src):
                             shutil.copytree(src, dst, dirs_exist_ok=True)
-                    self.outbox.clear()   # what waited is in the copy, so in the farm now
-                    self.moved = {"farm": dest, "how": how, "home": home}
+                    self.outbox.clear_waiting()   # what waited is in the copy, so in the farm now
+                    self.moved = {"farm": dest, "how": how, "home": home, "failed": self.outbox.failed_count()}
                     self.copy.state["moved"] = self.moved
                     self.copy.save()
                 finally:
@@ -1817,8 +1871,12 @@ def step_down_old_server(sync: Any, remote: Remote) -> Optional[Dict[str, Any]]:
         remote.ok("POST", "/sync/home/step-down", {"device": remote.device, "name": remote.name,
                                                     "number": mine["number"], "since": mine.get("since")})
         result["stepped_down"] = True
-    since = mine.get("copy_of") or mine.get("since")
-    got = remote.ok("GET", "/sync/home/since?t=%s" % quote(str(since)), timeout=300)
+    since = str(mine.get("copy_of") or mine.get("since"))
+    try:   # some minutes before: the copy took a while to make, and what is here already is left alone
+        since = (dt.datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ") - dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        pass
+    got = remote.ok("GET", "/sync/home/since?t=%s" % quote(since), timeout=300)
     with sync.lock:
         con = sqlite3.connect(sync.farm_path, timeout=60)
         try:

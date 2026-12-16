@@ -104,7 +104,10 @@ def ssh_run(host: str, user: Optional[str], key: Optional[str] = None) -> Run:
 
     def run(argv: List[str]) -> str:
         cmd = ["ssh"] + opts + [target, " ".join(shlex.quote(a) for a in argv)]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        except subprocess.TimeoutExpired as ex:      # not an OSError: it would stop the watching for good
+            raise OSError("the station took too long to answer") from ex
         if p.returncode != 0:
             err = (p.stderr or "").strip().splitlines()[-1:] or ["ssh failed"]
             if "Permission denied" in err[0]:
@@ -180,6 +183,7 @@ def pull(con: sqlite3.Connection, run: Optional[Run] = None, now: Optional[dt.da
         last = con.execute("SELECT max(at) FROM station_archive").fetchone()[0] or 0
         added, days, tz = 0, set(), _c.farm_tz(con)
         while True:
+            touched = set()
             q = "SELECT %s FROM archive WHERE dateTime > %d ORDER BY dateTime LIMIT %d" % (
                 ",".join("`%s`" % c if c != "NULL" else c for c in cols), int(last), BATCH)
             rows = query(run, db, q)
@@ -190,9 +194,11 @@ def pull(con: sqlite3.Connection, run: Optional[Run] = None, now: Optional[dt.da
                 con.execute("INSERT OR IGNORE INTO station_archive VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             (at, int(r["interval"] or 5), m["t_c"], m["rh"], m["rain_mm"], m["wind_ms"], m["gust_ms"],
                              m["pressure_hpa"], m["solar_wm2"], m["uv"], m["dew_c"]))
-                days.add(_day(at - 1, tz))     # a reading ends its interval: the one at 00:00 closes the day before
+                touched.add(_day(at - 1, tz))     # a reading ends its interval: the one at 00:00 closes the day before
                 last = at
             added += len(rows)
+            roll_days(con, sorted(touched))    # with the readings: if the next batch fails, these days are still added up
+            days |= touched
             con.commit()
             if len(rows) < BATCH:
                 break
@@ -200,7 +206,6 @@ def pull(con: sqlite3.Connection, run: Optional[Run] = None, now: Optional[dt.da
         _set(con, "station_problem", str(ex))
         con.commit()
         raise
-    roll_days(con, sorted(days))
     _set(con, "station_synced", (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds"))
     _set(con, "station_problem", "")
     con.commit()

@@ -11,7 +11,7 @@ import { Badge, Chip, Rise } from '../ui/look'
 import { age, describe, kindIcon, kindLabel, everyPlant, latestHealth, niceDate, plantName, type Planting } from '../lib/story'
 import { photoUri, useLive, useRefresh } from '../lib/live'
 import { HeightMeasure } from '../ui/HeightMeasure'
-import { forgetRecord, refusedEdit, removeLocalShape, saveEntry, uid as newUid } from '../db'
+import { dayOfStamp, forgetRecord, refusedEdit, removeLocalShape, saveEntry, uid as newUid } from '../db'
 import { PlantEdit } from './PlantEdit'
 import { useLength } from '../ui/useLength'
 import { Btn } from '../ui/formBits'
@@ -168,7 +168,7 @@ export function PlantScreen({ uid }: { uid: string }) {
           {story.length === 0 && <Text style={s.hint}>Nothing told yet.</Text>}
           {story.map((e, i) => (
             <View key={e.uid ?? `${e.at}-${i}`} style={[s.entry, { gap: 6 }]}>
-              <Text style={s.entryMeta}>{niceDate(e.at.slice(0, 10))}</Text>
+              <Text style={s.entryMeta}>{niceDate(dayOfStamp(e.at))}</Text>
               <Text style={s.entryTitle}>{kindIcon(e.kind)} {kindLabel(e.kind)}{describe(e) ? <Text style={{ fontWeight: '400', color: c.muted }}>{'  ' + u.said(describe(e))}</Text> : null}</Text>
               {e.notes ? <Text style={s.body}>{e.notes}</Text> : null}
               {(e.media ?? []).filter((m) => /\.(jpe?g|png|webp|heic)$/i.test(m)).slice(0, 4).map((m) => <Photo key={m} path={m} c={c} />)}

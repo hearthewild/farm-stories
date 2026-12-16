@@ -40,7 +40,7 @@ class Web:
         return self.answer
 
 
-class ForecastTest(unittest.TestCase):
+class Farm(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         src = os.path.join(self.tmp.name, "src", "farm.gpkg")
@@ -56,6 +56,8 @@ class ForecastTest(unittest.TestCase):
         self.con.close()
         self.tmp.cleanup()
 
+
+class ForecastTest(Farm):
     def test_days_and_cache(self):
         web = Web(open_meteo(rain_day=2, mm=24))
         fc = F.forecast(self.con, web, NOW)
@@ -100,6 +102,47 @@ class ForecastTest(unittest.TestCase):
         F.save_settings(self.con, {"provider": "custom", "key": "-"})       # "-" removes it
         F.forecast(self.con, web, NOW)
         self.assertNotIn("secret123", web.asked[-1])
+
+
+class BoardTest(Farm):
+    """The weather page: an old forecast, a station that only uploads, the reading at midnight."""
+
+    def board(self, web, now):
+        from unittest import mock
+        from farmstories import history
+        with mock.patch.object(F, "_place", return_value={"lat": 12.0, "lon": 76.0}), \
+                mock.patch.object(history, "ensure"), mock.patch("farmstories.weather.area", return_value=None):
+            return F.board(self.con, web, now)
+
+    def test_an_old_forecast_drops_what_has_passed(self):
+        self.board(Web(open_meteo(rain_day=0, mm=48)), NOW)
+
+        def gone(url):
+            raise OSError("no internet")
+        later = NOW + dt.timedelta(hours=30)
+        b = self.board(gone, later)
+        self.assertTrue(b["errors"])
+        self.assertEqual(b["hours"][0]["time"], "2026-12-10T05:30:00Z")      # kept 48 hours: 18 are still to come
+        self.assertEqual((len(b["hours"]), b["rain_next_24h_mm"]), (18, 0))
+        self.assertEqual(b["forecast"]["days"][0]["date"], "2026-12-10")
+        b = self.board(gone, NOW + dt.timedelta(days=5))
+        self.assertEqual((b["hours"], b["now"]), ([], None))
+
+    def test_a_station_that_uploads_is_the_weather_now(self):
+        from farmstories import station
+        station.make_upload_key(self.con)
+        station.upload(self.con, {"records": [{"dateTime": int(NOW.timestamp()) - 300, "usUnits": 17, "interval": 5, "outTemp": 21.5}]},
+                       now=NOW.timestamp())
+        b = self.board(Web(open_meteo()), NOW)
+        self.assertEqual((b["now"]["provider"], b["now"]["t"]), ("station", 21.5))
+
+    def test_the_midnight_reading_is_yesterdays_rain(self):
+        from farmstories import station
+        midnight = int(dt.datetime(2026, 12, 8, 18, 30, tzinfo=dt.timezone.utc).timestamp())       # 00:00 on the 9th, IST
+        rec = lambda at, mm: {"dateTime": at, "usUnits": 17, "interval": 5, "rain": mm}  # noqa: E731
+        station.upload(self.con, {"records": [rec(midnight, 12.0), rec(midnight + 3600, 2.0), rec(midnight + 3900, 1.0)]}, now=NOW.timestamp())
+        r = self.board(Web(open_meteo()), NOW)["rain_today"]
+        self.assertEqual((r["mm"], r["hours"][:2], r["until_hour"]), (3.0, [2.0, 1.0], 1))
 
 
 if __name__ == "__main__":

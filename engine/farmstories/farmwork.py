@@ -21,9 +21,9 @@ FUEL_CO2 = {"diesel": 2.68, "petrol": 2.31}
 GRID_CO2_KWH = 0.71
 
 
-def _today(today: Optional[dt.date]) -> dt.date:
+def _today(today: Optional[dt.date], con: Optional[sqlite3.Connection] = None) -> dt.date:
     from .counts import today as _farm_today
-    return today or _farm_today()
+    return today or _farm_today(con)
 
 
 def _areas(con: sqlite3.Connection) -> Dict[str, Dict[str, Any]]:
@@ -136,7 +136,7 @@ def _papers(con: sqlite3.Connection, where: str, args: tuple, vault_dir: Optiona
 
 
 def assets(con: sqlite3.Connection, today: Optional[dt.date] = None, vault_dir: Optional[str] = None) -> Dict[str, Any]:
-    t = _today(today)
+    t = _today(today, con)
     xs = _book.rows(con, "assets")
     soon = (t + dt.timedelta(days=90)).isoformat()
     every = _lines(con, "", "9999")
@@ -177,7 +177,8 @@ def assets(con: sqlite3.Connection, today: Optional[dt.date] = None, vault_dir: 
             a["sqft"] = round(acres * SQFT_PER_ACRE) if acres else None
             if acres and rate:
                 a["worth_now"] = round(acres * SQFT_PER_ACRE * rate, 2)
-                a["worth_how"] = "%s sq ft × ₹%s a sq ft%s" % ("{:,}".format(a["sqft"]), ("%g" % rate),
+                cur = _book._base(con)
+                a["worth_how"] = "%s sq ft × %s%s a sq ft%s" % ("{:,}".format(a["sqft"]), "₹" if cur == "INR" else cur + " ", ("%g" % rate),
                                                               " (rate of %s)" % at["rate_on"] if at.get("rate_on") else "")
                 a["gain"] = round(a["worth_now"] - a["total_cost"], 2)
             a["rates"] = _rate_history(a, acres)
@@ -305,6 +306,7 @@ def stock(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str,
     items = _book.rows(con, "stock_items")
     moves = _book.rows(con, "stock_moves")
     bills = [r for r in _lines(con, "", "9999") if r["kind"] == "expense" and r.get("quantity")]
+    written = dict(con.execute("SELECT uid, created_at FROM stock_moves WHERE why='counted' UNION ALL SELECT uid, created_at FROM expenses"))
     out = []
     for it in items:
         name = it["name"].lower()
@@ -314,9 +316,14 @@ def stock(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str,
         mv = [m for m in moves if m["item_uid"] == it["uid"]]
         counted = max((m for m in mv if m["why"] == "counted"), key=lambda m: m["day"], default=None)
         since = counted["day"] if counted else ""
-        q_in = sum(b["quantity"] for b in bought if b["day"] > since) if counted else sum(b["quantity"] for b in bought)
-        made = sum(m["qty"] for m in mv if m["why"] in ("made", "bought") and m["day"] > since) if counted else sum(m["qty"] for m in mv if m["why"] in ("made", "bought"))
-        used = sum(abs(m["qty"]) for m in mv if m["why"] in ("used", "lost") and (not counted or m["day"] > since))
+        # What was written down after the count, on later days and on the day of the count itself.
+        at = written.get(counted["uid"], "") if counted else ""
+        later = {m["uid"] for m in mv[:mv.index(counted)]} if counted else set()      # rows come newest first
+        after = lambda m: not counted or m["day"] > since or (m["day"] == since and m["uid"] in later)  # noqa: E731
+        q_in = sum(b["quantity"] for b in bought if not counted or b["day"] > since
+                   or (b["day"] == since and written.get(b["uid"], "") > at))
+        made = sum(m["qty"] for m in mv if m["why"] in ("made", "bought") and after(m))
+        used = sum(abs(m["qty"]) for m in mv if m["why"] in ("used", "lost") and after(m))
         have = (counted["qty"] if counted else 0) + q_in + made - used
         spent = sum(b["amount_base"] or 0 for b in bought)
         qb = sum(b["quantity"] for b in bought)
@@ -358,7 +365,7 @@ def plant_out(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: s
         raise ValueError("how many plants went out?")
     if n <= 0 or n > left:
         raise ValueError("between 1 and %d plants are left in this batch" % left)
-    day = _book._day(body.get("day") or dt.date.today().isoformat(), "day")
+    day = _book._day(body.get("day") or _today(None, con).isoformat(), "day")
     if not body.get("area_uid") and not body.get("spot_uid"):
         raise ValueError("say which block or spot they went to")
     now = _book._now()
@@ -740,7 +747,7 @@ def irrigation(con: sqlite3.Connection, first: str = "", last: str = "9999", tod
 
 # ------------------------------------------------------------------ budget
 def budget(con: sqlite3.Connection, uid: Optional[str] = None, today: Optional[dt.date] = None) -> Dict[str, Any]:
-    t = _today(today)
+    t = _today(today, con)
     all_b = _book.rows(con, "budgets")
     b = next((x for x in all_b if x["uid"] == uid), None) if uid else next(
         (x for x in all_b if x["first"] <= t.isoformat() <= x["last"]), all_b[0] if all_b else None)
@@ -756,7 +763,8 @@ def budget(con: sqlite3.Connection, uid: Optional[str] = None, today: Optional[d
     def rowsfor(kind: str, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         act: Dict[str, float] = {}
         for r in lines:
-            if r["kind"] == kind and r.get("group", "running") == "running":    # land, house, set-up kept apart
+            # land, house and set-up are kept apart, but a budget can plan for taxes, so those it does count
+            if r["kind"] == kind and (r.get("group", "running") == "running" or r["category"] == "Taxes"):
                 act[r["category"] or "Other"] = act.get(r["category"] or "Other", 0) + (r["amount_base"] or 0)
         cats = list(dict.fromkeys(list(plan) + list(act)))
         out_rows = []
@@ -779,8 +787,8 @@ def budget(con: sqlite3.Connection, uid: Optional[str] = None, today: Optional[d
                                 "net": round(S(earn, "actual") - S(spend, "actual"), 2)},
                      "over": [x["category"] for x in spend if x["state"] == "over"],
                      "pace": [x["category"] for x in spend if x["state"] == "pace"],
-                     "how": "Actual: the books' lines between the budget's first and last day, money put into land, "
-                            "buildings and machines left out. On pace to go over: spent so far ÷ the share of the season "
+                     "how": "Actual: the books' lines between the budget's first and last day, taxes too; money put into "
+                            "land, buildings and machines is left out. On pace to go over: spent so far ÷ the share of the season "
                             "gone is more than the plan by a tenth."}
     return out
 
@@ -792,7 +800,7 @@ BLOCK_LEVELS = ("plot", "field", "block", "grove", "bed")
 def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread: bool = True,
            today: Optional[dt.date] = None) -> Dict[str, Any]:
     from . import expenses as _ex
-    t = _today(today)
+    t = _today(today, con)
     lines = _lines(con, first, last)
     ar = _areas(con)
     lots = _book.rows(con, "harvest_lots", "day BETWEEN ? AND ?", (first or "", last))
@@ -805,8 +813,15 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
     # Each year of the period carries a share of the machines' yearly cost.
     d0 = dt.date.fromisoformat(first) if first else min([dt.date.fromisoformat(l["day"]) for l in lines] or [t])
     d1 = min(dt.date.fromisoformat(last), t) if last != "9999" else t
-    years = max(0.0, (d1 - d0).days + 1) / 365.25
-    depreciation = round(assets(con, t)["totals"]["per_year"] * years, 2)
+    # and only for the part of the period the machine was there, within its working life.
+    depreciation = 0.0
+    for a in assets(con, t)["assets"]:
+        if a["status"] != "active" or not a.get("per_year"):
+            continue
+        start = dt.date.fromisoformat(a.get("installed_on") or a["bought_on"])
+        end = start + dt.timedelta(days=round(a["life_years"] * 365.25) - 1)
+        depreciation += a["per_year"] * max(0, (min(d1, end) - max(d0, start)).days + 1) / 365.25
+    depreciation = round(depreciation, 2)
 
     def blank(name: str) -> Dict[str, Any]:
         return {"name": name, "income": 0.0, "direct": 0.0, "labour": 0.0, "shared": 0.0, "kg": 0.0}
@@ -820,22 +835,21 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
         if r["kind"] == "expense" and r.get("group", "running") != "running":
             capital += v
             continue
-        area, crop = r.get("area_uid"), r.get("crop")
+        # work on several blocks is shared equally between them, as Work and labour shows it
+        areas, crop = r.get("areas") or ([r["area_uid"]] if r.get("area_uid") else []), r.get("crop")
         if r["kind"] == "sale" and not crop:
             crop = crop_of_sale.get((r["category"] or "").lower()) or crop_of_sale.get((r["what"] or "").lower()) or r["category"]
-        targets = []
-        if area:
-            targets.append(by_block.setdefault(area, blank((ar.get(area) or {}).get("name") or "?")))
+        targets = [(by_block.setdefault(a, blank((ar.get(a) or {}).get("name") or "?")), v / len(areas)) for a in areas]
         if crop:
-            targets.append(by_crop.setdefault(crop, blank(crop)))
+            targets.append((by_crop.setdefault(crop, blank(crop)), v))
         if r["kind"] == "sale":
-            for x in targets:
-                x["income"] += v
+            for x, part in targets:
+                x["income"] += part
         elif not targets:
             shared += v
         else:
-            for x in targets:
-                x["labour" if r["category"] == "Labour" else "direct"] += v
+            for x, part in targets:
+                x["labour" if r["category"] == "Labour" else "direct"] += part
     for l in lots:
         if l.get("area_uid"):
             by_block.setdefault(l["area_uid"], blank((ar.get(l["area_uid"]) or {}).get("name") or "?"))["kg"] += l.get("weight_kg") or 0
@@ -860,7 +874,7 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
 
     return {"blocks": finish(by_block, "area_uid"), "crops": finish(by_crop, "crop"),
             "shared": round(shared, 2), "depreciation": depreciation, "capital": round(capital, 2),
-            "untagged_sales": round(sum(r["amount_base"] or 0 for r in lines if r["kind"] == "sale" and not r.get("area_uid")), 2),
+            "untagged_sales": round(sum(r["amount_base"] or 0 for r in lines if r["kind"] == "sale" and not (r.get("area_uid") or r.get("areas"))), 2),
             "spread": spread, "block_ha": round(block_ha, 3), "level": level,
             "how": "Direct costs and labour: the books' lines that name a block or crop (labour from the work register "
                    "names them by itself). Shared: lines that name neither, plus a year's share of the machines and "
@@ -872,7 +886,7 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
 # ------------------------------------------------------------------ sustainability
 def sustainability(con: sqlite3.Connection, year: Optional[int] = None, today: Optional[dt.date] = None) -> Dict[str, Any]:
     from . import water as _water
-    t = _today(today)
+    t = _today(today, con)
     y = year or t.year
     first, last = "%d-01-01" % y, "%d-12-31" % y
     w = _water.summary(con, t)

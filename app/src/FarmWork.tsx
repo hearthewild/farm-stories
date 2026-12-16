@@ -8,7 +8,7 @@ import { readPhotoFacts, type PhotoFacts } from './lib/photoGps'
 import type { FarmData } from './types'
 import { inr, useCountUp } from './lib/money'
 import { land, useUnits } from './lib/units'
-import { Bars, cap, MediaStrip, niceDay, num, PeriodPick, periodOf, RecordForm, removeRecord, Tile, today, usePlaces, useWork, YearPick, type Field, type Period } from './Register'
+import { Bars, cap, MediaStrip, niceDay, noPhoto, num, PeriodPick, periodOf, RecordForm, removeRecord, said, Tile, today, usePlaces, useWork, YearPick, type Field, type Period } from './Register'
 
 const yearRange = (y: number) => ({ from: `${y}-01-01`, to: `${y}-12-31` })
 
@@ -448,6 +448,7 @@ export function NurseryPage({ settings, live }: { settings: Settings; live: bool
   const { data: n, err, load } = useWork<Nursery>(settings, 'nursery')
   const places = usePlaces(settings)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
+  const [busy, setBusy] = useState(false)
   const [out, setOut] = useState<{ b: Batch; count: number; area_uid: string; day: string } | null>(null)
   const [msg, setMsg] = useState('')
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep the nursery.</p></div>
@@ -479,7 +480,9 @@ export function NurseryPage({ settings, live }: { settings: Settings; live: bool
       {out && (
         <form className="fcard money-form" onSubmit={(e) => {
           e.preventDefault()
-          plantOut(settings, out.b.uid, { count: out.count, area_uid: out.area_uid, day: out.day }).then(() => { setMsg(`${out.count} ${out.b.crop} planted out: they're on the farm now, with the batch as their source.`); setOut(null); load() }).catch((x: Error) => setMsg(x.message))
+          if (busy) return          // a second press would plant them out twice
+          setBusy(true)
+          plantOut(settings, out.b.uid, { count: out.count, area_uid: out.area_uid, day: out.day }).then(() => { setMsg(`${out.count} ${out.b.crop} planted out: they're on the farm now, with the batch as their source.`); setOut(null); load() }).catch((x: Error) => setMsg(x.message)).finally(() => setBusy(false))
         }}>
           <h3 className="serif">Plant out from {out.b.code}: {out.b.crop}</h3>
           <div className="mf-grid">
@@ -487,7 +490,7 @@ export function NurseryPage({ settings, live }: { settings: Settings; live: bool
             <label>Into which block<select required value={out.area_uid} onChange={(e) => setOut({ ...out, area_uid: e.target.value })}><option value="">Pick a block</option>{places?.areas.map((a) => <option key={a.uid} value={a.uid}>{a.name}</option>)}</select></label>
             <label>On<input type="date" required value={out.day} onChange={(e) => setOut({ ...out, day: e.target.value })} /></label>
           </div>
-          <div className="mf-actions"><button className="primary">Plant them out</button><button type="button" className="ghost" onClick={() => setOut(null)}>Cancel</button></div>
+          <div className="mf-actions"><button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Plant them out'}</button><button type="button" className="ghost" onClick={() => setOut(null)}>Cancel</button></div>
         </form>
       )}
       {n.batches.length === 0 ? <section className="fcard empty-state"><p className="serif">No batches yet.</p><p className="hint">Start one when you sow seed or set cuttings. Planting out makes them plants on the farm, keeping where they came from.</p></section> : (
@@ -699,7 +702,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
   const dayFields: Field[] = [
     { key: 'day', label: 'Day', type: 'date', required: true }, { key: 'worker_uid', label: 'Who', type: 'worker' },
     { key: 'person', label: 'Or their name', hint: 'For someone who came once.' },
-    { key: 'days', label: 'Days', type: 'number', hint: '1 for a full day, 0.5 for half.' }, { key: 'hours', label: 'Or hours', type: 'number' },
+    { key: 'days', label: 'Days', type: 'number', clears: 'hours', hint: '1 for a full day, 0.5 for half.' }, { key: 'hours', label: 'Or hours', type: 'number', clears: 'days' },
     { key: 'task', label: 'On what', type: 'select', choices: L.tasks.map((x) => [x, cap(x)]) },
     { key: 'crop', label: 'For which crop', type: 'crop' },
     { key: 'areas', label: 'Which blocks', type: 'areas', attr: true, wide: true, hint: 'One or several. The days and the pay are shared equally between them in "Where the labour went".' },
@@ -724,7 +727,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
       <LabourTiles L={L} year={year} />
       {person && <RecordForm settings={settings} kind="workers" fields={personFields} places={places} start={person} title={person.uid ? `Change ${String(person.name)}` : 'Someone who works on the farm'}
         extra={(d) => <PersonPhoto d={{ ...person, ...d }} file={face} setFile={setFace} settings={settings} />}
-        onDone={async (r) => { if (face) await setPhoto(r.uid, (person.photo as Face | null) ?? null, face); setFace(null); setPerson(null); setBump((b) => b + 1); load() }}
+        onDone={async (r) => { if (face) await setPhoto(r.uid, (person.photo as Face | null) ?? null, face).catch(noPhoto); setFace(null); setPerson(null); setBump((b) => b + 1); load() }}
         onCancel={() => { setFace(null); setPerson(null) }} />}
       {form && <RecordForm settings={settings} kind="work_days" fields={dayFields} places={places} start={form} title={form.uid ? 'Change the work day' : 'A work day'}
         extra={() => <WorkPhotos files={files} setFiles={setFiles} />}
@@ -736,7 +739,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
           fillFarmDays(settings).catch(() => {})     // the journal's farm day for it, with the photos
         }} onCancel={() => { setFiles([]); setForm(null) }} />}
       {L.workers.length > 0 && <People L={L} year={/^\d{4}$/.test(period.key) ? period.key : period.label} settings={settings} onEdit={(w) => { setFace(null); setPerson({ ...w }) }}
-        onPhoto={(w, f) => { setPhoto(w.uid, w.photo ?? null, f).then(load).catch(() => {}) }}
+        onPhoto={(w, f) => { setPhoto(w.uid, w.photo ?? null, f).then(load).catch((e: Error) => said(`The photo was not saved: ${e.message}`)) }}
         onDay={(w) => { setFiles([]); setForm({ day: today(), days: 1, paid: 1, task: w.year?.task ?? 'weeding', worker_uid: w.uid }) }} />}
       {L.days.length > 0 && (() => {
         // the bar clicked: its days, the share of each day that is its (a day on two blocks is half each), and what

@@ -124,7 +124,8 @@ export function LogScreen() {
     const fix = await getFix(90, (x) => setLooking(`Finding you… ${x} s`))
     setLooking('')
     if (!fix) { const [t, why] = await noFixWhy(); return Alert.alert(t, why) }
-    set({ picked: null, subject: '' })
+    // what was typed or chosen while the phone was being found stays
+    set((o) => (o.picked === d.picked && o.subject === subject ? { picked: null, subject: '' } : {}))
     setNear(nearestPlants(fix.lat, fix.lon, SHOWN))
   }
 

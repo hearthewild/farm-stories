@@ -19,6 +19,7 @@ Not used: State of India's Birds ratings (licence for commercial use not confirm
 ## Privacy
 
 - Threatened species (IUCN Near Threatened or worse, or marked threatened) are stored only under a stand-in id (a hash of the name) with their counts. They add to totals; they are never named on screen, in reports or to the AI.
+- Birds heard by the farm's own recorder (BirdNET-Go, BirdNET-Pi) come without a status. Each new kind's scientific name is looked up once on iNaturalist. Until then it is "unchecked": named on the farm's own screens only, and left out of reports, the story, the farm's day and the AI, which say how many wait.
 - iNaturalist observations with a hidden place are skipped; "around the farm" ones keep no place.
 - Weather services get the farm's middle rounded to 0.01°, never the boundary or exact point.
 

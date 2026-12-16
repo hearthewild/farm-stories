@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from farmstories import export, mapedit, schema, shapes
+from farmstories import export, gpkg, mapedit, schema, shapes
 
 
 def ring(lon, lat, w, h=None):
@@ -187,6 +187,133 @@ class MapEditTest(unittest.TestCase):
         feats = {f["properties"].get("last_planting_uid"): f["properties"] for f in export.build_all(self.con)["spots.geojson"]["features"]}
         self.assertEqual(feats["p-gone-0001"]["status"], "gone")   # taken out: gone from the map unless asked for
 
+
+    def area_of(self, uid, table="plantings", col="area_uid"):
+        return self.con.execute("SELECT %s FROM %s WHERE uid=?" % (col, table), (uid,)).fetchone()[0]
+
+    def size(self, r):
+        return shapes.measure(shapes.clean_geometry("areas", poly(r)))["area_m2"]
+
+    def two_beds(self):
+        """Beds A and B side by side in the plot; B holds a plant with no place of its own, a line and a smaller bed."""
+        shapes.save_shape(self.con, {"uid": "bed-a-00001", "layer": "bed", "name": "A", "geometry": poly(ring(76.0, 10.0, 0.0006, 0.0005))})
+        shapes.save_shape(self.con, {"uid": "bed-b-00001", "layer": "bed", "name": "B", "geometry": poly(ring(76.0006, 10.0, 0.0004, 0.0005))})
+        shapes.save_shape(self.con, {"uid": "bed-in-b-01", "layer": "bed", "name": "Corner", "parent_uid": "bed-b-00001",
+                                     "geometry": poly(ring(76.0007, 10.0001, 0.0001))})
+        shapes.save_shape(self.con, {"uid": "line-in-b-1", "table": "lines", "layer": "pipe", "area_uid": "bed-b-00001",
+                                     "geometry": {"type": "LineString", "coordinates": [[76.0007, 10.0004], [76.0009, 10.0004]]}})
+        self.plant("p-nospot-01", 76.0009, 10.0002)
+        self.con.execute("UPDATE plantings SET spot_uid=NULL, area_uid='bed-b-00001' WHERE uid='p-nospot-01'")
+        self.con.commit()
+
+    def links(self):
+        return (self.area_of("p-nospot-01"), self.area_of("line-in-b-1", "lines"), self.area_of("bed-in-b-01", "areas", "parent_uid"))
+
+    def test_joined_area_takes_what_was_filed_under_the_other_by_name(self):
+        self.two_beds()
+        r = mapedit.merge_areas(self.con, ["bed-a-00001", "bed-b-00001"], poly(ring(76.0, 10.0, 0.001, 0.0005)))
+        self.assertEqual(r["kept"], "bed-a-00001")
+        self.assertEqual(self.links(), ("bed-a-00001",) * 3)
+        mapedit.revert(self.con, "areas", "bed-b-00001", mapedit.history(self.con, "areas", "bed-b-00001")[0]["uid"])
+        self.assertEqual(self.links(), ("bed-b-00001",) * 3)
+
+    def test_removed_area_put_back_gets_back_what_was_filed_under_it(self):
+        self.two_beds()
+        shapes.remove_shape(self.con, "areas", "bed-b-00001")
+        self.assertIsNone(self.area_of("p-nospot-01"))
+        row = mapedit.revert(self.con, "areas", "bed-b-00001", mapedit.history(self.con, "areas", "bed-b-00001")[0]["uid"])
+        self.assertEqual(self.links(), ("bed-b-00001",) * 3)
+        self.assertNotIn("held", row["attrs"])
+        # what has been filed elsewhere since stays there
+        shapes.remove_shape(self.con, "areas", "bed-b-00001")
+        self.con.execute("UPDATE plantings SET area_uid='bed-a-00001' WHERE uid='p-nospot-01'")
+        mapedit.revert(self.con, "areas", "bed-b-00001", mapedit.history(self.con, "areas", "bed-b-00001")[0]["uid"])
+        self.assertEqual(self.area_of("p-nospot-01"), "bed-a-00001")
+
+    def test_plant_moved_back_is_filed_where_its_spot_is(self):
+        shapes.save_shape(self.con, {"uid": "bed-a-00001", "layer": "bed", "name": "A", "geometry": poly(ring(76.0, 10.0, 0.0005))})
+        shapes.save_shape(self.con, {"uid": "bed-b-00001", "layer": "bed", "name": "B", "geometry": poly(ring(76.001, 10.0, 0.0005))})
+        spot = self.plant("p-moved-001", 76.0002, 10.0002)["spot_uid"]
+        shapes.save_shape(self.con, {"uid": spot, "table": "spots", "geometry": {"type": "Point", "coordinates": [76.0012, 10.0002]}})
+        self.assertEqual(self.area_of("p-moved-001"), "bed-b-00001")
+        mapedit.revert(self.con, "spots", spot, mapedit.history(self.con, "spots", spot)[0]["uid"])
+        self.assertEqual((self.area_of(spot, "spots"), self.area_of("p-moved-001")), ("bed-a-00001", "bed-a-00001"))
+
+    def test_changing_an_areas_kind_files_its_plants_again(self):
+        self.plant("p-kind-0001", 76.0002, 10.0002)
+        zone = {"uid": "area-x-0001", "layer": "irrigation_zone", "name": "X", "geometry": poly(ring(76.0, 10.0, 0.0005))}
+        shapes.save_shape(self.con, zone)
+        self.assertEqual(self.area_of("p-kind-0001"), "plot-000001")     # a zone holds no plants
+        shapes.save_shape(self.con, {"uid": "area-x-0001", "table": "areas", "layer": "bed"})
+        self.assertEqual(self.area_of("p-kind-0001"), "area-x-0001")
+        shapes.save_shape(self.con, {"uid": "area-x-0001", "table": "areas", "layer": "irrigation_zone"})
+        self.assertEqual(self.area_of("p-kind-0001"), "plot-000001")
+        mapedit.revert(self.con, "areas", "area-x-0001", mapedit.history(self.con, "areas", "area-x-0001")[0]["uid"])
+        self.assertEqual(self.area_of("p-kind-0001"), "area-x-0001")
+
+    def test_holes_are_kept_and_tools_that_would_lose_them_refuse(self):
+        outer, hole = ring(76.0, 10.0, 0.001), ring(76.0004, 10.0004, 0.0002)
+        g = {"type": "Polygon", "coordinates": [outer, hole]}
+        full, cut = self.size(outer), self.size(hole)
+        shapes.save_shape(self.con, {"uid": "grove-hole1", "layer": "grove", "name": "G", "geometry": g})
+        row = shapes.save_shape(self.con, {"uid": "grove-hole1", "table": "areas", "name": "Grove", "geometry": g})
+        self.assertEqual(len(row["geometry"]["coordinates"]), 2)
+        self.assertAlmostEqual(row["attrs"]["area_m2"], full - cut, delta=1)
+        with self.assertRaisesRegex(ValueError, "hole"):
+            mapedit.split_area(self.con, "grove-hole1", {"type": "LineString", "coordinates": [[76.0001, 9.999], [76.0001, 10.002]]})
+        with self.assertRaisesRegex(ValueError, "hole"):
+            shapes.save_shape(self.con, {"uid": "grove-hole1", "table": "areas", "geometry": poly(ring(76.0, 10.0, 0.0011))})
+        # joined to its neighbour, the hole stays
+        shapes.save_shape(self.con, {"uid": "grove-next1", "layer": "grove", "name": "N", "geometry": poly(ring(76.001, 10.0, 0.0005, 0.001))})
+        joined = {"type": "Polygon", "coordinates": [ring(76.0, 10.0, 0.0015, 0.001), hole]}
+        mapedit.merge_areas(self.con, ["grove-hole1", "grove-next1"], joined)
+        self.assertEqual(len(shapes._row(self.con, "areas", "grove-hole1")["geometry"]["coordinates"]), 2)
+
+    def test_an_area_in_pieces_is_refused_in_plain_words_and_one_piece_reads_as_a_plain_area(self):
+        a, b = ring(76.0, 10.0, 0.0003), ring(76.001, 10.0, 0.0003)
+        for uid, rings in (("area-two-01", [[a + a[:1]], [b + b[:1]]]), ("area-one-01", [[a + a[:1]]])):
+            con_g = {"type": "MultiPolygon", "coordinates": rings}
+            shapes.save_shape(self.con, {"uid": uid, "layer": "grove", "name": "G", "geometry": poly(a)})
+            self.con.execute("UPDATE areas SET geom=? WHERE uid=?", (gpkg.make_blob(gpkg.geojson_to_wkb(con_g)), uid))
+        self.assertEqual(shapes._row(self.con, "areas", "area-one-01")["geometry"], shapes.clean_geometry("areas", poly(a)))
+        line = {"type": "LineString", "coordinates": [[76.0001, 9.999], [76.0001, 10.002]]}
+        with self.assertRaisesRegex(ValueError, "2 separate pieces"):
+            mapedit.split_area(self.con, "area-two-01", line)
+        with self.assertRaisesRegex(ValueError, "separate pieces"):
+            shapes.save_shape(self.con, {"uid": "area-two-01", "table": "areas", "geometry": poly(a)})
+        with self.assertRaisesRegex(ValueError, "separate pieces"):
+            mapedit.merge_areas(self.con, ["area-two-01", "area-one-01"], poly(a))
+        self.assertTrue(mapedit.split_area(self.con, "area-one-01", line)["new"])
+
+    def test_saving_with_nothing_changed_writes_nothing(self):
+        self.con.execute("UPDATE areas SET updated_at='2026-01-01T00:00:00Z' WHERE uid='plot-000001'")
+        shapes.save_shape(self.con, {"uid": "plot-000001", "table": "areas", "name": "Top"})
+        self.assertEqual(self.area_of("plot-000001", "areas", "updated_at"), "2026-01-01T00:00:00Z")
+
+    def test_a_row_of_plants_counts_each_plant(self):
+        self.plant("p-row-00001", 76.0002, 10.0002)
+        self.con.execute("UPDATE plantings SET count=20 WHERE uid='p-row-00001'")
+        self.plant("p-one-00001", 76.0003, 10.0002)
+        t = mapedit.area_tree(self.con)
+        self.assertEqual(t["farm"]["plants"], 21)
+        self.assertEqual(next(a for a in t["areas"] if a["uid"] == "plot-000001")["plants"], 21)
+        i = mapedit.shape_info(self.con, "areas", "plot-000001")["inside"]
+        self.assertEqual((i["plants"], i["kinds"][0][1]), (21, 21))
+
+    def test_the_farms_size_adds_its_parcels_but_counts_an_outline_drawn_twice_once(self):
+        one = mapedit.area_tree(self.con)["farm"]["m2"]
+        shapes.save_shape(self.con, {"uid": "land-000002", "layer": "land", "name": "Far field", "geometry": poly(ring(76.01, 10.0, 0.001))})
+        far = self.size(ring(76.01, 10.0, 0.001))
+        shapes.save_shape(self.con, {"uid": "land-000003", "layer": "land", "name": "Part", "geometry": poly(ring(76.0005, 10.0005, 0.0005))})
+        self.assertAlmostEqual(mapedit.area_tree(self.con)["farm"]["m2"], one + far, delta=1)
+
+    def test_health_set_on_the_plants_card_shows_on_the_map(self):
+        self.plant("p-sick-0001", 76.0002, 10.0002)
+        for n, (kind, at, h) in enumerate([("measured", "2025-01-01T00:00:00Z", "Stressed"), ("observation", "2025-02-01T00:00:00Z", "Healthy")]):
+            self.con.execute("INSERT INTO events (uid, created_at, updated_at, at, kind, subject_type, subject_uid, origin, attrs) "
+                             "VALUES (?,?,?,?,?,'planting','p-sick-0001','manual',?)", ("ev-%d" % n, at, at, at, kind, '{"health_status": "%s"}' % h))
+        p = next(f["properties"] for f in export.build_all(self.con)["spots.geojson"]["features"] if f["properties"].get("last_planting_uid") == "p-sick-0001")
+        self.assertNotIn("stressed", json.dumps(p).lower())
 
 if __name__ == "__main__":
     unittest.main()

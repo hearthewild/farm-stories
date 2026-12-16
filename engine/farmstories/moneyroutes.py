@@ -113,7 +113,7 @@ def handle_put(sync: Any, h: Any, path: str) -> bool:
         if body is None:
             return True
         try:
-            h._send(200, sync.write(_exp.update, m.group(1), body))
+            h._send(200, sync.write(_exp.farmer_update, m.group(1), body))
         except KeyError:
             h._send(404, {"error": "no such line"})
         except ValueError as ex:
@@ -131,8 +131,10 @@ def handle_delete(sync: Any, h: Any, path: str) -> bool:
     if not m:
         return False
     try:
-        fn = _exp.remove_receipt if m.group(1) else _exp.remove
+        fn = _exp.remove_receipt if m.group(1) else _exp.farmer_remove
         h._send(200, sync.write(fn, m.group(2)))
     except KeyError:
         h._send(404, {"error": "not found"})
+    except ValueError as ex:
+        h._send(400, {"error": str(ex)})
     return True

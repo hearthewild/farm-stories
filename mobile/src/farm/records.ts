@@ -114,8 +114,10 @@ type Rate = { from: string | null; wage: number }
 const ratesOf = (w: Row | undefined): Rate[] =>
   (((w?.attrs ?? {}) as { rates?: unknown }).rates as Rate[] | undefined ?? []).filter((r) => r && typeof r === 'object' && r.wage != null)
 
-/** The day wage agreed for `day`: the latest kept rate begun on or before it, else the day wage (book.wage_on). */
+/** The day wage agreed for `day`: the latest kept rate begun on or before it, else the day wage (book.wage_on). None
+ *  once the day wage is taken away. */
 export function wageOn(w: Row | undefined, d: string | null | undefined): number | null {
+  if (w?.day_wage == null) return null
   const rates = ratesOf(w)
   if (d && rates.length) {
     const before = rates.filter((r) => (r.from ?? '') <= d)
@@ -123,7 +125,7 @@ export function wageOn(w: Row | undefined, d: string | null | undefined): number
     if (before.length) return Number(pick(before, (a, b) => a > b).wage)
     return Number(pick(rates, (a, b) => a < b).wage)
   }
-  return w?.day_wage != null ? Number(w.day_wage) : null
+  return Number(w.day_wage)
 }
 
 const daysOf = (d: Record<string, unknown>) => Number(d.days || (d.hours ? Number(d.hours) / 8 : 1))
@@ -167,7 +169,9 @@ function beforeWork(db: FarmDb, d: Record<string, Val>, old?: Row): void {
     const orate = ow ? wageOn(ow, old.day as string) : null
     if (orate != null && Math.abs(Number(old.wage) - orate * daysOf(old)) < 0.01) m.wage = d.wage = null
   }
-  if (m.worker_uid && (m.wage == null || m.wage === '')) {
+  // a day saved without pay stays so when something else about it changes, such as ticking Paid
+  const moved = !old || ['wage', 'days', 'hours', 'worker_uid', 'day'].some((k) => has(d, k) && d[k] !== (old[k] ?? null))
+  if (moved && m.worker_uid && (m.wage == null || m.wage === '')) {
     const rate = wageOn(one(db, 'workers', String(m.worker_uid)), m.day as string)
     if (rate != null) d.wage = round(rate * daysOf(m), 2)
   }

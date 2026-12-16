@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { FarmData, Feature } from '../types'
 import { AREA_KINDS, AREA_OTHER, LAYER_COLOURS, LINE_KINDS, LINE_OTHER, NO_LAYER, POINT_KINDS, POINT_OTHER } from './style'
+import { pieces } from './geo'
 import { countBy, kindShown, kindsOf, NO_FILTERS, shown, type ColourBy, type Filters, type P } from './look'
 
 export type SavedView = { name: string; filters: Filters; colourBy: ColourBy }
@@ -43,7 +44,7 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   const [viewName, setViewName] = useState('')
   const kinds = useMemo(() => kindsOf(data), [data])
   // every kind the farm can have, with 0 beside those it has none of (so a kind emptied stays in the list)
-  const areaKinds = useMemo(() => everyKind(AREA_KINDS, countBy(data['areas.geojson'].features.filter((x) => x.geometry.type === 'Polygon'))), [data])
+  const areaKinds = useMemo(() => everyKind(AREA_KINDS, countBy(data['areas.geojson'].features.filter((x) => pieces(x.geometry).length > 0))), [data])
   const lineKinds = useMemo(() => everyKind(LINE_KINDS, countBy(data['lines.geojson'].features)), [data])
   const pointKinds = useMemo(() => everyKind(POINT_KINDS, countBy(data['spots.geojson'].features.filter((x) => !(x.properties as P).last_planting_uid))), [data])
   const plants = useMemo(() => data['spots.geojson'].features.filter((x) => (x.properties as P).last_planting_uid), [data])
@@ -57,7 +58,7 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
     const ys = plants.map((x) => Number((x.properties as P).planted_year)).filter((y) => y > 1900)
     return ys.length ? [Math.min(...ys), Math.max(...ys)] : null
   }, [plants])
-  const areas = useMemo(() => data['areas.geojson'].features.filter((x) => x.geometry.type === 'Polygon' && (x.properties as P).name)
+  const areas = useMemo(() => data['areas.geojson'].features.filter((x) => pieces(x.geometry).length > 0 && (x.properties as P).name)
     .sort((a, b) => String((a.properties as P).name).localeCompare(String((b.properties as P).name))), [data])
   /** a kinds list that shows no kind ("none") */
   const NO_KIND = '\u0000none'

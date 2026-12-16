@@ -5,6 +5,7 @@ import { WhereIsFarm } from './Location'
 import { SpeciesPic } from './SpeciesPic'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BUILTIN_LABEL, Board } from './Board'
+import { getUnits, inUnits } from './lib/units'
 import { getBoards, getJournal, getNature, getNatureScore, getPeriod, getTasks, saveLayout, tickTask, type BioPart, type Boards, type NatureScore, type ScoreSub, type Settings } from './farm'
 import { openKind } from './Kind'
 import { Gauge } from './Biodiversity'
@@ -90,7 +91,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   const sel = years.find((y) => y.year === shown)
   const selNamed = sel ? sel.uids.filter((u) => plantings[u]?.nickname).slice(0, 6) : []
   const items = entries.flatMap((e) => e.items.filter((i) => i.status !== 'skipped').map((i) => ({ i, e }))).slice(0, 5)
-  const kinds = month?.species ?? []
+  const kinds = useMemo(() => (month ? [...month.species, ...(month.unchecked ?? [])].sort((a, b) => b.times - a.times) : []), [month])
   const jobs = month?.jobs ?? []
   const kindsShown = job ? kinds.filter((k) => k.job?.job === job) : kinds
   const wx = month?.weather
@@ -109,7 +110,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
         <div className="rings-story wood-story">
           <p className="eyebrow">The farm's tree rings</p>
           <h2 className="hand wood-head">{headline}</h2>
-          <p className="wood-lede">{f.alive} plants of {f.kinds} kinds are growing here. {f.climbing} vines climb living trees{f.named.length ? `, and ${f.named.length} ${f.named.length === 1 ? 'plant has' : 'plants have'} a name` : ''}.</p>
+          <p className="wood-lede">{f.alive} {f.alive === 1 ? 'plant is' : `plants of ${f.kinds} ${f.kinds === 1 ? 'kind' : 'kinds'} are`} growing here. {f.climbing === 1 ? '1 vine climbs a living tree' : `${f.climbing} vines climb living trees`}{f.named.length ? `, and ${f.named.length} ${f.named.length === 1 ? 'plant has' : 'plants have'} a name` : ''}.</p>
           <p className="wood-year hand">{shown ?? ''}</p>
           {sel && (
             <p className="big-story">
@@ -248,7 +249,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
             <span className="tag how-measured" title="A reading or a measurement">Measured</span>
             <span className="tag how-said" title="Written in the journal">Said</span>
             <span className="tag how-hunch" title="A guess worth checking">A hunch</span>
-            {lastWx && <span className="how-key-wx">Last 30 days: {wx!.rain_mm ?? 0} mm of rain{wx!.rain_days ? ` on ${wx!.rain_days} days` : ''}, {wx!.low != null ? Math.round(wx!.low) : '—'}–{wx!.high != null ? Math.round(wx!.high) : '—'} °C ({lastWx.how === 'measured' ? 'measured' : 'estimated'})</span>}
+            {lastWx && <span className="how-key-wx">Last 30 days: {inUnits(`${wx!.rain_mm ?? 0} mm of rain`, getUnits())}{wx!.rain_days ? ` on ${wx!.rain_days} days` : ''}, {wx!.low != null && wx!.high != null ? inUnits(`${Math.round(wx!.low)}–${Math.round(wx!.high)} °C`, getUnits()) : '—'} ({lastWx.how === 'measured' ? 'measured' : 'estimated'})</span>}
           </div>
         </div>
     ),
@@ -584,7 +585,7 @@ function NatureSaved({ settings, onOpen }: { settings: Settings; onOpen: () => v
           {others.map((r) => (
             <li key={r.id}><span aria-hidden>{SAVED_ICON[r.id] ?? '•'}</span><b>{money(r.v!)}</b><small>{r.service.toLowerCase()}{r.id === 'nectar' && lo === 0 ? ' (your main crop needs them little)' : ''}</small></li>
           ))}
-          {needsPollinators && <li className="ns-if"><span aria-hidden>🖌️</span><b>{inr(hand)}</b><small>a year to pollinate by hand, if the pollinators went</small></li>}
+          {needsPollinators && hand > 0 && <li className="ns-if"><span aria-hidden>🖌️</span><b>{inr(hand)}</b><small>a year to pollinate by hand, if the pollinators went</small></li>}
         </ul>
         <p className="ns-note">Each worked out on its own from your farm's numbers, and never added up: the ways of counting overlap.</p>
         <button className="solid ns-open" onClick={onOpen}>See Nature's invoice →</button>

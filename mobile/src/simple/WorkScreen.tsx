@@ -8,8 +8,8 @@ import { today } from '../ui/formBits'
 import { dayName, money, useT } from '../i18n/index.ts'
 import { taskName } from '../i18n/names'
 import { WORK_TASKS } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
-import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, workDays, type Person } from './data'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
+import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, usualWage, workDays, type Person } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
 
@@ -105,9 +105,9 @@ function WorkFormBody({ onClose }: { onClose: () => void }) {
   const [task, setTask] = useState<string | null>(null)
   const [pay, setPay] = useState('')
   const [paid, setPaid] = useState(true)
-  const p = ps.find((x) => x.uid === who)
   const days = len === 'more' ? num(more) ?? 0 : Number(len)
-  const usual = p?.day_wage != null ? Math.round(p.day_wage * days * 100) / 100 : null
+  const wage = who ? usualWage(who, day) : null      // the wage agreed on the day chosen, not today's
+  const usual = wage != null ? Math.round(wage * days * 100) / 100 : null
   const heard = (text: string) => {
     const h = parseSpoken(text, { people: ps })
     if (h.person) setWho(h.person)
@@ -122,11 +122,11 @@ function WorkFormBody({ onClose }: { onClose: () => void }) {
   const save = (anyway = false) => {
     if (!who) { Alert.alert(t('who_worked')); return }
     if (!(days > 0)) { Alert.alert(t('how_long')); return }
-    const typed = num(pay)
+    const typed = cash(pay)
     if (pay.trim() && typed == null) { Alert.alert(t('say_amount')); return }
     if (typed == null && usual == null && !anyway) { Alert.alert(t('pay_nothing'), undefined, [{ text: t('cancel'), style: 'cancel' }, { text: t('save_anyway'), onPress: () => save(true) }]); return }
     try {
-      addWork({ day, worker: who, days, task, wage: typed != null && typed !== usual ? typed : null, paid })
+      addWork({ day, worker: who, days, task, wage: typed, paid })
       onClose()
     } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
@@ -167,8 +167,8 @@ function PersonFormBody({ onClose }: { onClose: () => void }) {
   const leave = () => askLeave(!!(name.trim() || wage.trim()), onClose)
   const save = () => {
     if (!name.trim()) { Alert.alert(t('say_name')); return }
-    if (wage.trim() && num(wage) == null) { Alert.alert(t('say_amount')); return }
-    try { addPerson(name.trim(), num(wage)); onClose() } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
+    if (wage.trim() && cash(wage) == null) { Alert.alert(t('say_amount')); return }
+    try { addPerson(name.trim(), cash(wage)); onClose() } catch (e) { Alert.alert(t('not_saved'), String((e as Error).message)) }
   }
   return (
     <Sheet open onClose={leave} foot={<>
@@ -192,12 +192,14 @@ function PersonSheetBody({ p, onClose }: { p: Person; onClose: () => void }) {
   const { c } = useLook()
   const t = useT()
   const [wage, setW] = useState(p.day_wage != null ? String(p.day_wage) : '')
-  const leave = () => askLeave(wage.trim() !== (p.day_wage != null ? String(p.day_wage) : ''), onClose)
+  const was = p.day_wage != null ? String(p.day_wage) : ''
+  const leave = () => askLeave(wage.trim() !== was, onClose)
   const saveWage = () => {
-    const v = num(wage)
+    if (wage.trim() === was) { onClose(); return }
+    const v = cash(wage)                             // an emptied box: no usual pay any more
     if (wage.trim() && v == null) { Alert.alert(t('say_amount')); return }
-    if (v == null || v === p.day_wage) { onClose(); return }
-    setWage(p.uid, v, today()); onClose()
+    if (v !== p.day_wage) setWage(p.uid, v, today())
+    onClose()
   }
   return (
     <Sheet open onClose={leave}>

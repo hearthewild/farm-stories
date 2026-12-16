@@ -3,7 +3,7 @@
 // up (the nearest free one is chosen for you), where it came from (and its mother plant, for a cutting), when it was
 // planted, how many, its height and look on the day, and a name if it has one. A photo can come with it: if the photo
 // knows where it was taken (its GPS), the plant can go there instead of where the map was clicked.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { addMoment, plantHere, plantsNear, type KindInfo, type NearPlant, type Settings } from '../farm'
 import { metresBetween, photoFacts, type PhotoFacts } from '../lib/photoGps'
 import { fullName } from '../lib/plantName'
@@ -71,7 +71,10 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
     .filter(([, x]) => x.status === 'alive' && known && (x.common_name ?? x.label) === known.name)
     .map(([uid, x]) => [uid, fullName(x)] as [string, string]).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true })), [plantings, known])
 
+  // the plant's id, the same at every try: adding it again after a failure can't make it twice
+  const uid = useRef(crypto.randomUUID().replace(/-/g, ''))
   const save = async () => {
+    if (busy) return
     const species = kind.trim()
     if (!species) { setErr('Say what it is.'); return }
     const n = Number(count)
@@ -85,20 +88,24 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
     const source = from === 'other' ? fromText.trim() : sourceText(from, fromWho)
     setBusy(true); setErr('')
     try {
-      const r = await plantHere(settings, {
-        lon: at.lon, lat: at.lat, species, planted_on: day, count: n, how: 'tapped', notes: notes.trim() || undefined,
+      const body = {
+        planting_uid: uid.current, lon: at.lon, lat: at.lat, species, planted_on: day, count: n, how: 'tapped', notes: notes.trim() || undefined,
         source: source || undefined, mother_uid: from === 'cutting' && mother ? mother : undefined,
         ...(climber ? (support ? { support_uid: support } : { support: 'none' as const }) : {}),
         height_m, health: look || undefined, nickname: name.trim() || undefined,
-      })
+      }
+      const r = await plantHere(settings, body)
+      const label = r.label ?? species     // saved at an earlier try: the answer is only its id
       if (photo) {
         // the photo goes into its story as its first moment, on the day it was taken
-        const when = facts?.taken ? `${facts.taken}:00` : undefined
-        await addMoment(settings, { planting: r.planting_uid, label: r.label, kind: 'photo', at: when ? new Date(when).toISOString().replace(/\.\d+Z$/, 'Z') : new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+        // (some cameras write a day that doesn't exist, like 0000-00-00: today, then)
+        const taken = facts?.taken ? new Date(`${facts.taken}:00`) : null
+        const when = taken && !isNaN(taken.getTime()) ? taken : new Date()
+        await addMoment(settings, { planting: r.planting_uid, label, kind: 'photo', at: when.toISOString().replace(/\.\d+Z$/, 'Z'),
           notes: usingPhoto ? 'Placed on the map where this photo was taken' : '', photo })
           .catch(() => setErr('The plant is added, but its photo did not save: add it from its story.'))
       }
-      onSaved({ planting_uid: r.planting_uid, name: `${name.trim() ? `${name.trim()} (` : ''}${r.label}${r.number != null ? ` #${r.number}` : ''}${name.trim() ? ')' : ''}` })
+      onSaved({ planting_uid: r.planting_uid, name: `${name.trim() ? `${name.trim()} (` : ''}${label}${r.number != null ? ` #${r.number}` : ''}${name.trim() ? ')' : ''}` })
     } catch (e) { setErr((e as Error).message); setBusy(false) }
   }
 

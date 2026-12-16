@@ -13,7 +13,9 @@ farm's station, and once a week the biodiversity meter.
   the farm's days are hidden and no more are written; switched on again, they come back and the gaps are filled.
 
 Threatened species are never named (the microphone's copy has no name for them; iNaturalist sightings of them are
-left out when imported). Sightings "around the farm" don't count.
+left out when imported; one a person wrote down is counted). A bird whose status nobody has looked up yet is counted
+without its name too, as these days can be printed; the day is written again once it is looked up. Sightings "around
+the farm" don't count.
 """
 from __future__ import annotations
 
@@ -147,6 +149,7 @@ def facts(con: sqlite3.Connection, first: str, last: str, parts: List[str],
 
     if "birds" in parts:
         tr = _nature.traits(con)
+        waiting = _sight.unchecked(con)
         firsts: Dict[str, str] = {}
         per: Dict[str, List[tuple]] = {}
         for day, bid, sci, common, grp, calls, best in _q(
@@ -161,16 +164,20 @@ def facts(con: sqlite3.Connection, first: str, last: str, parts: List[str],
             rows.sort(key=lambda r: -r[4])
             birds = [r for r in rows if (r[3] or "Aves") == "Aves"]
             new = [r for r in rows if firsts.get(r[0]) == day]
+            if any(r[1] in waiting for r in new):
+                put(day, "birds")["new_unchecked"] = sum(1 for r in new if r[1] in waiting)
             put(day, "birds").update({
                 "kinds": len(rows), "birds": len(birds), "others": len(rows) - len(birds),
                 "calls": sum(r[4] for r in rows),
-                "loudest": [r[2] for r in rows if r[1] and r[2]][:3],
-                "new": [r[2] for r in new if r[1] and r[2]][:5],
+                "loudest": [r[2] for r in rows if r[1] and r[2] and r[1] not in waiting][:3],
+                "new": [r[2] for r in new if r[1] and r[2] and r[1] not in waiting][:5],
                 "new_unnamed": sum(1 for r in new if not r[1]),
                 "unnamed": sum(1 for r in rows if not r[1])})
 
     if "wildlife" in parts:
-        seen: Dict[str, Dict[str, str]] = {}
+        seen: Dict[str, Dict[str, Optional[str]]] = {}
+        from .story import _threatened
+        hide = _threatened(con)
         from . import counts as _c          # the farm's own day: a time kept in UTC can be the day before
         tz = _c.tz_minutes(con)
         before = (dt.date.fromisoformat(first) - dt.timedelta(days=1)).isoformat()
@@ -187,9 +194,12 @@ def facts(con: sqlite3.Connection, first: str, last: str, parts: List[str],
             name = a.get("what") or a.get("scientific")
             key = (a.get("scientific") or name or "").strip().lower()
             if key:
-                seen.setdefault(day, {}).setdefault(key, name)
+                seen.setdefault(day, {}).setdefault(key, None if key in hide or (name or "").lower() in hide else name)
         for day, kinds in seen.items():
-            put(day, "wildlife").update({"kinds": len(kinds), "names": sorted(kinds.values(), key=str.lower)[:8]})
+            put(day, "wildlife").update({"kinds": len(kinds), "names": sorted((n for n in kinds.values() if n), key=str.lower)[:8]})
+            hid = sum(1 for n in kinds.values() if not n)
+            if hid:
+                put(day, "wildlife")["unnamed"] = hid
 
     if "plants" in parts:
         for day, kind, n in _q(con, "SELECT p.planted_on, COALESCE(sp.common_name, sp.scientific_name, p.label), "
@@ -298,14 +308,18 @@ def text_of(f: Dict[str, Any]) -> str:
         new = list(b.get("new") or [])
         if b.get("new_unnamed"):
             new.append("%d protected species (not named)" % b["new_unnamed"])
+        if b.get("new_unchecked"):
+            new.append("%d not named until checked as not protected" % b["new_unchecked"])
         if new:
             s += " New to the farm: %s." % _names(new, 6)
         lines.append("**Heard** " + s)
     x = f.get("wildlife")
     if x:
-        more = x["kinds"] - min(4, len(x["names"]))
+        hid = x.get("unnamed") or 0
+        more = x["kinds"] - hid - min(4, len(x["names"]))
         lines.append("**Seen** %d %s: %s." % (x["kinds"], "kind" if x["kinds"] == 1 else "kinds",
-                                              _names(x["names"][:4] + (["%d more" % more] if more > 0 else []), 5)))
+                                              _names(x["names"][:4] + (["%d more" % more] if more > 0 else [])
+                                                     + (["%d protected species (not named)" % hid] if hid else []), 6)))
     p = f.get("plants")
     if p:
         if p.get("planted"):

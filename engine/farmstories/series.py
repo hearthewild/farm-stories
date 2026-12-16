@@ -98,7 +98,7 @@ def period_range(con: sqlite3.Connection, period: str, today: Optional[dt.date] 
     m = re.fullmatch(r"(\d+)([dy])", period)
     if m and period in PERIODS:
         n = int(m.group(1))
-        return (t - dt.timedelta(days=n - 1) if m.group(2) == "d" else t.replace(year=t.year - n) + dt.timedelta(days=1)), t
+        return (t - dt.timedelta(days=n - 1) if m.group(2) == "d" else _years_back(t, n) + dt.timedelta(days=1)), t
     if period == "this_month":
         return t.replace(day=1), t
     if period == "last_month":
@@ -113,6 +113,13 @@ def period_range(con: sqlite3.Connection, period: str, today: Optional[dt.date] 
     if period == "all":
         return dt.date(2000, 1, 1), t
     raise ValueError("a period is one of: %s, or from and to" % ", ".join(PERIODS))
+
+
+def _years_back(t: dt.date, n: int) -> dt.date:
+    try:
+        return t.replace(year=t.year - n)
+    except ValueError:                   # 29 February
+        return t.replace(year=t.year - n, day=28)
 
 
 def _months_back(t: dt.date, n: int) -> dt.date:
@@ -152,7 +159,7 @@ class Series:
         r = self.reading
         lo, hi = r["range"](con, start, end)
         sql = "SELECT %s, %s FROM %s WHERE %s AND %s IS NOT NULL AND %s ORDER BY 1" % (
-            r["t"], r["v"], r["table"], r["where"], r["v"], lo)
+            r["t"] % {"off": _off(con)}, r["v"], r["table"], r["where"], r["v"], lo)
         try:
             return [(float(t), v) for t, v in con.execute(sql, tuple(r["params"]) + tuple(hi))]
         except sqlite3.OperationalError:     # the table isn't there yet (no station, no sensor kept)

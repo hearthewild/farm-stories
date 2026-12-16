@@ -3,6 +3,7 @@
 // lost), from the engine's harvestwhy.py. The words for "helped" or "against" come from what is known about the crop;
 // the page always says how sure it can be, since records show what went together, not proof of cause.
 import { useEffect, useState } from 'react'
+import { getUnits, inUnits } from './lib/units'
 import { getHarvestWhy, type Settings } from './farm'
 import { nice, printPage } from './PlantsReport'
 import { localDay } from './lib/day'
@@ -51,7 +52,7 @@ function WindowRain({ c, k }: { c: HarvestCropWhy; k: string }) {
         {ys.map((y) => (
           <div key={y} className={y === focusYear ? 'on' : ''}>
             <span style={{ width: `${(w.by_year[y].rain_mm / max) * 100}%` }} />
-            <b>{y}</b><em>{Math.round(w.by_year[y].rain_mm)} mm</em>
+            <b>{y}</b><em>{inUnits(`${Math.round(w.by_year[y].rain_mm)} mm`, getUnits())}</em>
           </div>
         ))}
       </div>

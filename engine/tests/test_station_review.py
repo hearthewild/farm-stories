@@ -12,6 +12,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from farmstories import schema, station, sync
@@ -28,7 +29,7 @@ def rec(at, rain):
             "windSpeed": 1.0, "windGust": 2.5, "barometer": 1012.0}
 
 
-class MidnightReadingTest(unittest.TestCase):
+class StationFarm(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -45,6 +46,8 @@ class MidnightReadingTest(unittest.TestCase):
         self.assertEqual(row[0], json.loads(row[1])["rain_mm"])
         return row[0]
 
+
+class MidnightReadingTest(StationFarm):
     def test_an_upload_at_midnight_adds_up_the_day_before_again(self):
         station.upload(self.con, {"records": [rec(MIDNIGHT - 300, 1.0)]}, now=MIDNIGHT)        # 23:55 on the 9th
         self.assertEqual(self.rain_of("2026-12-09"), 1.0)
@@ -77,6 +80,59 @@ class MidnightReadingTest(unittest.TestCase):
         station.pull(self.con, run=run_here)
         p.close()
         self.assertEqual(self.rain_of("2026-12-09"), 6.0)
+
+
+class BrokenPullTest(StationFarm):
+    """A copy that breaks off half way, or a station that never answers."""
+
+    def test_days_already_copied_are_added_up(self):
+        station.save_settings(self.con, {"host": "weather.test", "user": "farm", "db": "/x/weewx.sdb"})
+        cols = "\n".join("%d|%s" % (i, c) for i, c in enumerate(station.COLS))
+        asked = []
+
+        def run(argv):
+            if "PRAGMA" in argv[-1]:
+                return cols
+            asked.append(argv[-1])
+            if len(asked) == 2:
+                raise OSError("the Wi-Fi went")
+            r = [rec(MIDNIGHT + 300 * i, 1.0) for i in (1, 2, 3)] if len(asked) == 1 else []
+            return "\n".join("|".join(str(x.get(c, "")) for c in station.COLS) for x in r)
+        with mock.patch.object(station, "BATCH", 3):
+            with self.assertRaises(OSError):
+                station.pull(self.con, run)
+            self.assertEqual(self.rain_of("2026-12-10"), 3.0)
+            station.pull(self.con, run)                     # and nothing new comes: the day is still there
+        self.assertEqual(self.rain_of("2026-12-10"), 3.0)
+
+    def test_no_answer_in_time_is_a_station_problem(self):
+        station.save_settings(self.con, {"host": "weather.test", "user": "farm", "db": "/x/weewx.sdb"})
+        with mock.patch.object(station.subprocess, "run", side_effect=subprocess.TimeoutExpired("ssh", 180)):
+            with self.assertRaises(OSError):
+                station.pull(self.con)
+        self.assertIn("too long", station.settings(self.con)["problem"])
+
+    def test_the_watching_goes_on_after_any_error(self):
+        station.save_settings(self.con, {"host": "weather.test"})
+        path = [r[2] for r in self.con.execute("PRAGMA database_list")][0]
+        tries = []
+
+        class Farm:
+            class stopping:
+                is_set = staticmethod(lambda: False)
+                wait = staticmethod(lambda s: len(tries) >= 2)
+
+            def _con(self):
+                return sqlite3.connect(path)
+
+            def _watch(self, loop):
+                loop()
+
+            def source_sync(self, which):
+                tries.append(which)
+                raise RuntimeError("something new")
+        sync.FarmSync.watch_station(Farm())
+        self.assertEqual(tries, ["station", "station"])
 
 
 class WhereTheKeyIsMadeTest(unittest.TestCase):

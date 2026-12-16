@@ -16,7 +16,7 @@ export const openKind = (name: string | null) => { openName = name; subs.forEach
 /** Rendered once in the app: the pop-up for whichever kind was opened. */
 export function KindHost({ settings }: { settings: Settings }) {
   const name = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => openName)
-  return name ? <KindSheet settings={settings} name={name} onClose={() => openKind(null)} /> : null
+  return name ? <KindSheet key={name} settings={settings} name={name} onClose={() => openKind(null)} /> : null
 }
 
 /** What Hear The Wild's page says about the bird, shown here with a link to the page. */

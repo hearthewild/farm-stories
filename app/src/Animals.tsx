@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { addBookMedia, type BookRow, type RecordMedia, type Settings } from './farm'
 import { inr } from './lib/money'
-import { cap, MediaStrip, niceDay, num, RecordForm, removeRecord, Tile, today, usePlaces, useWork, type Field } from './Register'
+import { cap, MediaStrip, niceDay, noPhoto, num, RecordForm, removeRecord, Tile, today, usePlaces, useWork, type Field } from './Register'
 
 type Event = BookRow & { day: string; what: string; count?: number; qty?: number; unit?: string; cause?: string; to_whom?: string; amount?: number; notes?: string; feed?: string | null; media: RecordMedia[] }
 type Group = BookRow & { name: string; kind: string; breed?: string; scientific?: string; started_on?: string; started_count?: number; source?: string; status: string
@@ -101,7 +101,7 @@ export function AnimalsPage({ settings, live }: { settings: Settings; live: bool
         onDone={() => { setLink(null); loadFlow() }} onCancel={() => setLink(null)} />}
       {ev && <RecordForm key={what} settings={settings} kind="animal_events" fields={evFields(what)} places={places} start={ev} title={ev.uid ? 'Change the record' : `What happened to ${String(ev._name)}`}
         extra={(d, set) => { if (d.what !== ev.what) setTimeout(() => setEv({ ...ev, ...d }), 0); void set; return ev.uid ? null : <label className="mf-file">A photo or video (optional)<input type="file" accept="image/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label> }}
-        onDone={async (r) => { if (file) await addBookMedia(settings, 'animal_events', r.uid, file).catch(() => {}); setFile(null); setEv(null); load() }} onCancel={() => { setEv(null); setFile(null) }} />}
+        onDone={async (r) => { if (file) await addBookMedia(settings, 'animal_events', r.uid, file).catch(noPhoto); setFile(null); setEv(null); load() }} onCancel={() => { setEv(null); setFile(null) }} />}
       {flow && <WaterChain flow={flow} />}
       {A.groups.length === 0 && <section className="fcard empty-state"><p className="serif">No animals yet.</p><p className="hint">Add the fish in the pond, the hens or the cows: how many you got, where from and where they live. Then record what happens: deaths, a snake, some given away, feeding.</p></section>}
       {A.groups.map((g) => (

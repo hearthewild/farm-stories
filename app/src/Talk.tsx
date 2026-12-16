@@ -148,9 +148,13 @@ export function Talk({ settings }: { settings: Settings }) {
 
   const go = async (fn: () => Promise<{ messages: TalkMessage[] }>, said = '') => {
     setBusy(true); setErr(''); setPending(said)
-    try { const r = await fn(); setT((o) => (o ? { ...o, messages: r.messages } : o)) } catch (e) { setErr((e as Error).message) } finally { setBusy(false); setPending('') }
+    try { const r = await fn(); setT((o) => (o ? { ...o, messages: r.messages } : o)); return true } catch (e) { setErr((e as Error).message); return false } finally { setBusy(false); setPending('') }
   }
-  const send = (words: string) => { if (words.trim()) { setText(''); go(() => talkSay(settings, words.trim()), words.trim()) } }
+  const send = async (words: string) => {
+    if (!words.trim()) return
+    setText('')
+    if (!await go(() => talkSay(settings, words.trim()), words.trim())) setText(words)   // not sent: nothing typed is lost
+  }
   const mic = async () => {
     if (rec) { rec.stop(); return }
     setErr('')
@@ -194,7 +198,7 @@ export function Talk({ settings }: { settings: Settings }) {
         <>
           <div className="tk-chat" aria-live="polite">
             {t.messages.length === 0 && !busy && <p className="hint">Try one of these, or press the microphone and speak in English, Tamil or Kannada:</p>}
-            {t.messages.map((m, i) => <Bubble key={i} m={m} i={i} busy={busy} act={(i, drop) => go(() => talkSave(settings, i, drop))} />)}
+            {t.messages.map((m, i) => <Bubble key={i} m={m} i={i} busy={busy} act={(i, drop) => go(() => talkSave(settings, m.id ?? i, drop))} />)}
             {pending && <div className="tk-msg person">{pending}</div>}
             {busy && <div className="tk-msg assistant">Thinking…</div>}
             <div ref={end} />

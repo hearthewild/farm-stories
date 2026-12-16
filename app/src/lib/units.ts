@@ -103,6 +103,15 @@ export function land(m2: number, unit: Land): string {
 export const landAll = (m2: number) => LAND_UNITS.map((x) => land(m2, x.key))
 /** A worker's change in the farm's own words ("place moved 12 m north") in this computer's lengths; the file says metres. */
 export const said = (line: string, u: Units) => line.replace(/^([\d.]+) m(?= tall)/, (_, v) => fmt(u).len(Number(v))).replace(/(moved )([\d.]+) m\b/g, (_, w, v) => w + fmt(u).len(Number(v)))
+/** The farm's own sentences ("Lows of 15 °C and highs of 28 °C; 25.4 mm of rain") in this computer's units; the file says °C and mm. */
+export function inUnits(line: string, u: Units): string {
+  const num = String.raw`(-?[\d,]*\.?\d+)`, v = (x: string) => Number(x.replace(/,/g, ''))
+  const temp = (x: string) => Math.round(v(x) * 9 / 5 + 32)
+  if (u.temp === 'F') line = line.replace(new RegExp(`${num}( to |–)${num} ?°C`, 'g'), (_, a, mid, b) => `${temp(a)}${mid}${temp(b)} °F`)
+    .replace(new RegExp(`${num} ?°C`, 'g'), (_, a) => `${temp(a)} °F`)
+  if (u.rain === 'in') line = line.replace(new RegExp(`${num} mm\\b`, 'g'), (_, a) => fmt(u).rain(v(a)))
+  return line
+}
 /** A map's scale bar in this computer's lengths, changing with Settings. Returns what stops it listening. */
 export function followScale(scale: { setUnit: (u: 'metric' | 'imperial') => void }): () => void {
   const f = () => scale.setUnit(getUnits().length === 'ft' ? 'imperial' : 'metric')

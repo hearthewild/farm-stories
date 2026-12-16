@@ -32,18 +32,20 @@ function QuickAdd({ settings, list, defaultDue, onAdded }: { settings: Settings;
   const [p, setP] = useState<TaskParse | null>(null)
   const [err, setErr] = useState('')
   const t = useRef<number>(0)
+  const adding = useRef(false)
   useEffect(() => {
     window.clearTimeout(t.current)
     if (!text.trim()) { setP(null); return }
     t.current = window.setTimeout(() => parseTask(settings, text).then(setP).catch(() => {}), 180)
   }, [text, settings])
   const go = async () => {
-    if (!text.trim()) return
+    if (!text.trim() || adding.current) return   // Enter pressed twice adds it once
+    adding.current = true
     setErr('')
     try {
       await addTask(settings, { text, ...(list && !p?.list ? { list_uid: list } : {}), ...(defaultDue && !p?.due && !p?.repeat ? { due: defaultDue } : {}) })
-      setText(''); setP(null); onAdded()
-    } catch (e) { setErr((e as Error).message) }
+      setText((now) => now === text ? '' : now); setP(null); onAdded()   // what was typed meanwhile stays
+    } catch (e) { setErr((e as Error).message) } finally { adding.current = false }
   }
   const chips = p ? [p.due && `📅 ${dayName(p.due, iso(new Date()))}`, p.due_time && `⏰ ${p.due_time}`, p.repeat && `🔁 ${repeatWord(p.repeat)}`,
     p.priority > 0 && `⚑ ${PRIO[p.priority]}`, p.list && `# ${p.list}`].filter(Boolean) : []
@@ -64,14 +66,20 @@ function TaskRow({ t, lists, settings, today, onChanged, open, setOpen }: {
   const [f, setF] = useState(t)
   const [step, setStep] = useState('')
   const [gone, setGone] = useState(false)
+  const [err, setErr] = useState('')
   useEffect(() => setF(t), [t])
   const l = lists.find((x) => x.uid === t.list_uid)
   const steps = f.attrs.steps ?? []
-  const save = async (b: Partial<Task> & { steps?: { text: string; done: boolean }[] }) => { await changeTask(settings, t.uid, b); onChanged() }
+  const save = async (b: Partial<Task> & { steps?: { text: string; done: boolean }[] }) => run(() => changeTask(settings, t.uid, b))
+  const run = async (fn: () => Promise<unknown>) => {
+    setErr('')
+    try { await fn(); onChanged(); return true } catch (e) { setErr((e as Error).message); setF(t); return false }
+  }
   const tick = async () => {
-    if (t.status === 'done') { await tickTask(settings, t.uid, true); onChanged(); return }
+    if (gone) return
+    if (t.status === 'done') { await run(() => tickTask(settings, t.uid, true)); return }
     setGone(true)
-    window.setTimeout(async () => { await tickTask(settings, t.uid); onChanged() }, 380)
+    window.setTimeout(async () => { if (!await run(() => tickTask(settings, t.uid)) || t.repeat) setGone(false) }, 380)
   }
   const late = t.status === 'open' && t.due && t.due < today
   return (
@@ -89,6 +97,7 @@ function TaskRow({ t, lists, settings, today, onChanged, open, setOpen }: {
           {l && <span className="pl-list"><i style={{ background: l.colour }} />{l.name}</span>}
           {t.reason && !open && <span className="pl-reason">{t.reason}</span>}
         </div>
+        {err && <p className="err">{err}</p>}
       </div>
       {open && (
         <div className="pl-edit" onClick={(e) => e.stopPropagation()}>
@@ -116,7 +125,7 @@ function TaskRow({ t, lists, settings, today, onChanged, open, setOpen }: {
           {t.reason && <p className="hint">Why: {t.reason}</p>}
           <div className="pl-edit-btns">
             {t.due && t.status === 'open' && <button className="ghost small" onClick={() => save({ due: addDays(t.due! < today ? today : t.due!, 1) })}>Move to {t.due < today ? 'tomorrow' : 'the next day'}</button>}
-            <button className="ghost small" onClick={async () => { if (await ask(`Delete "${t.title}"?`)) { await dropTask(settings, t.uid); onChanged() } }}>Delete</button>
+            <button className="ghost small" onClick={async () => { if (await ask(`Delete "${t.title}"?`)) await run(() => dropTask(settings, t.uid)) }}>Delete</button>
           </div>
         </div>
       )}
@@ -155,13 +164,17 @@ function Groups({ tasks, focus, ...rest }: { tasks: Task[]; lists: TaskList[]; s
 function Month({ tasks, today, settings, onChanged }: { tasks: Task[]; today: string; settings: Settings; onChanged: () => void }) {
   const [at, setAt] = useState(today.slice(0, 7))
   const [over, setOver] = useState('')
+  const [err, setErr] = useState('')
   const first = new Date(at + '-01T12:00:00')
   const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7))
   const days = Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return iso(d) })
   const by = new Map<string, Task[]>()
   for (const t of tasks) if (t.due) by.set(t.due, [...(by.get(t.due) ?? []), t])
   const shift = (n: number) => { const d = new Date(first); d.setMonth(d.getMonth() + n); setAt(iso(d).slice(0, 7)) }
-  const drop = async (day: string, uid: string) => { setOver(''); await changeTask(settings, uid, { due: day }); onChanged() }
+  const drop = async (day: string, uid: string) => {
+    setOver(''); setErr('')
+    try { await changeTask(settings, uid, { due: day }); onChanged() } catch (e) { setErr((e as Error).message) }
+  }
   return (
     <div className="pl-month">
       <div className="pl-month-head">
@@ -171,6 +184,7 @@ function Month({ tasks, today, settings, onChanged }: { tasks: Task[]; today: st
         <button className="link" onClick={() => setAt(today.slice(0, 7))}>This month</button>
         <span className="hint">Drag a task to another day to move it.</span>
       </div>
+      {err && <p className="err">{err}</p>}
       <div className="pl-grid">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <b key={d}>{d}</b>)}
         {days.map((d) => (
@@ -191,20 +205,27 @@ function Month({ tasks, today, settings, onChanged }: { tasks: Task[]; today: st
 
 function Suggested({ settings, onChanged }: { settings: Settings; onChanged: () => void }) {
   const [s, setS] = useState<TaskSuggestion[]>([])
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const load = useCallback(() => { getSuggested(settings).then((r) => setS(r.suggestions)).catch(() => {}) }, [settings])
   useEffect(load, [load])
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setErr('')
+    try { await fn(); load() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
   if (!s.length) return null
   return (
     <section className="pl-suggest">
       <h4>🌱 The farm suggests</h4>
+      {err && <p className="err">{err}</p>}
       <ul>
         {s.map((x) => (
           <li key={x.key}>
             <b>{x.title}</b>
             <span className="hint">{x.reason}</span>
             <div className="pl-suggest-btns">
-              <button className="solid small" onClick={async () => { await takeSuggested(settings, x.key); load(); onChanged() }}>Add</button>
-              <button className="ghost small" onClick={async () => { await dismissSuggested(settings, x.key); load() }}>Not now</button>
+              <button className="solid small" disabled={busy} onClick={() => run(() => takeSuggested(settings, x.key).then(onChanged))}>Add</button>
+              <button className="ghost small" disabled={busy} onClick={() => run(() => dismissSuggested(settings, x.key))}>Not now</button>
             </div>
           </li>
         ))}
@@ -254,7 +275,7 @@ export function PlannerPage({ settings, live }: { settings: Settings; live: bool
           <button key={l.uid} className={view === l.uid ? 'on' : ''} onClick={() => setView(l.uid)}><i style={{ background: l.colour }} />{l.name}{l.open ? <small>{l.open}</small> : null}</button>
         ))}
         <input className="pl-newlist" placeholder="＋ New list" value={newList} onChange={(e) => setNewList(e.target.value)}
-          onKeyDown={async (e) => { if (e.key === 'Enter' && newList.trim()) { await saveTaskList(settings, { name: newList.trim() }); setNewList(''); load() } }} />
+          onKeyDown={async (e) => { if (e.key === 'Enter' && newList.trim()) { try { await saveTaskList(settings, { name: newList.trim() }); setNewList(''); setErr(''); load() } catch (x) { setErr((x as Error).message) } } }} />
       </aside>
       <section className="pl-main">
         <header className="pl-head">
@@ -262,7 +283,7 @@ export function PlannerPage({ settings, live }: { settings: Settings; live: bool
           <button className={`asst-open ${chat ? 'on' : ''}`} onClick={() => { if (!chat) helper.load(); setChat(!chat) }} title={helper.name ? `Answers with ${helper.name}. Change it inside the helper.` : undefined}>
             💬 {chat ? 'Hide the helper' : 'Ask the helper'}{helper.name && <small className="asst-open-model">{helper.name}</small>}</button>
           {view === 'today' && <p className="hint">{new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}{b.counts.overdue ? ` · ${b.counts.overdue} overdue` : ''}</p>}
-          {list && <button className="link" onClick={async () => { if (await ask(`Delete the list "${list.name}"? Its tasks stay, with no list.`)) { await saveTaskList(settings, { uid: list.uid, delete: true }); setView('all') } }}>Delete list</button>}
+          {list && <button className="link" onClick={async () => { if (await ask(`Delete the list "${list.name}"? Its tasks stay, with no list.`)) { try { await saveTaskList(settings, { uid: list.uid, delete: true }); setErr(''); setView('all') } catch (x) { setErr((x as Error).message) } } }}>Delete list</button>}
         </header>
         {view !== 'done' && <QuickAdd settings={settings} list={list?.uid} defaultDue={view === 'today' ? today : undefined} onAdded={load} />}
         {err && <p className="err">{err}</p>}

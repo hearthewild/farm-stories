@@ -1,6 +1,8 @@
 // The farm at a glance: a few of the computer's summaries, trimmed to what the phone's Farm tab shows, kept at each
 // sync (to read in the field) and fetched fresh while the computer is in reach.
 import { cacheFarmMap, farmMap } from '../db'
+import { aroundToday } from './day.ts'
+import { rain30 } from './weatherNow.ts'
 
 type Num = number | null | undefined
 export type Glance = {
@@ -69,9 +71,7 @@ const safe = async <T,>(p: Promise<T>): Promise<T | null> => { try { return awai
 export async function fetchGlance(get: Get): Promise<Glance> {
   const now = new Date()
   const y = String(now.getFullYear())
-  const m = now.toISOString().slice(0, 7)
-  const day = now.toISOString().slice(0, 10)
-  const week = new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10)
+  const { day, month: m, week } = aroundToday(now)
   const [score, weather, harv, lab, tasks, exp, water, about, boards, role] = await Promise.all([
     safe(get<any>('/farm/score')), safe(get<any>('/farm/weather')),
     safe(get<any>(`/work/harvests?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>(`/work/labour?from=${m}-01&to=${m}-31`)),
@@ -84,7 +84,7 @@ export async function fetchGlance(get: Get): Promise<Glance> {
   if (weather) g.weather = {
     today: weather.today_summary, now: weather.now ? { t_c: weather.now.t_c, rh: weather.now.rh, symbol: weather.now.symbol, spray_ok: weather.now.spray_ok, rain_next_24h_mm: weather.now.rain_next_24h_mm, next_24h: weather.now.next_24h, age_min: weather.now.age_min } : undefined,
     week: weather.water_7d ? { rain_mm: weather.water_7d.rain_mm, et0_mm: weather.water_7d.et0_mm, balance_mm: weather.water_7d.balance_mm } : undefined,
-    rain30: weather.rain_30d?.length ? { mm: weather.rain_30d[weather.rain_30d.length - 1]?.rain_mm, usual: weather.rain_30d_usual_mm } : undefined,
+    rain30: rain30(weather.rain_30d, weather.rain_30d_usual_mm),
   }
   if (harv) g.harvests = {
     total_kg: harv.total_kg ?? 0, by_crop: (harv.by_crop ?? []).map((x: any) => ({ crop: x.crop, kg: x.kg ?? 0 })),

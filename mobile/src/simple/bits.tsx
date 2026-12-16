@@ -1,6 +1,6 @@
 // The pieces Simple mode's screens share: big clear numbers, chips to pick from, a money field, a day picker, and a
 // hook that redraws a screen whenever the farm on the phone changes.
-import { readNumber } from '../lib/number.ts'
+import { readMoney, readNumber } from '../lib/number.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { router } from 'expo-router'
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
@@ -93,6 +93,8 @@ export function Input({ c, big, ...p }: { c: Palette; big?: boolean } & React.Co
 
 /** A number typed by hand: 1,250.50 · 1,20,000 · 2,5 · ೧೨೦. */
 export const num = readNumber
+/** The same in a box for money, where 1.250 is 1250. */
+export const cash = readMoney
 
 export function DayPick({ c, day, set }: { c: Palette; day: string; set: (d: string) => void }) {
   const t = useT()
@@ -131,7 +133,7 @@ export function Line({ c, title, sub, right, rightTone, onPress }: { c: Palette;
       style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.line, gap: 10 }, pressed && { opacity: 0.6 }]}>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 16, color: c.ink }} numberOfLines={2}>{title}</Text>
-        {sub ? <Text style={{ fontSize: 13, color: c.muted, marginTop: 2 }} numberOfLines={1}>{sub}</Text> : null}
+        {sub ? <Text style={{ fontSize: 13, color: c.muted, marginTop: 2 }} numberOfLines={2}>{sub}</Text> : null}
       </View>
       {right ? <Text style={{ fontSize: 16, fontWeight: '700', color: rightTone === 'good' ? (c.dark ? c.brand : '#1f7a4a') : rightTone === 'bad' ? c.warn : c.ink }}>{right}</Text> : null}
     </Pressable>

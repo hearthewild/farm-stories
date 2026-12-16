@@ -364,3 +364,47 @@ class PlantDetailsTest(PlantEditTest):
         rows = self.q("SELECT label, number FROM plantings WHERE label IN ('Silver Oak', 'Black Pepper') ORDER BY label, number")
         self.assertEqual(rows, [("Black Pepper", 1), ("Black Pepper", 2), ("Silver Oak", 1)])  # the second "1" moved on
         con.close()
+
+
+    def test_merging_a_threatened_kind_keeps_it_private(self):
+        con = sqlite3.connect(self.farm)
+        con.execute("INSERT INTO species (uid, common_name, sensitive, created_at, updated_at) VALUES "
+                    "('dup-pepper-kind-0001', 'Pepper', 1, '2025-01-01', '2025-01-01')")
+        con.commit()
+        con.close()
+        st, r = self.req("POST", "/plants/kinds/merge", {"keep": "Black Pepper", "drop": "Pepper"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(self.q("SELECT DISTINCT s.sensitive FROM species s JOIN plantings p ON p.species_uid=s.uid WHERE p.uid=?", self.uid), [(1,)])
+
+    def test_deleting_a_plant_put_out_from_the_nursery_gives_it_back_to_its_batch(self):
+        con = sqlite3.connect(self.farm)
+        con.execute("INSERT INTO nursery_batches (uid, created_at, updated_at, crop, started_count, alive_count, planted_count, status) "
+                    "VALUES ('batch-000001', '2025-01-01', '2025-01-01', 'Black Pepper', 12, 10, 10, 'planted')")
+        con.execute("UPDATE plantings SET count=4, attrs='{\"nursery_uid\": \"batch-000001\"}' WHERE uid=?", (self.uid,))
+        con.commit()
+        con.close()
+        self.assertEqual(self.req("DELETE", "/plants/" + self.uid)[0], 200)
+        n, status, at = self.q("SELECT planted_count, status, updated_at FROM nursery_batches WHERE uid='batch-000001'")[0]
+        self.assertEqual((n, status), (6, "ready"))
+        self.assertGreater(at, "2025-01-01")
+        self.assertEqual(self.req("POST", "/changes/undo")[0], 200)
+        self.assertEqual(self.q("SELECT planted_count, status FROM nursery_batches WHERE uid='batch-000001'"), [(10, "planted")])
+
+    def test_map_undo_steps_go_back_one_save_at_a_time(self):
+        # what the map's Undo does: each step undoes its own save by number, so a second press goes further back
+        def box(w):
+            return {"type": "Polygon", "coordinates": [[[76.0, 10.0], [76.0 + w, 10.0], [76.0 + w, 10.001], [76.0, 10.001], [76.0, 10.0]]]}
+
+        def width():
+            return round(self.req("GET", "/map/shape/areas/area-undo-001")[1]["shape"]["geometry"]["coordinates"][0][1][0] - 76.0, 6)
+
+        def save(w):
+            st, r = self.req("POST", "/map/shapes", {"table": "areas", "uid": "area-undo-001", "layer": "bed", "geometry": box(w)})
+            self.assertEqual(st, 200, r)
+            return self.req("GET", "/changes?limit=1")[1]["changes"][0]["id"]
+        a, b, c = save(0.001), save(0.002), save(0.003)
+        self.assertEqual(len({a, b, c}), 3)
+        self.assertEqual(save(0.003), c)           # nothing changed: no new change to undo
+        for cid, want, w in ((c, "undo", 0.002), (b, "undo", 0.001), (b, "redo", 0.002), (c, "redo", 0.003), (c, "undo", 0.002)):
+            st, r = self.req("POST", "/changes/%d/%s" % (cid, want))
+            self.assertEqual((st, width()), (200, w), r)

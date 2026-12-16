@@ -177,8 +177,8 @@ def _spots(con: sqlite3.Connection, include_sensitive: bool, today: dt.date = No
              (SELECT count(*) FROM events e WHERE e.subject_type = 'planting' AND e.subject_uid = p.uid AND e.deleted_at IS NULL) AS n_events,
              (SELECT json_extract(e.attrs, '$.height_m') FROM events e WHERE e.subject_type = 'planting' AND e.subject_uid = p.uid AND e.kind = 'measured'
                 AND e.deleted_at IS NULL AND json_extract(e.attrs, '$.height_m') IS NOT NULL ORDER BY e.at DESC LIMIT 1) AS height_m,
-             (SELECT json_extract(e.attrs, '$.health_status') FROM events e WHERE e.subject_type = 'planting' AND e.subject_uid = p.uid AND e.kind = 'measured'
-                AND e.deleted_at IS NULL AND json_extract(e.attrs, '$.health_status') IS NOT NULL ORDER BY e.at DESC LIMIT 1) AS health,
+             (SELECT json_extract(e.attrs, '$.health_status') FROM events e WHERE e.subject_type = 'planting' AND e.subject_uid = p.uid
+                AND e.deleted_at IS NULL AND json_extract(e.attrs, '$.health_status') IS NOT NULL ORDER BY e.at DESC, e.created_at DESC LIMIT 1) AS health,
              (SELECT max(e.at) FROM events e WHERE e.subject_type = 'planting' AND e.subject_uid = p.uid AND e.kind IN ('pest','disease') AND e.deleted_at IS NULL) AS pest_at
       FROM plantings p LEFT JOIN species sp ON sp.uid = p.species_uid
       WHERE p.deleted_at IS NULL AND p.spot_uid IS NOT NULL"""):

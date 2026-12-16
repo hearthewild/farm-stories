@@ -2,6 +2,7 @@
 // events/media tables, so the computer can merge them during sync.
 import * as SQLite from 'expo-sqlite'
 import * as Crypto from 'expo-crypto'
+import { dayOfStamp, dayString, lastDays } from './lib/day.ts'
 
 export type LogEntry = {
   uid: string
@@ -325,19 +326,12 @@ export type DiaryEntry = {
 type DiaryRow = { uid: string; at: string; day: string; text: string; kind: string | null; starred: number; remote: string | null; pending: string | null; base: string | null; updated_at: string }
 
 const pad = (n: number) => String(n).padStart(2, '0')
-export const dayString = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export { dayString, dayOfStamp }
 /** A time as the farm file keeps a person's entry: the phone's own clock, with its offset ("…T07:30:00+05:30"). */
 export function localStamp(d: Date): string {
   const off = -d.getTimezoneOffset()
   return `${dayString(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${off >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`
 }
-/** The day an entry belongs to, on this phone's calendar. */
-export function dayOfStamp(at: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(at)) return at
-  const t = new Date(at)
-  return isNaN(t.getTime()) ? at.slice(0, 10) : dayString(t)
-}
-
 function toEntry(r: DiaryRow): DiaryEntry {
   return {
     uid: r.uid, at: r.at, day: r.day, text: r.text, kind: r.kind === 'farm' ? 'farm' : 'written', starred: !!r.starred,
@@ -509,13 +503,10 @@ export function kindCounts(limit = 5): { kind: string; n: number }[] {
 
 /** What was logged on this phone in the last days, a count a day (oldest first). */
 export function logDays(days = 7): number[] {
-  const out: number[] = []
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - i)
-    const day = dayString(d)
-    out.push(db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM events WHERE substr(at, 1, 10) = ?', day)?.n ?? 0)
-  }
-  return out
+  const want = lastDays(days, new Date())
+  // the times are UTC: two days more than asked are read, then counted by this phone's day
+  const at = db.getAllSync<{ at: string }>('SELECT at FROM events WHERE at >= ?', lastDays(days + 2, new Date())[0]).map((r) => dayOfStamp(r.at))
+  return want.map((d) => at.filter((x) => x === d).length)
 }
 
 // ---- harvests, work days and expenses made on the phone: kept here, sent to the computer's registers at sync.

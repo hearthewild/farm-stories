@@ -79,6 +79,48 @@ class WaterTest(unittest.TestCase):
         self.assertAlmostEqual(gj["features"][0]["properties"]["elev_m"], 1136.3, 1)
 
 
+    def test_a_name_with_ft_inside_a_word_is_not_feet(self):
+        kml = (b"<kml><Placemark><name>900</name><LineString><coordinates>77,12 77.1,12.1</coordinates></LineString>"
+               b"</Placemark></kml>")
+        unit = lambda name: water.kml_contours(kml, name)["meta"]["unit"]  # noqa: E731
+        self.assertEqual([unit(n) for n in ("Draft.kml", "after the swale.kml", "Contours.kml")], ["m"] * 3)
+        self.assertEqual([unit(n) for n in ("contours_ft.kml", "Survey 5ft.kml", "in feet.kml", "FT.kml")], ["ft"] * 4)
+
+    def test_pump_hours_are_kept_and_nought_is_nought(self):
+        at = {"kind": "borewell", "geometry": {"type": "Point", "coordinates": [77, 12]}, "state": "built", "yield_lph": 1000}
+        w = water.save_work(self.con, dict(at, pump_hours=6))
+        self.assertEqual(w["attrs"]["pump_hours"], 6)
+        inflow = lambda: self.season([x for x in water.works(self.con)])["inflow_l_day"]  # noqa: E731
+        self.assertEqual(inflow(), 6000)
+        water.save_work(self.con, {"uid": w["uid"], "pump_hours": 0})
+        self.assertEqual(inflow(), 0)
+        water.save_work(self.con, {"uid": w["uid"], "pump_hours": None})
+        self.assertEqual(inflow(), 2000)                                   # not known: 2 hours
+
+    def season(self, ws):
+        """Dry from October to May, 5 mm of evaporation a day; June's rains end it."""
+        return water._watering(self.con, ws, water.settings(self.con), TODAY, [5.0] * 12, "made up",
+                               [0, 0, 0, 0, 0, 6, 6, 6, 6, 0, 0, 0])
+
+    def test_short_is_all_that_is_missing_before_the_rains(self):
+        self.con.execute("INSERT INTO plantings (uid, planted_on, status, count, created_at, updated_at) "
+                         "VALUES ('p', '2026-06-01', 'alive', 500, 'x', 'x')")
+        store = lambda l, **k: [dict({"kind": "tank", "state": "built", "capacity_l": l, "readings": {}, "attrs": {},  # noqa: E731
+                                      "name": "t", "area_m2": None}, **k)]
+        s = self.season(store(20000))
+        days = (dt.date(2027, 6, 1) - TODAY).days
+        self.assertEqual(s["rains_month"], 6)
+        self.assertLess(s["lasts_days"], 60)
+        self.assertEqual(s["enough_until"], s["runs_out_on"])
+        self.assertAlmostEqual(s["need_until_rains_l"], s["need_l_day_now"] * days, delta=days)
+        self.assertAlmostEqual(s["short_l"], s["need_until_rains_l"] - 20000, delta=2)
+        plenty = self.season(store(10 ** 7))
+        self.assertEqual((plenty["lasts_days"], plenty["short_l"], plenty["enough_until"]), (None, 0, "2027-06-01"))
+        dry = self.season(store(20000, kind="pond", area_m2=100))          # an empty pond loses nothing more to the sun
+        self.assertLess(dry["pond_evap_l"], 20000)
+        self.assertGreater(dry["short_l"], s["short_l"])
+
+
 class TerrainTest(unittest.TestCase):
     def test_png_decoding(self):
         w, h, rgb = terrain.png_rgb(png(3, 2, lambda x, y: (128, x, y)))

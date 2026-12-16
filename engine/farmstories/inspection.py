@@ -23,6 +23,7 @@ Alerts in "inspection_alerts" [{year, subject, title, faults, level, seen_on, st
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import math
 import re
@@ -167,6 +168,8 @@ def _auto(con: sqlite3.Connection, check: str, year: int, today: dt.date) -> Tup
     from . import certs as _certs
     a, b = "%d-01-01" % year, "%d-01-01" % (year + 1)
     rows = _texts(con, a, b)
+    # looking for a fault, the app's own to-dos ticked off don't count ("Stop burning...", "Keep the treated seed apart...")
+    bad = [r for r in rows if not (r[1] == "work" and r[2].strip() in own_steps())]
     if check == "tree_kinds":
         n = _certs._farm_facts(con)["tree_kinds"]
         return ("ok", "%d kinds of tree growing on the farm map." % n) if n >= 5 else \
@@ -202,7 +205,7 @@ def _auto(con: sqlite3.Connection, check: str, year: int, today: dt.date) -> Tup
         hits = _find(rows, r"mulch|bund|contour|trench|vetiver|terrace|cover crop|stone wall")
         return ("ok", hits[-1]) if hits else ("check", "No mulching, bunds or contour work written this year.")
     if check == "burning":
-        hits = _find(rows, r"\bburn(t|ed|ing)?\b|set fire|fire to")
+        hits = _find(bad, r"\bburn(t|ed|ing)?\b|set fire|fire to")
         return ("fault", "; ".join(hits[:2])) if hits else ("ok", "No burning written this year.")
     if check == "buffer":
         cert = next((c for c in _certs._certs(con) if c["std"] == "pgs-india"), None)
@@ -214,10 +217,11 @@ def _auto(con: sqlite3.Connection, check: str, year: int, today: dt.date) -> Tup
             return "check", "Buffer-zone plan under way (Certifications › Protection from neighbours' sprays)."
         return "check", "No buffer zone recorded yet: mark it on Certifications, or plan one there."
     if check == "treated_seed":
-        hits = _find(rows, r"treated seed|seed treat|thiram|captan|carbendazim")
+        # "untreated seed" is what the inspector wants
+        hits = _find(bad, r"(?<!un-)(?<!non-)(?<!not )\btreated seed|seed treat|thiram|captan|carbendazim")
         return ("fault", "; ".join(hits[:2])) if hits else ("ok", "No treated seed written this year.")
     if check == "gmo":
-        hits = _find(rows, r"\bgmo\b|\bbt (cotton|brinjal)|genetically modified")
+        hits = _find(bad, r"\bgmo\b|\bbt (cotton|brinjal)|genetically modified")
         return ("fault", "; ".join(hits[:2])) if hits else ("ok", "No GMO material written this year.")
     if check == "bought_manure":
         hits = _find([r for r in rows if r[1] == "bill"], r"compost|manure|vermi|bio ?fert|cake")
@@ -339,7 +343,16 @@ def sign(con: sqlite3.Connection, body: Dict[str, Any], today: Optional[dt.date]
     today = today or dt.date.today()
     year = int(body.get("year") or today.year)
     st = _state(con, year)
+    cert = next((c for c in _certs._certs(con) if c["std"] == "pgs-india"), None)
+    item = con.execute("SELECT status, evidence FROM cert_items WHERE cert_uid=? AND item_key='appraisal' AND deleted_at IS NULL",
+                       (cert["uid"],)).fetchone() if cert else None
+    ours = bool(item and (item[1] or "").startswith("%d diary signed by " % year))
     if body.get("clear"):
+        # the certification step the signature ticked goes back to how it was before
+        if ours:
+            was = (st["signed"] or {}).get("before") or {}
+            _certs.mark(con, {"cert": cert["uid"], "key": "appraisal", "status": was.get("status") or "todo",
+                              "evidence": was.get("evidence")})
         st["signed"] = None
     else:
         who = str(body.get("inspector") or "").strip()[:120]
@@ -349,8 +362,9 @@ def sign(con: sqlite3.Connection, body: Dict[str, Any], today: Optional[dt.date]
         dt.date.fromisoformat(on)
         st["signed"] = {"inspector": who, "org": str(body.get("org") or "").strip()[:160] or None, "on": on,
                         "result": body.get("result") if body.get("result") in ("pass", "minor", "major") else None,
-                        "notes": str(body.get("notes") or "").strip()[:800] or None}
-        cert = next((c for c in _certs._certs(con) if c["std"] == "pgs-india"), None)
+                        "notes": str(body.get("notes") or "").strip()[:800] or None,
+                        "before": (st["signed"] or {}).get("before") if ours else
+                        {"status": item[0], "evidence": item[1]} if item else None}
         if cert:
             _certs.mark(con, {"cert": cert["uid"], "key": "appraisal", "status": "done",
                               "evidence": "%d diary signed by %s%s on %s" % (year, who, " (%s)" % st["signed"]["org"] if st["signed"]["org"] else "", on)})
@@ -383,6 +397,13 @@ FIX_STEPS: Dict[str, List[Tuple[str, int]]] = {
 def _fix_steps(subject: str, fault: Dict[str, Any]) -> List[Tuple[str, int]]:
     return FIX_STEPS.get("%s.%s" % (subject, fault["key"])) or [
         (fault["advice"].rstrip("."), 14), ("Write in the diary what was done about: %s" % fault["what"].lower(), 30)]
+
+
+@functools.lru_cache(maxsize=1)
+def own_steps() -> frozenset:
+    """Every to-do title the app itself writes to put a fault right."""
+    return frozenset(title for key, _t, faults in SUBJECTS for fk, what, advice, _l, _c in faults
+                     for title, _d in _fix_steps(key, {"key": fk, "what": what, "advice": advice}))
 
 
 def watch(con: sqlite3.Connection, today: Optional[dt.date] = None) -> List[Dict[str, Any]]:
@@ -454,7 +475,7 @@ KIND_WORDS = {"planted": "Planting", "input_applied": "Input applied", "compost_
 def diary(con: sqlite3.Connection, year: int, today: Optional[dt.date] = None) -> Dict[str, Any]:
     """Everything the yearly diary page shows: farm, certification, month-by-month work, inputs, planting material,
     harvests, the checklist and the signature blocks' details. No land papers, people's details or money amounts."""
-    from . import certs as _certs
+    from . import certs as _certs, connector as _connector
     today = today or dt.date.today()
     a, b = "%d-01-01" % year, "%d-01-01" % (year + 1)
     cert = next((c for c in _certs._certs(con) if c["std"] == "pgs-india"), None) or \
@@ -478,7 +499,7 @@ def diary(con: sqlite3.Connection, year: int, today: Optional[dt.date] = None) -
             ("%d-12-31" % (year - 1), "%d-01-02" % (year + 1), a, "%d-12-31" % year) + WORK_KINDS):
         if kind == "planted":
             continue
-        first = (notes or "").strip().splitlines()[0][:140] if notes else ""
+        first = ((notes or "").strip().splitlines() or [""])[0][:140]
         where = names.get(subj) if subj_type == "area" else (sp.get(subj) if subj_type == "planting" else None)
         entries.append({"on": _c.local_day(at, tz), "kind": kind, "what": KIND_WORDS.get(kind, kind), "notes": first,
                         "where": where, "qty": ("%g %s" % (q, unit or "")).strip() if q is not None else None})
@@ -530,9 +551,10 @@ def diary(con: sqlite3.Connection, year: int, today: Optional[dt.date] = None) -
     alive = _c.living_plants(con)
     kinds = _c.plant_kinds(con)
     kg = round(sum(float(x.split()[0]) for x in (l["qty"] for l in lots) if x and x.endswith(" kg")), 2)
-    return {"year": year, "made_on": today.isoformat(), "cert": {k: cert[k] for k in ("name", "body", "number", "status", "certified_on", "expires_on", "scope")} if cert else None,
+    # nor is it named in the words of a note, a harvest, a bill or the checklist
+    return _connector.hide_kinds(con)({"year": year, "made_on": today.isoformat(), "cert": {k: cert[k] for k in ("name", "body", "number", "status", "certified_on", "expires_on", "scope")} if cert else None,
             "area_ha": _ha(con), "area_from": _ha_from(con), "alive": alive, "kinds": kinds, "harvest_kg": kg,
             "months": [{"month": m, "entries": es} for m, es in sorted(months.items())],
             "entries": len(rest), "inputs": inputs, "bought": bought, "material": [{"what": k, "n": v} for k, v in material.items()],
             "harvests": harvests, "sold": sold, "checklist": year_status(con, year, today),
-            "flags": [f for f in _certs.flags(con, a) if f["at"] < b][:20]}
+            "flags": [f for f in _certs.flags(con, a) if f["at"] < b][:20]})

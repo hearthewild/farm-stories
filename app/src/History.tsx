@@ -22,7 +22,10 @@ export function RainHistoryCard({ settings }: { settings: Settings }) {
   const yOf = (mm: number) => H - (mm / max) * (H - 16)
   const sel = ys.find((y) => y.year === hover) ?? ys.find((y) => y.station_mm) ?? ys[ys.length - 1]
   const on = h.onset
-  const avgOn = on.length ? Math.round(on.reduce((n, o) => n + o.doy, 0) / on.length) : null
+  // days counted from where the search starts (1 April, or 1 October south of the equator, where rains can start in January)
+  const from = h.south ? 274 : 91
+  const into = (doy: number) => (doy - from + 365) % 365
+  const avgOn = on.length ? (Math.round(on.reduce((n, o) => n + into(o.doy), 0) / on.length) + from - 1) % 365 + 1 : null
   const pct = h.station_vs_nasa_pct
   const toggle = async () => { await setUseOnline(settings, !h.online); setH({ ...h, online: !h.online }) }
   return (
@@ -69,11 +72,11 @@ export function RainHistoryCard({ settings }: { settings: Settings }) {
       </div>
       {on.length > 0 && (
         <div className="rh-onset">
-          <p className="eyebrow">When the rains began · first 5 days with 25 mm after 1 April</p>
+          <p className="eyebrow">When the rains began · first 5 days with 25 mm after 1 {h.south ? 'October' : 'April'}</p>
           <svg viewBox="0 0 900 46" className="rh-on-svg">
-            {[91, 121, 152, 182, 213].map((d) => <g key={d}><line x1={(d - 91) / 153 * 880 + 10} x2={(d - 91) / 153 * 880 + 10} y1={6} y2={34} className="rh-grid" />
-              <text x={(d - 91) / 153 * 880 + 10} y={44} className="rh-x" textAnchor="middle">{doyLabel(d)}</text></g>)}
-            {on.map((o, i) => <circle key={o.year} cx={(o.doy - 91) / 153 * 880 + 10} cy={20} r={o.year === hover ? 7 : 4.5}
+            {(h.south ? [274, 305, 335, 1, 32] : [91, 121, 152, 182, 213]).map((d) => <g key={d}><line x1={into(d) / 153 * 880 + 10} x2={into(d) / 153 * 880 + 10} y1={6} y2={34} className="rh-grid" />
+              <text x={into(d) / 153 * 880 + 10} y={44} className="rh-x" textAnchor="middle">{doyLabel(d)}</text></g>)}
+            {on.map((o, i) => <circle key={o.year} cx={into(o.doy) / 153 * 880 + 10} cy={20} r={o.year === hover ? 7 : 4.5}
               className={`rh-on ${o.from}`} style={{ animationDelay: `${i * 25}ms` }} onMouseEnter={() => setHover(o.year)}><title>{o.year}: {o.on}</title></circle>)}
           </svg>
         </div>

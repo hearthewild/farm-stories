@@ -1,7 +1,7 @@
 // Switches: the farm's valves, motors and lights, switched through Home Assistant (docs/studies/DEVICE-CONTROL.md).
 // The farm's engine talks to Home Assistant; this page asks the engine. What a switch shows is what Home Assistant
 // reports, not what was asked. Valves and motors are only ever switched on for a number of minutes.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   controlWatering, getControls, setFills, haEntities, linkControl, saveControlSettings, saveSchedule, switchControl,
   type ControlDevice, type Controls, type HaEntity, type Settings, type Watering,
@@ -67,7 +67,8 @@ function Card({ d, now, busy, act, tanks, fills }: {
         <div><b>{d.name}</b><small>{KIND[d.layer] ?? d.layer} · {d.entity}</small></div>
         <span className={`sw-state${d.on ? ' on' : ''}${known ? '' : ' none'}`}>{label}</span>
       </div>
-      {d.timer && d.on && (
+      {d.timer && d.on && (d.timer as { off_at?: string }).off_at && <div className="sw-time">Told to {d.domain === 'valve' ? 'close' : 'switch off'}; it hasn&apos;t said so yet</div>}
+      {d.timer && d.on && !(d.timer as { off_at?: string }).off_at && (
         <div className="sw-time">
           {d.timer.until ? left(d.timer.until, now) : 'Stays on until switched off'} · by {d.timer.by}
         </div>
@@ -115,7 +116,8 @@ export function Switches({ settings }: { settings: Settings }) {
   const [plan, setPlan] = useState<Watering | null>(null)
   const [sch, setSch] = useState({ spot: '', at: '06:00', minutes: '', every_days: '1', skip_rain: true })
 
-  const load = useCallback(() => getControls(settings).then((x) => { setC(x); setUrl((u) => u || x.url); setUser((u) => u || x.user || '') }).catch((e: Error) => setErr(e.message)), [settings])
+  const filled = useRef(false)      // the address boxes are filled once: emptying one to type another must not bring it back
+  const load = useCallback(() => getControls(settings).then((x) => { setC(x); if (!filled.current) { filled.current = true; setUrl(x.url); setUser(x.user || '') } }).catch((e: Error) => setErr(e.message)), [settings])
   useEffect(() => {
     load()
     const a = setInterval(load, 5000)          // what Home Assistant reports, every few seconds while the page is open
@@ -211,8 +213,8 @@ export function Switches({ settings }: { settings: Settings }) {
               {(c.schedules ?? []).map((x) => (
                 <tr key={x.uid} className={x.on ? '' : 'sw-off'}>
                   <td><b>{x.at}</b> {x.name}</td>
-                  <td>{x.minutes ? `${x.minutes} min` : 'as the plan says'} · {x.every_days === 1 ? 'every day' : `every ${x.every_days} days`}{x.skip_rain ? ' · not after rain' : ''}</td>
-                  <td><small>{x.last ? `last ${x.last}` : 'not run yet'}</small></td>
+                  <td>{x.minutes ? `${x.minutes} min` : 'as the plan says, for these days'} · {x.every_days === 1 ? 'every day' : `every ${x.every_days} days`}{x.skip_rain ? ' · not after rain' : ''}</td>
+                  <td><small>{x.last ? `last ${new Date(x.last + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : 'not run yet'}</small></td>
                   <td className="n">
                     <button className="ghost small" onClick={() => editSchedule({ ...x, on: !x.on })}>{x.on ? 'Pause' : 'Resume'}</button>{' '}
                     <button className="ghost small" onClick={() => editSchedule({ uid: x.uid, delete: true })}>Remove</button>

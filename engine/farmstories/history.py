@@ -194,11 +194,14 @@ def overview(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[s
         m["nasa"] += n[0]
     both = [{"month": k, "station_mm": round(v["station"]), "nasa_mm": round(v["nasa"])} for k, v in sorted(months.items()) if v["days"] >= 25]
     s_tot, n_tot = sum(b["station_mm"] for b in both), sum(b["nasa_mm"] for b in both)
-    # Onset: the first 5 days with 25 mm or more after 1 April, each year, from its first day of 5 mm or more.
+    # Onset: the first 5 days with 25 mm or more after 1 April (1 October south of the equator), each year, from its
+    # first day of 5 mm or more.
+    from .seasons import _south
+    south = _south(con)
     onset = []
     for y in sorted(years):
-        d = dt.date(y, 4, 1)
-        while d.month < 9 and d < today:
+        d, stop = (dt.date(y, 10, 1), dt.date(y + 1, 3, 1)) if south else (dt.date(y, 4, 1), dt.date(y, 9, 1))
+        while d < stop and d < today:
             def rain_on(dd: dt.date) -> float:
                 s_, n_ = station.get(dd.isoformat()), nasa.get(dd.isoformat())
                 return s_["rain_mm"] if s_ else (n_[0] or 0) if n_ else 0
@@ -218,7 +221,7 @@ def overview(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[s
             "wettest": max(whole, key=lambda y: y["nasa_mm"])["year"] if whole else None,
             "driest": min(whole, key=lambda y: y["nasa_mm"])["year"] if whole else None,
             "both": both, "station_vs_nasa_pct": round(100 * (s_tot - n_tot) / n_tot) if n_tot else None,
-            "onset": onset,
+            "onset": onset, "south": south,
             "note": "NASA POWER is an estimate for a ~50 km square from satellites and weather models, not a gauge on the "
                     "farm. It is useful for the long view (years before the station) but can be well off in a given month; "
                     "the station's own days always win where it measured.",

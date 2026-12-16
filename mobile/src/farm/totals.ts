@@ -21,6 +21,28 @@ function inBase(l: Line, base: string): number {
   return a.rate && a.rate_to === base ? l.amount * a.rate : 0
 }
 
+/** A line of the books as the Money page lists it. `amount` is in its own `currency`; `base` is that in the farm's, null
+ *  until it has a rate. `made`: the register that keeps it, where it is changed. `task`: what a work day's line was for
+ *  ('' when not said), unless someone wrote their own words over it. */
+export type MoneyLine = { uid: string; day: string; kind: 'expense' | 'sale'; amount: number; currency: string; base: number | null;
+  category: string | null; what: string | null; supplier: string | null; made: 'work' | 'assets' | 'animals' | null; task: string | null }
+export function moneyLines(db: FarmDb, first: string, last: string): MoneyLine[] {
+  const base = baseCurrency(db)
+  const tasks = new Map(db.all<{ uid: string; task: string | null }>('SELECT uid, task FROM work_days WHERE deleted_at IS NULL').map((w) => [w.uid, w.task]))
+  return db.all<Line & { uid: string; what: string | null; supplier: string | null }>(
+    'SELECT uid, day, kind, amount, currency, category, what, supplier, attrs FROM expenses WHERE deleted_at IS NULL AND day >= ? AND day <= ? ' +
+    'ORDER BY day DESC, created_at DESC', [first, last]).map(({ attrs, ...l }) => {
+    let a: Record<string, unknown> = {}
+    try { a = JSON.parse(attrs || '{}') ?? {} } catch { /* none */ }
+    // a repair hangs on a machine too, but is a bill of its own (expenses.made_by)
+    const made = a.work_uid ? 'work' : a.asset_uid && ['Machinery and buildings', 'Land'].includes(l.category ?? '') ? 'assets'
+      : a.animal_event_uid || a.group_uid_bought ? 'animals' : null
+    const task = made === 'work' ? tasks.get(String(a.work_uid)) ?? '' : null
+    return { ...l, base: l.currency === base || (a.rate && a.rate_to === base) ? round(inBase({ ...l, attrs }, base), 2) : null, made,
+      task: task != null && l.what === `${l.supplier || 'Work'}: ${task || 'farm work'}` ? task : null }
+  })
+}
+
 /** Stable sort, biggest first (Python's sorted(key=-x) keeps ties in the order they came). */
 const biggest = <T,>(xs: T[], by: (x: T) => number) => xs.map((x, i) => [x, i] as const)
   .sort((a, b) => by(b[0]) - by(a[0]) || a[1] - b[1]).map(([x]) => x)

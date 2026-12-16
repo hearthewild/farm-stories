@@ -10,12 +10,17 @@ export function SeasonCard({ settings }: { settings: Settings }) {
   const [s, setS] = useState<SeasonInsight | null>(null)
   useEffect(() => { getSeasons(settings).then(setS).catch(() => {}) }, [settings])
   if (!s || !s.usual_onset_doy) return null
+  // south of the equator the season runs over the new year: two pieces on a January to December line
+  const a = s.best_from_doy, b = s.season_end_doy ?? (s.south ? 181 : 365)
+  const grow = a ? (b < a ? [[a, 365], [1, b]] : [[a, b]]) : []
+  const turn = s.curve.findIndex((c, i) => i > 0 && c.doy < s.curve[i - 1].doy)
+  const curves = turn > 0 ? [s.curve.slice(0, turn), s.curve.slice(turn)] : [s.curve]
   return (
     <section className="fcard season">
       <p className="eyebrow">🌦️ Your season</p>
       <svg viewBox="0 0 300 86" className="season-svg" role="img" aria-label="The season through the year">
-        {s.best_from_doy && <rect x={X(s.best_from_doy)} y={14} width={Math.max(4, X(s.season_end_doy ?? 365) - X(s.best_from_doy))} height={30} rx={6} className="season-grow" />}
-        <polyline className="season-soil" points={s.curve.map((c) => `${X(c.doy)},${44 - (c.full_pct / 100) * 30}`).join(' ')} />
+        {grow.map(([f, t]) => <rect key={f} x={X(f)} y={14} width={Math.max(4, X(t) - X(f))} height={30} rx={6} className="season-grow" />)}
+        {curves.map((cs, i) => <polyline key={i} className="season-soil" points={cs.map((c) => `${X(c.doy)},${44 - (c.full_pct / 100) * 30}`).join(' ')} />)}
         {s.onset.map((o) => <circle key={o.year} cx={X(o.doy)} cy={54} r={2.2} className={`season-on ${o.from}`} />)}
         <line x1={X(s.usual_onset_doy)} x2={X(s.usual_onset_doy)} y1={8} y2={60} className="season-mark onset" />
         {s.usual_planting_doy && <line x1={X(s.usual_planting_doy)} x2={X(s.usual_planting_doy)} y1={8} y2={60} className="season-mark plant" />}

@@ -6,12 +6,12 @@ import * as maplibregl from 'maplibre-gl'
 import { baseStyle, lookOf, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
 import { localDay } from '../lib/day'
 import { followScale, fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
-import { undoChange, type ChangeNote, mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, removeShape, revertShape, saveShape, shapeInfo, splitArea, type FileOutline,
+import { undoChange, type ChangeNote, mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, saveShape, splitArea, type FileOutline,
   type Geom, type Kinds, type MapTable, type Settings, type ShapeRef, type TimeSpan } from '../farm'
 import type { FarmData, Feature } from '../types'
 import { BasemapPicker } from './Basemaps'
 import { Editor, type DrawKind } from './editor'
-import { bounds, join, measure, middle } from './geo'
+import { bounds, cantRedraw, join, measure, middle, pieces } from './geo'
 import { build, COLOUR_BY, filtersToKeep, keptFilters, kindsOf, legend, type ColourBy, type Filters, type P } from './look'
 import { MapFilters, type SavedView } from './Filters'
 import { ShapePanel } from './ShapePanel'
@@ -28,11 +28,12 @@ import { openSketch } from './sketch'
 import { contourLabels, contourPaint, contourSummary } from './contourLabels'
 
 type Tool = 'look' | 'area' | 'line' | 'point' | 'plant' | 'move' | 'measure' | 'measure-area' | 'reshape' | 'split' | 'join' | 'drawfor'
-// changed: undo and redo each go back to the version before; created: undo takes it off, redo puts it back;
-// removed: undo puts it back, redo takes it off again.
 type UndoOp = { table: MapTable; uid: string; kind: 'changed' | 'created' | 'removed' }
-/** `change`: a save that isn't a shape (a plant added, its details changed), undone by its number on the farm. */
-type Step = { label: string; ops: UndoOp[]; change?: number }
+/** One step of the map's Undo: the farm's own numbers for what was saved, so undo and redo put back exactly what that
+ *  save changed (the shape, and what is filed under it), however often they are pressed. */
+type Step = { label: string; changes: number[] }
+/** The saves that draw or change a shape: the map names these steps itself, once the whole of it is saved. */
+const SHAPE_SAVE = /^\/map\/(shapes|split|merge)\b/
 /** Plants' labels show from this zoom in (about 30 m across a laptop screen), and at most this many at once. */
 const PLANT_LABEL_ZOOM = 18
 const PLANT_LABELS_MAX = 400
@@ -423,45 +424,42 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   }, [playing])
 
   // ---- after any change
+  const shapeSaves = useRef<number[]>([])     // shape saves since the last step, by their number
   const changed = useCallback((label: string, ops?: UndoOp[]) => {
-    if (ops?.length) { setUndo((s) => [...s.slice(-49), { label, ops }]); setRedo([]) }
+    const changes = ops?.length ? shapeSaves.current.splice(0) : []
+    // a save that changed nothing has no number, and gives Undo no step
+    if (changes.length) { setUndo((s) => [...s.slice(-49), { label, changes }]); setRedo([]) }
     setMsg(label); setErr('')
     setRev((r) => r + 1)
     onChanged()
   }, [onChanged])
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 3500); return () => clearTimeout(t) }, [msg])
 
-  const revertLatest = async (r: ShapeRef) => {
-    const i = await shapeInfo(settings, r)
-    const v = i.history.find((x) => !x.was_removed)
-    if (!v) throw new Error('nothing earlier to go back to')
-    await revertShape(settings, r, v.uid)
-  }
+  const undoing = useRef(false)
   const doUndo = async (back: boolean) => {
     const stack = back ? undo : redo
     const step = stack[stack.length - 1]
-    if (!step) return
+    if (!step || undoing.current) return     // one at a time: a second press would take the same step again
+    undoing.current = true
     try {
-      if (step.change) await undoChange(settings, back ? step.change : null, back ? 'undo' : 'redo')
-      for (const op of [...step.ops].reverse()) {
-        if ((back && op.kind === 'created') || (!back && op.kind === 'removed')) await removeShape(settings, op)
-        else await revertLatest(op)
-      }
-      if (back) { setUndo(stack.slice(0, -1)); setRedo((s) => [...s, step]) } else { setRedo(stack.slice(0, -1)); setUndo((s) => [...s, step]) }
+      for (const id of back ? [...step.changes].reverse() : step.changes) await undoChange(settings, id, back ? 'undo' : 'redo')
+      if (back) { setUndo((s) => s.filter((x) => x !== step)); setRedo((s) => [...s, step]) }
+      else { setRedo((s) => s.filter((x) => x !== step)); setUndo((s) => [...s, step]) }
       setMsg(`${back ? 'Undone' : 'Done again'}: ${step.label.toLowerCase()}`)
-      setRev((x) => x + 1); onChanged()
     } catch (e) {
       setErr((e as Error).message)
-      if (step.change) { if (back) setUndo(stack.slice(0, -1)); else setRedo(stack.slice(0, -1)) }   // undone elsewhere: don't stick on it
-    }
+      ;(back ? setUndo : setRedo)((s) => s.filter((x) => x !== step))     // undone elsewhere, or changed since: don't stick on it
+    } finally { undoing.current = false }
+    setRev((x) => x + 1); onChanged()
   }
   // plants added, named or changed while the map is open join its own Undo, in order
   useEffect(() => {
     if (!visible) return
     const on = (e: Event) => {
       const n = (e as CustomEvent<ChangeNote>).detail
-      if (n.path.startsWith('/map/') || n.path.startsWith('/changes/')) return
-      setUndo((s) => [...s.slice(-49), { label: n.label, ops: [], change: n.id }]); setRedo([])
+      if (SHAPE_SAVE.test(n.path)) { shapeSaves.current.push(n.id); return }
+      if (n.path.startsWith('/changes/') || (n.path.startsWith('/map/') && !/^\/map\/plant\b/.test(n.path))) return
+      setUndo((s) => [...s.slice(-49), { label: n.label, changes: [n.id] }]); setRedo([])
     }
     window.addEventListener('farmstories-change', on)
     return () => window.removeEventListener('farmstories-change', on)
@@ -482,7 +480,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     const b = builtRef.current
     if (snapKept.current.of === b) return snapKept.current.out
     const out: number[][][] = []
-    for (const a of b.areas) if (a.geometry.type === 'Polygon') out.push(a.geometry.coordinates[0] as number[][])
+    for (const a of b.areas) for (const p of pieces(a.geometry)) out.push(p[0])
     for (const l of b.lines) if (l.geometry.type === 'LineString') out.push(l.geometry.coordinates as number[][])
     snapKept.current = { of: b, out }
     return out
@@ -506,6 +504,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     }, (g) => setDraftSize(sizeText(g)))
   }
   const splitFor = useRef<string | null>(null)
+  const reshapeFor = useRef<ShapeRef | null>(null)     // the shape whose outline is being changed: another can be opened meanwhile
   const finishSplit = async (line: Geom) => {
     const uid = splitFor.current
     if (!uid) return
@@ -514,7 +513,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       stopTool()
       changed(`Split in two: ${land(r.kept_m2, u.area)} and ${land(r.new_m2, u.area)}`, [{ table: 'areas', uid, kind: 'changed' }, { table: 'areas', uid: r.new, kind: 'created' }])
       onShape({ table: 'areas', uid })
-    } catch (e) { setErr((e as Error).message); start('split') }
+    } catch (e) { start('split'); setErr((e as Error).message) }     // start clears the last message: say why after it
   }
   // the file's own names are shown on this screen to find one's parcel; a survey number is never saved as a name
   const outlineName = (o: FileOutline, i: number) => o.name || `Outline ${i + 1}`
@@ -589,7 +588,10 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     reshape: (r: ShapeRef) => {
       const x = featureOf(r)
       if (!x || !map) return
-      stopTool(); setTool('reshape')
+      const whole = cantRedraw(x.geometry)
+      if (whole) { setErr(whole); return }
+      stopTool(); setTool('reshape'); setErr('')
+      reshapeFor.current = r
       try {
         ed().edit(x.geometry as unknown as Geom, (g) => setDraftSize(sizeText(g)))
         setDraftSize(sizeText(x.geometry as unknown as Geom))
@@ -597,7 +599,11 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         if (b && x.geometry.type !== 'Point') map.fitBounds(b, { padding: 120, maxZoom: 20, duration: 400 })
       } catch (e) { setErr((e as Error).message); setTool('look') }
     },
-    split: (uid: string) => { splitFor.current = uid; start('split') },
+    split: (uid: string) => {
+      const whole = cantRedraw(featureOf({ table: 'areas', uid })?.geometry)
+      if (whole) { setErr(whole); return }
+      splitFor.current = uid; start('split')
+    },
     join: (uid: string) => { stopTool(); setTool('join'); setJoinSet([uid]) },
     drawFor: (uid: string, layer: string, name: string | null) => { start('drawfor'); setToolFor({ uid, layer, name }) },
     showKind: (kind: string, insideArea: string) => setFilters({ ...filters, plants: true, kinds: [kind], known: undefined, insideArea }),
@@ -657,17 +663,18 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   }
   const placeBack = () => { for (const n of SOURCE_NAMES) if (n !== 'draft' && n !== 'look') (map?.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(builtRef.current.sources[n]) }
   const saveReshape = async () => {
-    const g = editor.current?.current()
-    if (!g || !shape) return
+    const g = editor.current?.current(), r = reshapeFor.current
+    if (!g || !r) return
     try {
-      placeNow(shape.table, shape.uid, g)
-      await saveShape(settings, { table: shape.table, uid: shape.uid, geometry: g, how: 'drawn' })
+      placeNow(r.table, r.uid, g)
+      await saveShape(settings, { table: r.table, uid: r.uid, geometry: g, how: 'drawn' })
       stopTool()
-      changed(shape.table === 'spots' ? 'Moved' : 'Outline saved', [{ table: shape.table, uid: shape.uid, kind: 'changed' }])
+      changed(r.table === 'spots' ? 'Moved' : 'Outline saved', [{ table: r.table, uid: r.uid, kind: 'changed' }])
     } catch (e) { placeBack(); setErr((e as Error).message) }
   }
   const finishJoin = async () => {
     const gs = joinSet.map((uid) => featureOf({ table: 'areas', uid })?.geometry as unknown as Geom).filter(Boolean)
+    if (gs.some((x) => pieces(x).length > 1)) { setErr('One of these areas is in several separate pieces, so it can’t be joined here: use QGIS.'); return }
     const g = join(gs)
     if (!g) { setErr("These areas don't touch, so they can't become one. Reshape them so they share an edge (corners snap), then join."); return }
     try {
@@ -909,7 +916,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
             {draftSize && <p className="fm-size">{draftSize}</p>}
             <div className="sp-row">
               {tool === 'reshape' && <button className="solid" onClick={saveReshape}>Save the outline</button>}
-              {tool === 'join' && <button className="solid" disabled={joinSet.length < 2} onClick={finishJoin}>Join {joinSet.length} areas</button>}
+              {tool === 'join' && <button className="solid" disabled={joinSet.length < 2} onClick={finishJoin}>{joinSet.length < 2 ? "Join" : `Join ${joinSet.length} areas`}</button>}
               <button className="ghost" onClick={stopTool}>{tool.startsWith('measure') ? 'Done' : 'Cancel'}</button>
             </div>
           </div>
@@ -954,9 +961,9 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         {newShape && (
           <NewShapeForm key={fromFile ? 'file' : 'drawn'} table={newShape.table} kinds={kinds} forShape={toolFor} size={draftSize} fromFile={fromFile}
             onCancel={stopTool}
-            onSave={async (b) => {
+            onSave={async (b, uid) => {
               try {
-                const s = await saveShape(settings, { table: newShape.table, geometry: newShape.geometry, how: fromFile ? fromFile.how : 'drawn', ...(toolFor ? { uid: toolFor.uid } : {}), ...b })
+                const s = await saveShape(settings, { table: newShape.table, geometry: newShape.geometry, how: fromFile ? fromFile.how : 'drawn', uid: toolFor?.uid ?? uid, ...b })
                 const forUid = toolFor?.uid
                 stopTool()
                 changed(forUid ? 'Outline drawn' : fromFile ? (fromFile.how === 'kgis' ? 'Outline brought in from K-GIS' : 'Outline brought in from the file') : 'Added to the map', [{ table: newShape.table, uid: s.uid, kind: forUid ? 'changed' : 'created' }])
@@ -1039,24 +1046,33 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
 function NewShapeForm({ table, kinds, forShape, size, fromFile, onSave, onCancel }: {
   table: MapTable; kinds: Kinds | null; forShape: { uid: string; layer: string; name: string | null } | null; size: string
   fromFile?: { layer: string; name: string; note: string; how: 'imported' | 'kgis' } | null
-  onSave: (b: { layer: string; name: string | null; planned: boolean }) => void; onCancel: () => void
+  onSave: (b: { layer: string; name: string | null; planned: boolean }, uid: string) => Promise<void>; onCancel: () => void
 }) {
   const list = kinds?.[table] ?? []
   const [layer, setLayer] = useState(forShape?.layer ?? fromFile?.layer ?? (table === 'areas' ? 'plot' : list[0]?.value ?? ''))
   const [own, setOwn] = useState('')
   const [name, setName] = useState(forShape?.name ?? fromFile?.name ?? '')
   const [planned, setPlanned] = useState(false)
+  // one save at a time, always under the same id: a double click (or a try again) can't make the shape twice
+  const [uid] = useState(() => crypto.randomUUID().replace(/-/g, ''))
+  const [busy, setBusy] = useState(false)
+  const going = useRef(false)
+  const save = async (b: { layer: string; name: string | null; planned: boolean }) => {
+    if (going.current) return
+    going.current = true; setBusy(true)
+    try { await onSave(b, uid) } finally { going.current = false; setBusy(false) }
+  }
   if (forShape) {
     return (
       <div className="fm-form">
         <h3>Save the outline of {forShape.name || 'this area'}?</h3>
         {size && <p className="fm-size">{size}</p>}
-        <div className="sp-row"><button className="solid" onClick={() => onSave({ layer: forShape.layer, name: forShape.name, planned: false })}>Save</button><button className="ghost" onClick={onCancel}>Cancel</button></div>
+        <div className="sp-row"><button className="solid" disabled={busy} onClick={() => void save({ layer: forShape.layer, name: forShape.name, planned: false })}>Save</button><button className="ghost" onClick={onCancel}>Cancel</button></div>
       </div>
     )
   }
   return (
-    <form className="fm-form" onSubmit={(e) => { e.preventDefault(); onSave({ layer: (layer === '_own' ? own : layer).trim().toLowerCase().replace(/\s+/g, '_'), name: name.trim() || null, planned }) }}>
+    <form className="fm-form" onSubmit={(e) => { e.preventDefault(); void save({ layer: (layer === '_own' ? own : layer).trim().toLowerCase().replace(/\s+/g, '_'), name: name.trim() || null, planned }) }}>
       <h3>{fromFile ? `From ${fromFile.how === 'kgis' ? 'K-GIS' : 'the file'}: what is it?` : 'What is it?'}</h3>
       {size && <p className="fm-size">{size}</p>}
       {fromFile?.note && <p className="hint">{fromFile.note}</p>}

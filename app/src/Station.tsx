@@ -4,11 +4,11 @@
 // No humid-hours tile: the station's hourly records are not copied into the farm file.
 import { useEffect, useState, type ReactNode } from 'react'
 import { getWeather, type Settings } from './farm'
+import { fmt, inUnits, useUnits } from './lib/units'
 import type { FarmWeather } from './types'
 
 const r0 = (v: number | null | undefined) => (v == null ? '–' : Math.round(v).toLocaleString('en-IN'))
 const r1 = (v: number | null | undefined) => (v == null ? '–' : (Math.round(v * 10) / 10).toLocaleString('en-IN'))
-const kmh = (ms: number | null | undefined) => (ms == null ? null : Math.round(ms * 3.6))
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 
 /** Colours that carry meaning (8 Dec 2026: "colour-code the numbers"). Each tile's number and picture
@@ -32,7 +32,11 @@ export function FarmStation({ settings, live }: { settings: Settings; live: bool
     if (!live) return
     getWeather(settings).then(setFw).catch(() => setFw(null))
   }, [settings, live])
+  const u = useUnits()
   if (!fw || !fw.source) return null
+  const f = fmt(u)
+  const deg = (c: number | null | undefined) => (c == null ? '–' : u.temp === 'F' ? r0(c * 9 / 5 + 32) : r1(c))
+  const mm = (v: number | null | undefined, exact = false) => (v == null ? '–' : u.rain === 'in' ? f.rain(v) : `${exact ? r1(v) : r0(v)} mm`)
   const now = fw.now, t = fw.today_summary
   const [thisYear, ...earlier] = fw.rain_30d
   const w7 = fw.water_7d, w30 = fw.water_30d
@@ -54,36 +58,36 @@ export function FarmStation({ settings, live }: { settings: Settings; live: bool
           : <>Station days up to {upTo} · since {new Date(fw.station_from ?? fw.first_day ?? fw.today).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</>}</span></div>
       <div className="fs-grid">
         <Tile tone={now?.t_c == null ? 'none' : tempTone(now.t_c)} pic={<Thermo t={now?.t_c ?? null} lo={t?.t_min ?? now?.next_24h?.t_min ?? null} hi={t?.t_max ?? now?.next_24h?.t_max ?? null} />}
-          lab="Now" num={now?.t_c != null ? `${r1(now.t_c)}°` : '–'}>
-          <div className="fs-sub">{now?.rh != null ? <>Humidity <b>{r0(now.rh)}%</b></> : ''}{kmh(now?.wind_ms) != null ? <> · wind <b>{kmh(now!.wind_ms)} km/h</b></> : ''}</div>
-          {!area && t && <div className="fs-sub">Today <b style={{ color: TONE[tempTone(t.t_min)] }}>{r1(t.t_min)}°</b> to <b style={{ color: TONE[tempTone(t.t_max)] }}>{r1(t.t_max)}°</b>, rain <b>{r1(t.rain_mm)} mm</b></div>}
-          {area && now?.next_24h && <div className="fs-sub">Next 24 h {r1(now.next_24h.t_min)}° to {r1(now.next_24h.t_max)}°{now.rain_next_24h_mm != null ? `, rain ${r1(now.rain_next_24h_mm)} mm` : ''}</div>}
+          lab="Now" num={now?.t_c != null ? `${deg(now.t_c)}°` : '–'}>
+          <div className="fs-sub">{now?.rh != null ? <>Humidity <b>{r0(now.rh)}%</b></> : ''}{now?.wind_ms != null ? <> · wind <b>{f.wind(now.wind_ms * 3.6)}</b></> : ''}</div>
+          {!area && t && <div className="fs-sub">Today <b style={{ color: TONE[tempTone(t.t_min)] }}>{deg(t.t_min)}°</b> to <b style={{ color: TONE[tempTone(t.t_max)] }}>{deg(t.t_max)}°</b>, rain <b>{mm(t.rain_mm, true)}</b></div>}
+          {area && now?.next_24h && <div className="fs-sub">Next 24 h {deg(now.next_24h.t_min)}° to {deg(now.next_24h.t_max)}°{now.rain_next_24h_mm != null ? `, rain ${mm(now.rain_next_24h_mm, true)}` : ''}</div>}
         </Tile>
         <Tile tone={spray === false ? 'watch' : spray ? 'good' : 'none'} cls={spray === false ? 'warn' : spray ? 'good' : ''} pic={<Sprayer ok={spray} />}
           lab="Spraying right now" num={spray == null ? 'No live reading' : spray ? 'Good to spray' : 'Wait'} small>
           {spray === false
-            ? <div className="fs-chips">{now!.spray_reasons.map(r => <span key={r}>{r}</span>)}</div>
+            ? <div className="fs-chips">{now!.spray_reasons.map(r => <span key={r}>{inUnits(r, u)}</span>)}</div>
             : <div className="fs-sub">{spray ? 'Calm, dry and not too hot. Check the forecast below before you start.' : 'Needs a live reading from the station to tell.'}</div>}
         </Tile>
-        <Tile tone={rainTone} pic={<Gauge mm={rain} usual={usual} />} lab={`Rain, ${area ? `30 days to ${upTo}` : 'last 30 days'}`} num={<>{r0(rain)} <small>mm</small></>}>
-          {(earlier.length > 0 || usual != null) && <YearBars now={rain} years={earlier} usual={usual} />}
+        <Tile tone={rainTone} pic={<Gauge mm={rain} usual={usual} />} lab={`Rain, ${area ? `30 days to ${upTo}` : 'last 30 days'}`} num={u.rain === 'in' ? mm(rain) : <>{r0(rain)} <small>mm</small></>}>
+          {(earlier.length > 0 || usual != null) && <YearBars now={rain} years={earlier} usual={usual} say={(v) => (u.rain === 'in' ? f.rain(v) : r0(v))} />}
         </Tile>
         <Tile tone={wetTone} cls={wet >= 4 ? 'warn' : ''} pic={<Steps n={wet} />} lab="Wet spell (pepper foot rot)"
           num={<>{wet} <small>{wet === 1 ? 'rain day' : 'rain days'} in a row</small></>}>
           <div className="fs-sub">{wet >= 4 ? 'Soil stays soaked: check drainage around the vines and the base of the stems.' : <>Risk rises after 4 days in a row. <b>{fw.wet_days_14d}</b> rain days in the last 14.</>}</div>
         </Tile>
         <Tile tone={balTone} pic={<InOut rain={w7?.rain_mm ?? null} lost={w7?.et0_mm ?? null} />} lab="Water balance, 7 days"
-          num={w7 ? `${bal! > 0 ? '+' : ''}${r0(bal)} mm` : '–'}>
-          <div className="fs-sub">{w7 ? <><b style={{ color: TONE[balTone] }}>{balWord}.</b> Rain <b>{r0(w7.rain_mm)} mm</b> in, about <b>{r0(w7.et0_mm)} mm</b> lost{w7.sun_days && w7.et0_temp_mm != null && r0(w7.et0_temp_mm) !== r0(w7.et0_mm) ? ` (${r0(w7.et0_temp_mm)} by temperature alone)` : ''}.</> : 'Needs a week of full days.'}{w30 ? ` 30 days: ${w30.balance_mm > 0 ? '+' : ''}${r0(w30.balance_mm)} mm${w30.sun_days && w30.et0_temp_mm != null && r0(w30.et0_temp_mm) !== r0(w30.et0_mm) ? ` (${r0(w30.rain_mm - w30.et0_temp_mm)} by temperature alone)` : ''}.` : ''}</div>
+          num={w7 ? `${bal! > 0 ? '+' : ''}${mm(bal)}` : '–'}>
+          <div className="fs-sub">{w7 ? <><b style={{ color: TONE[balTone] }}>{balWord}.</b> Rain <b>{mm(w7.rain_mm)}</b> in, about <b>{mm(w7.et0_mm)}</b> lost{w7.sun_days && w7.et0_temp_mm != null && r0(w7.et0_temp_mm) !== r0(w7.et0_mm) ? ` (${mm(w7.et0_temp_mm)} by temperature alone)` : ''}.</> : 'Needs a week of full days.'}{w30 ? ` 30 days: ${w30.balance_mm > 0 ? '+' : ''}${mm(w30.balance_mm)}${w30.sun_days && w30.et0_temp_mm != null && r0(w30.et0_temp_mm) !== r0(w30.et0_mm) ? ` (${mm(w30.rain_mm - w30.et0_temp_mm)} by temperature alone)` : ''}.` : ''}</div>
         </Tile>
         <Tile tone="mild" pic={<Sun gdd={fw.gdd.value} />} lab={`Growing warmth since ${new Date(fw.gdd.since).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`} num={<>{r0(fw.gdd.value)} <small>degree-days</small></>}>
-          <div className="fs-sub">Warmth above {fw.gdd.base_c}° added up day by day: crops ripen and pests hatch as it builds.</div>
+          <div className="fs-sub">Warmth above {deg(fw.gdd.base_c)}° added up day by day: crops ripen and pests hatch as it builds.</div>
         </Tile>
       </div>
       <p className="hint" style={{ marginTop: 10 }}>{area
         ? <>Daily rain and temperature: NASA POWER (public domain), which runs a few days behind. Now and the next 24 hours: MET Norway (CC BY 4.0). Both are for the area around your farm, so a shower on your fields can differ. </>
         : <>Measured by your station{fw.filled_days ? `; days before it started or missed by it come from NASA POWER (public domain)` : ''}. {fw.now?.measured ? 'Now: your station. The next 24 hours' : 'Now and the next 24 hours'}: MET Norway (CC BY 4.0), for the area. </>}
-        Water lost by evaporation: {fw.et0_how ?? 'estimated from temperature (Hargreaves method)'}. A rain day is 2.5 mm or more.
+        Water lost by evaporation: {fw.et0_how ?? 'estimated from temperature (Hargreaves method)'}. A rain day is {u.rain === 'in' ? f.rain(2.5) : '2.5 mm'} or more.
         {fw.errors.length > 0 && <> Not reached just now: {fw.errors.join('; ')}.</>}</p>
     </section>
   )
@@ -152,14 +156,14 @@ function Gauge({ mm, usual }: { mm: number | null; usual: number | null }) {
 }
 
 /** Rain in the same 30 days of earlier years, and the area's usual, as short bars beside this year's. */
-function YearBars({ now, years, usual }: { now: number | null; years: { year: number; rain_mm: number | null }[]; usual: number | null }) {
+function YearBars({ now, years, usual, say }: { say: (v: number) => string; now: number | null; years: { year: number; rain_mm: number | null }[]; usual: number | null }) {
   const rows: [string, number | null, boolean][] = [['This year', now, true], ...years.map(y => [String(y.year), y.rain_mm, false] as [string, number | null, boolean]), ...(usual != null ? [['Usual', usual, false] as [string, number | null, boolean]] : [])]
   const max = Math.max(1, ...rows.map(r => r[1] ?? 0))
   return (
     <div className="fs-bars">
       {rows.map(([k, v, me]) => (
         <div key={k} className={me ? 'me' : k === 'Usual' ? 'usual' : ''}>
-          <span>{k}</span><i><b style={{ width: `${clamp((v ?? 0) / max) * 100}%` }} /></i><em>{r0(v)}</em>
+          <span>{k}</span><i><b style={{ width: `${clamp((v ?? 0) / max) * 100}%` }} /></i><em>{v == null ? '–' : say(v)}</em>
         </div>
       ))}
     </div>

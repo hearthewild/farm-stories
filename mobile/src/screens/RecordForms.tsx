@@ -7,7 +7,7 @@ import { farmMap, saveRecord, type RecordKind } from '../db'
 import { usePalette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { chooseShots, dropFile, pendingShot, shoot, type Shot } from '../lib/photos'
-import { readNumber } from '../lib/number.ts'
+import { readMoney, readNumber } from '../lib/number.ts'
 import { useDraft } from '../lib/draft'
 import { DayCalendar } from '../ui/DayCalendar'
 import { sayDay, shiftDay, today } from '../ui/formBits'
@@ -23,9 +23,9 @@ export const places = (): Places => farmMap<Places>('places') ?? {}
 
 const yesterday = () => shiftDay(today(), -1)   // the phone's own day (UTC's is yesterday before 5:30 in India)
 /** A typed number: null when the box is empty, undefined (after saying so) when what is typed can't be read. */
-const num = (t: string, what: string, like: string): number | null | undefined => {
+const num = (t: string, what: string, like: string, read = readNumber): number | null | undefined => {
   if (!t.trim()) return null
-  const v = readNumber(t)
+  const v = read(t)
   if (v == null) { Alert.alert(`Check ${what}`, `“${t.trim()}” isn’t a number the app can read. Write it like ${like}.`); return undefined }
   return v
 }
@@ -231,7 +231,7 @@ export function MoneyForm({ n, onSaved }: Props) {
   const cats = (pl.categories?.[kind] ?? []).map((x) => [x, x] as [string, string])
 
   const save = () => {
-    const a = num(amount, 'the amount', '1,250')
+    const a = num(amount, 'the amount', '1,250', readMoney)
     if (a === undefined) return
     if (!a) return Alert.alert('How much?')
     if (!what.trim()) return Alert.alert(kind === 'sale' ? 'What was sold?' : 'What was it for?')

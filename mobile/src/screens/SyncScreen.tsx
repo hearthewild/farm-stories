@@ -4,6 +4,7 @@ import { Alert, Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-n
 import { router, useFocusEffect } from 'expo-router'
 import { useT } from '../i18n/index.ts'
 import { usePalette } from '../theme'
+import { farmPending } from '../farm/phone'
 import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, setSetting } from '../db'
 import { runSync, syncWords, waiting } from '../lib/live'
 import { appStyles } from '../ui/styles'
@@ -75,7 +76,7 @@ export function SyncScreen() {
       )}
       {status ? <Text style={s.body} accessibilityLiveRegion="polite">{status}</Text> : null}
       </Rise>
-      {waitingNow > 0 && <Text style={s.hint}>Waiting on this phone: {[[mapPending(), 'plant or place', 'plants and places'], [pending.events, 'moment', 'moments'], [recordsPending(), 'harvest, work or money entry', 'harvest, work and money entries'], [diaryPending(), 'journal change', 'journal changes'], [pending.media, 'photo or video', 'photos and videos']]
+      {waitingNow > 0 && <Text style={s.hint}>Waiting on this phone: {[[mapPending(), 'plant or place', 'plants and places'], [pending.events, 'moment', 'moments'], [recordsPending() + farmPending(), 'harvest, work or money entry', 'harvest, work and money entries'], [diaryPending(), 'journal change', 'journal changes'], [pending.media, 'photo or video', 'photos and videos']]
         .filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}.</Text>}
     </ScrollView>
   )

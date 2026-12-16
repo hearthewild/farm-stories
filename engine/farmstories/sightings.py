@@ -11,7 +11,10 @@ so the journal, stories and reports treat them like anything else. Fetching
 again never makes duplicates.
 
 Rules kept here (same as Hear The Wild):
-- Threatened species are counted but never stored by name.
+- Threatened species are counted but never stored by name: only a mark made from the name (hidden_id) and the status
+  are kept, so the kind is still known as threatened whichever recorder hears it next.
+- A bird from a recorder read directly (birds.py), whose status nobody has looked up yet, shows on the farm's own
+  screens and stays unnamed in anything meant to leave the farm (unchecked()).
 - iNaturalist records whose place is hidden (obscured/private) are skipped,
   and only sightings within FARM_RADIUS_M of the farm are kept.
 - Neighbours (an iNaturalist project for the surrounding area) are kept
@@ -128,7 +131,9 @@ def _upsert(con: sqlite3.Connection, uid: str, at: str, notes: str, origin: str,
     now = _now()
     a = json.dumps(attrs, ensure_ascii=False)
     if con.execute("SELECT 1 FROM events WHERE uid=?", (uid,)).fetchone():
-        con.execute("UPDATE events SET at=?, notes=?, attrs=?, updated_at=?, deleted_at=NULL WHERE uid=?", (at, notes, a, now, uid))
+        # its place only when the record has none (one hidden before has lost it: _hide_inat)
+        con.execute("UPDATE events SET at=?, notes=?, attrs=?, updated_at=?, deleted_at=NULL, geom=COALESCE(geom, ?) WHERE uid=?",
+                    (at, notes, a, now, geom, uid))
         return False
     con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, notes, origin, "
                 "attrs, geom) VALUES (?,?,?,?,?, 'observation', 'farm', ?,?,?,?)",
@@ -218,6 +223,13 @@ def inat_feed(con: sqlite3.Connection, limit: int = 30) -> Dict[str, Any]:
             "note": "Threatened species and sightings with a hidden place are never copied here."}
 
 
+def _hide_inat(con: sqlite3.Connection, oid: int) -> None:
+    """A sighting copied earlier whose place iNaturalist now hides, or whose kind is now threatened: our copy goes,
+    with its name and exact place. The sighting itself is still on iNaturalist, and comes back here if it is shown again."""
+    con.execute("UPDATE events SET deleted_at=?, updated_at=?, notes='', attrs='{\"source\": \"inaturalist\"}', geom=NULL "
+                "WHERE uid=? AND (deleted_at IS NULL OR geom IS NOT NULL OR notes != '')", (_now(), _now(), "inat-%d" % oid))
+
+
 def _inat_pages(con: sqlite3.Connection, query: Dict[str, Any], centre: Tuple[float, float], rep: Dict[str, int],
                 fetch: Fetch, keep_around: bool) -> None:
     """Every observation matching query, paged by id. Each is filed as on the farm or around it."""
@@ -233,9 +245,11 @@ def _inat_pages(con: sqlite3.Connection, query: Dict[str, Any], centre: Tuple[fl
             t = o.get("taxon") or {}
             if o.get("obscured") or o.get("geoprivacy") in ("obscured", "private") or o.get("taxon_geoprivacy") in ("obscured", "private"):
                 rep["hidden_place"] += 1
+                _hide_inat(con, int(o["id"]))
                 continue
             if _hidden_taxon(t):
                 rep["threatened"] += 1
+                _hide_inat(con, int(o["id"]))
                 continue
             c = (o.get("geojson") or {}).get("coordinates")
             if not c:
@@ -377,7 +391,7 @@ def htw_sync(con: sqlite3.Connection, fetch: Fetch = http_json) -> Dict[str, int
                     (_now(), _now(), "bng-%s-%%" % day, "bnp-%s-%%" % day))
         for sp in s.get("species", []):
             tr = sp.get("traits") or {}
-            if tr.get("status") in THREAT:
+            if _status(con, str(sp.get("scientific_name") or ""), tr) in THREAT:
                 rep["threatened"] += 1
                 continue
             if tr.get("domestic"):
@@ -413,6 +427,94 @@ def hidden_id(scientific: str) -> str:
     return "x" + hashlib.sha1(("farmstories:" + scientific).encode()).hexdigest()[:12]
 
 
+def _words(name: str) -> List[str]:
+    return re.findall(r"\w+", name.lower())
+
+
+class Hidden(set):
+    """Names that are never shown: plain lower-case names (kinds marked sensitive), and marks made from the names of
+    threatened kinds, which the farm file never holds as words."""
+
+    def __contains__(self, name: object) -> bool:
+        return set.__contains__(self, name) or (isinstance(name, str) and bool(name)
+                                                and set.__contains__(self, hidden_id(" ".join(_words(name)))))
+
+    def said_in(self, text: Optional[str]) -> bool:
+        """Is any of them named anywhere in a text (one or several of the kind)?"""
+        low = (text or "").lower()
+        if not self or not low:
+            return False
+        if any(n in low for n in self):
+            return True
+        ws = _words(low)
+        return any(hidden_id(x) in self for n in range(1, 6) for i in range(len(ws) - n + 1)
+                   for x in [" ".join(ws[i:i + n])] for x in {x, re.sub(r"e?s$", "", x), re.sub(r"s$", "", x)})
+
+
+def _keep_hidden(con: sqlite3.Connection, sci: str, common: Optional[str], status: str) -> None:
+    """Remember that a kind is threatened, without its name, and hide what was kept by name before its status was
+    known: the calls stay, counted unnamed, and its daily 'heard' sightings are put away."""
+    hid, now = hidden_id(sci), _now()
+    old = con.execute("SELECT common FROM species_traits WHERE scientific=?", (sci,)).fetchone()
+    was = con.execute("SELECT traits FROM species_traits WHERE scientific=?", (hid,)).fetchone()
+    names = set(json.loads(was[0]).get("names") or []) if was else set()
+    names |= {hidden_id(" ".join(_words(n))) for n in (sci, common, old and old[0]) if n}
+    con.execute("INSERT OR REPLACE INTO species_traits VALUES (?,NULL,?,?)",
+                (hid, json.dumps({"status": status, "names": sorted(names)}), now))
+    con.execute("DELETE FROM species_traits WHERE scientific=?", (sci,))
+    n = con.execute("UPDATE OR REPLACE sound_hours SET bid=?, scientific=NULL, common=NULL WHERE scientific=?", (hid, sci)).rowcount
+    if n or old:
+        con.execute("UPDATE events SET deleted_at=?, updated_at=? WHERE kind='observation' AND origin='birds' "
+                    "AND deleted_at IS NULL AND json_extract(attrs, '$.scientific')=?", (now, now, sci))
+
+
+def _status(con: sqlite3.Connection, sci: str, tr: Dict[str, Any]) -> Optional[str]:
+    """A kind's status from this answer, else the one kept for a threatened kind: an answer without a status never
+    brings a hidden name back."""
+    if tr.get("status"):
+        return tr["status"]
+    r = con.execute("SELECT traits FROM species_traits WHERE scientific=?", (hidden_id(sci),)).fetchone()
+    return json.loads(r[0]).get("status") if r else None
+
+
+def unchecked(con: sqlite3.Connection) -> set:
+    """Scientific names heard by a recorder read directly (BirdNET-Go, BirdNET-Pi) whose status nobody has looked up."""
+    return {r[0] for r in con.execute(
+        "SELECT DISTINCT h.scientific FROM sound_hours h LEFT JOIN species_traits t ON t.scientific=h.scientific "
+        "WHERE h.source IN ('birdnet-go', 'birdnet-pi') AND h.scientific IS NOT NULL AND COALESCE(t.traits, '{}')='{}'")}
+
+
+ASK_AGAIN_DAYS = 30
+
+
+def check_names(con: sqlite3.Connection, fetch: Fetch = http_json, today: Optional[dt.date] = None, most: int = 60) -> int:
+    """Look up the status of birds nobody has checked, on iNaturalist (only the bird's scientific name is sent, never
+    anything about the farm). A threatened one loses its name here; the others are marked checked. One iNaturalist
+    doesn't know stays unchecked and is asked about again after a month. Returns how many were answered."""
+    day = (today or dt.date.today()).isoformat()
+    again = ((today or dt.date.today()) - dt.timedelta(days=ASK_AGAIN_DAYS)).isoformat()
+    tried = {k: v for k, v in json.loads(_meta(con, "birds_asked") or "{}").items() if v > again}
+    done = 0
+    for sci in sorted(unchecked(con) - set(tried))[:most]:
+        q = urllib.parse.urlencode({"taxon_name": sci, "per_page": 30, "locale": "en"})
+        res = fetch("%s/observations/species_counts?%s" % (INAT, q)).get("results", [])
+        t = next((x for x in ((r.get("taxon") or {}) for r in res) if str(x.get("name") or "").lower() == sci.lower()), None)
+        if t is None:
+            tried[sci] = day
+            _set(con, "birds_asked", json.dumps(tried))
+        elif _hidden_taxon(t):
+            common = con.execute("SELECT max(common) FROM sound_hours WHERE scientific=?", (sci,)).fetchone()[0]
+            cs = str((t.get("conservation_status") or {}).get("status") or "").upper()
+            _keep_hidden(con, sci, common, cs if cs in THREAT else "VU")
+            done += 1
+        else:
+            con.execute("INSERT OR REPLACE INTO species_traits VALUES (?,?,?,?)",
+                        (sci, None, json.dumps({"checked": "inaturalist"}), _now()))
+            done += 1
+        con.commit()     # each answer by itself, so the farm file is never held while waiting for the next
+    return done
+
+
 def _sound_day(con: sqlite3.Connection, day: str, s: Dict[str, Any], source: str = "hearthewild") -> None:
     """One day's calls by species and hour. Threatened species are kept only as unnamed counts."""
     con.execute("DELETE FROM sound_hours WHERE day=? AND source=?", (day, source))
@@ -427,14 +529,18 @@ def _sound_day(con: sqlite3.Connection, day: str, s: Dict[str, Any], source: str
         calls = int(sp.get("events") or sum(hours))
         if not sci or calls <= 0:
             continue
-        if tr.get("status") in THREAT:
+        status = _status(con, sci, tr)
+        if status in THREAT:
+            _keep_hidden(con, sci, sp.get("common_name"), status)
             row = (day, hidden_id(sci), None, None, sp.get("group"), json.dumps(hours), calls, sp.get("max_confidence"), source)
         else:
             row = (day, sci, sci, sp.get("common_name"), sp.get("group"), json.dumps(hours), calls,
                    sp.get("max_confidence"), source)
-            keep = {k: tr.get(k) for k in TRAIT_KEYS if tr.get(k) is not None}
-            con.execute("INSERT OR REPLACE INTO species_traits VALUES (?,?,?,?)",
-                        (sci, sp.get("common_name"), json.dumps(keep, ensure_ascii=False), now))
+            if source == "hearthewild":     # a recorder read directly says nothing about the kind: what is kept stays
+                keep = {k: tr.get(k) for k in TRAIT_KEYS if tr.get(k) is not None}
+                con.execute("INSERT OR REPLACE INTO species_traits VALUES (?,?,?,?)",
+                            (sci, sp.get("common_name"), json.dumps(keep, ensure_ascii=False), now))
+                con.execute("DELETE FROM species_traits WHERE scientific=?", (hidden_id(sci),))   # no longer threatened
         con.execute("INSERT OR REPLACE INTO sound_hours VALUES (?,?,?,?,?,?,?,?,?)", row)
     # How long the place was listened to: the public summary has no audio hours, so count the hours that heard
     # anything (marked estimated: a quiet night hour looks the same as the mic being off).
@@ -655,7 +761,8 @@ def _kind_links(con: sqlite3.Connection, sci: Optional[str], bid: Optional[str])
 def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
     """Everything a report needs for one period [since, until): the farm's own days, from the farm file only.
     Wild kinds follow nature.wild_kinds (the same rule as the Nature pages and Home): one kind per scientific name;
-    threatened kinds counted but never named (`unnamed`); every record added up, however many there are."""
+    threatened kinds counted but never named (`unnamed`); every record added up, however many there are. Birds whose
+    status nobody has looked up yet come apart (`unchecked`): the farm's own screens may show them, a report never."""
     from . import counts as _c
     from . import nature as _nature
     tz = _c.tz_minutes(con)
@@ -665,7 +772,7 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
     else:
         last = "9999-12-31" if not until or until[:4] == "9999" else \
             (dt.date.fromisoformat((until + "-01-01")[:10]) - dt.timedelta(days=1)).isoformat()
-    recs = _nature.wild_records(con, first, last)
+    recs = _nature.wild_records(con, first, last, own=True)
     kinds = _nature.wild_kinds(recs)
     # a picture for heard kinds: any photo of that kind on the farm (Hear The Wild's first, then sightings)
     pics: Dict[str, tuple] = {}
@@ -677,6 +784,7 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
                 pics[k] = (x["photo"], x.get("photo_credit"))
     cache: Dict[str, Any] = {}
     species: List[Dict[str, Any]] = []
+    waiting: List[Dict[str, Any]] = []      # birds whose status isn't looked up yet: for the farm's own screens only
     groups: Dict[str, int] = {}
     jobs: Dict[str, Dict[str, Any]] = {}
     unnamed = 0
@@ -695,8 +803,9 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
             j = jobs.setdefault(d["job"]["job"], {"job": d["job"]["job"], "label": d["job"]["label"], "kinds": 0, "detections": 0})
             j["kinds"] += 1
             j["detections"] += d["detections"]
-        species.append(d)
+        (waiting if k["unchecked"] else species).append(d)
     species.sort(key=lambda d: (-d["times"], d["what"]))
+    waiting.sort(key=lambda d: (-d["times"], d["what"]))
 
     live = _c.live_event_sql("e")
     day = _c.local_day_sql("e.at", tz)
@@ -736,7 +845,7 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
     highs = [w["t_max"] for w in wx if isinstance(w.get("t_max"), (int, float))]
     return {
         "since": since, "until": until, "first": first, "last": last,
-        "species": species, "kinds": len(kinds), "unnamed": unnamed, "groups": groups,
+        "species": species, "unchecked": waiting, "kinds": len(kinds), "unnamed": unnamed, "groups": groups,
         "calls": sum(r["calls"] for r in recs if r["how"] == "heard"),
         "jobs": sorted(jobs.values(), key=lambda j: -j["kinds"]),
         "seen": sum(1 for r in recs if r["how"] != "heard" and r.get("said") == "seen"),

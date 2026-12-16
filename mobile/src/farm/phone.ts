@@ -6,6 +6,7 @@ import * as Crypto from 'expo-crypto'
 import { Directory, File, Paths } from 'expo-file-system'
 import { deviceUid, getSetting, setSetting } from '../db'
 import { createFarm, setRandom, type FarmDb, type Val } from './store.ts'
+import { unsentRows, watch } from './both.ts'
 
 setRandom((b) => { b.set(Crypto.getRandomBytes(b.length)) })
 
@@ -45,6 +46,8 @@ export function farmDb(): FarmDb & { raw: SQLite.SQLiteDatabase } {
     const db = SQLite.openDatabaseSync(FARM_FILE)
     db.execSync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;')
     open = wrap(db)
+    // what is changed here is marked to send (farm/both.ts); a file with no farm yet gets it with the farm
+    if (open.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'farm_meta'")) watch(open)
   }
   return open
 }
@@ -58,8 +61,12 @@ export function startFarm(name: string): void {
   const db = farmDb()
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
   createFarm(db, { name, device: deviceUid(), timezone: tz })
+  watch(db)
   setSetting('farm_home', 'phone')
 }
+
+/** Entries made on Lite's screens that the paired computer doesn't have yet; none when they don't share a farm. */
+export const farmPending = (): number => (getSetting('farm_shared') === 'yes' && hasFarm() ? unsentRows(farmDb()) : 0)
 
 // ---- the mode
 export type Mode = 'simple' | 'advanced'

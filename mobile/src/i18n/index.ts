@@ -60,8 +60,10 @@ export const setMoneyIn = (code: string): void => { cur = code }
 export const moneyIn = (): string => cur
 
 /** ₹1,25,000 or ₹1,250.50; $125,000 on a farm that counts in dollars. */
-export const money = (x: number, sign = false): string =>
-  `${x < 0 ? '−' : sign && x > 0 ? '+' : ''}${signOf(cur)}${grouped(x, cur)}`
+export const money = (x: number, sign = false): string => moneyOf(x, cur, sign)
+/** The same for a line paid in another currency: it keeps its own sign. */
+export const moneyOf = (x: number, code: string, sign = false): string =>
+  `${x < 0 ? '−' : sign && x > 0 ? '+' : ''}${signOf(code)}${grouped(x, code)}`
 
 /** 12.5 kg, 1,200 kg. */
 export const kg = (x: number): string => `${x < 0 ? '−' : ''}${grouped(x, cur)} ${t('kg')}`

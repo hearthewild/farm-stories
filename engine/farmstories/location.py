@@ -106,6 +106,7 @@ def save_timezone(con: sqlite3.Connection, tz: str) -> None:
     if not tz or len(tz) > 64 or _c._parse_tz(tz) is None:
         raise ValueError("a time zone is a name such as Asia/Kolkata or Europe/Lisbon, or an offset such as +05:30")
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('timezone', ?)", (tz,))
+    _c.use_farm_clock(con, again=True)
 
 
 def save(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:

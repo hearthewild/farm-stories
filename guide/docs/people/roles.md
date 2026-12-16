@@ -9,6 +9,8 @@ see: an owner's phone, a manager's, or a worker's.
 | **Manager** | Everything except changing roles. |
 | **Worker** | Records work done, harvests, bills with their photos, journal notes, to-dos done and map changes, and talks to the farm assistant. Sees the map and plants, weather, to-dos, harvests and water. **Never sees the farm's money or wages.** |
 
+In the journal, a worker adds entries, and changes or deletes only their own.
+
 ## Give each phone its role
 
 <div class="steps" markdown>

@@ -235,7 +235,12 @@ Try one restore after setting up. A backup never restored is a hope, not a backu
 **From the app.** Settings › Where is my farm lists where the farm lives, in order: the home that is in charge, then
 this computer's copy and each phone. "Make this computer the home…" moves the farm off the server (it lets go
 cleanly when it answers; if it is gone, this computer's copy becomes the farm), and "Make the server the home again…"
-sends it back. The commands below do the same from a terminal.
+sends it back. The commands below do the same from a terminal. Changes the farm refused earlier stay in the list on this
+computer after the move: write them down and enter them again, then let them go.
+
+**A farm restored from a backup** takes changes again, also when it lived on a server when the backup was made. The app and
+`snapshot get` then warn that the farm may still be in use there: two farms that both go on can't be joined later. Phones
+notice the restored farm and send it once more what the backup is too old for.
 
 **Working on the copy.** While the server is the home, the desktop makes your changes on its own copy at once and
 sends them behind the scenes (it needs the server to run the same version: the server and the copy then make the same

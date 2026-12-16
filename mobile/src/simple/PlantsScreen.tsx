@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { steadyFix, today } from '../ui/formBits'
 import { useLength } from '../ui/useLength'
 import { dayName, useT, type Key } from '../i18n/index.ts'
+import { momentName } from '../i18n/names'
 import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarmTick, useLook, SheetScroll, askLeave } from './bits'
 import { MapScreen } from '../MapScreen'
 import { addPlant, addPlantNote, onePlant, plantGone, plantKinds, plantNotes, plantsOf, plotList, type PlantForm, type PlantKind } from './data'
@@ -128,7 +129,7 @@ function PlantSheet({ uid, onClose }: { uid: string; onClose: () => void }) {
           <Card c={c}>
             <Title c={c}>{t('plant_notes')}</Title>
             {ns.length === 0 && <Text style={{ color: c.muted }}>{t('nothing_yet')}</Text>}
-            {ns.map((n) => <Line key={n.uid} c={c} title={n.kind === 'died' ? `${t('plant_dead')}${n.text ? ': ' + n.text : ''}` : n.text || n.kind} sub={dayName(n.day)} />)}
+            {ns.map((n) => <Line key={n.uid} c={c} title={momentName(n)} sub={dayName(n.day)} />)}
           </Card>
           <Label c={c}>{t('day')}</Label>
           <DayPick c={c} day={day} set={setDay} />

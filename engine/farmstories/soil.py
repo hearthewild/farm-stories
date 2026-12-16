@@ -101,12 +101,14 @@ def tests(con: sqlite3.Connection) -> Dict[str, Any]:
         before = last.get(place, {})
         now: Dict[str, float] = {}
         for key, label, unit, lo, hi, low_means in PARAMS:
-            v = t.get(key) if key in COLUMNS else _num(a.get(key) if a.get(key) not in (None, "") else (a.get("values") or {}).get(key))
+            v = t.get(key) if key in COLUMNS else _num(a[key] if key in a else (a.get("values") or {}).get(key))
             if v is None:
                 continue
             if key in ("n", "p", "k") and per_ha:
                 v = round(v / KG_HA_PER_ACRE, 2)
             rg = own.get(key)
+            if key in ("n", "p", "k") and per_ha and isinstance(rg, list):      # the report's range is in its own unit
+                rg = [x if x is None else round(x / KG_HA_PER_ACRE, 2) for x in rg]
             lo2, hi2 = (rg[0], rg[1]) if isinstance(rg, list) and len(rg) == 2 else (lo, hi)
             status = "low" if lo2 is not None and v < lo2 else "high" if hi2 is not None and v > hi2 else "ok"
             prev = before.get(key)
@@ -119,6 +121,8 @@ def tests(con: sqlite3.Connection) -> Dict[str, Any]:
                     "place": names.get(t.get("area_uid") or ""), "doc_uid": t.get("doc_uid"),
                     "doc": docs.get(t.get("doc_uid") or ""), "lab": a.get("lab"), "report_no": a.get("report_no"),
                     "collected_on": a.get("collected_on"), "notes": a.get("notes"), "values": vals,
+                    # N, P, K as the report gives them, for the form (the ranges kept with them are in that unit)
+                    "npk_unit": "kg/ha" if per_ha else "kg/acre", "npk": {k: t.get(k) for k in ("n", "p", "k")},
                     "texture": a.get("texture") if a.get("texture") in TEXTURES else None, "depth_cm": a.get("depth_cm"),
                     "low": [x["label"] for x in vals if x["status"] == "low"],
                     "high": [x["label"] for x in vals if x["status"] == "high"],

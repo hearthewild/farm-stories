@@ -22,12 +22,15 @@ The switches then show on the Switches page and on the phone's Farm screen whene
 ## How it behaves
 
 - **A valve or motor always has an end**: "Open 15 / 30 / 60 min", never just "on" (at most 4 hours). A light or
-  plug may stay on.
+  plug may stay on. Switching on something that already runs keeps whichever end is later.
 - **The motor won't start while every connected valve is closed**, and closing the last open valve stops the
   motor first.
 - **What you see is what Home Assistant reports**, refreshed every few seconds; "No answer" when it can't be reached.
-- **Time up**: the farm checks every 15 seconds and switches off what's due, after a restart too. If Home Assistant
-  can't be reached then, it tries again every 15 seconds and the log shows it.
+- **Time up**: the farm checks every 15 seconds and switches off what's due, after a restart too. The end is written
+  down before the switch is told to go on, so it still goes off when the answer is lost.
+- **Off means the switch says it is off.** Until it does, the farm sends the off again: four times 15 seconds apart,
+  then every minute for an hour, then every five minutes. The Switches page shows a note all that time: go and look.
+- **Disconnecting** a place switches it off first. A switch that hasn't answered for an hour can be let go all the same.
 - **Everything is written down**: who switched what and when (the last 200, on the Switches page). A valve's run
   goes into Watering and pipes › the watering register, with its minutes.
 - **Sensors** (a tank level, soil moisture) connected to a place show their reading; they can't be switched.
@@ -42,6 +45,9 @@ The switches then show on the Switches page and on the phone's Farm screen whene
 - **Schedules**: "Valve A at 06:00, as the plan says, every day, not after rain". The farm's computer starts each
   one at its time on the farm's clock, valves before the motor (so the motor's rule is met), once on its day. If the
   computer was off for more than two hours past the time it is noted as missed rather than run late in the day.
+  A start that gets no answer is tried again within those two hours. A schedule that is new, changed or resumed starts
+  at its next time, never at once. "As the plan says" is the plan's water shared over the schedule's own days: one that
+  runs every day gives half as much each time as one every two days.
   A motor or a light needs its minutes; a valve can go by the plan. Pause, resume or remove them on the Switches
   page. Each start shows in the log as "Schedule (06:00)" and goes off when its minutes are up.
 
@@ -68,7 +74,10 @@ talk to an MQTT broker on the farm's network, and the farm's computer listens to
    before saving; the password is kept encrypted.
 3. **The boards show up by themselves** when they publish: from Home Assistant discovery messages (ESPHome and
    Tasmota send them), or from ESPHome's own `<node>/switch/<name>/state` topics, or Tasmota's `stat/<device>/POWER`
-   and `tele/<device>/SENSOR`. Link each to its place on the map as with Home Assistant.
+   and `tele/<device>/SENSOR`. Link each to its place on the map as with Home Assistant. A device found by discovery
+   that speaks on topics of its own (Zigbee2MQTT) is heard there.
+4. **No answer:** a board whose last-will message says it is offline shows as not answering, and so does a sensor that
+   never says whether it is online and has been silent for 24 hours.
 
 **An ESPHome relay board for a valve** (the important lines: relays start off after a power cut, and the board
 switches itself off after 4 hours even if the farm's computer is down):

@@ -180,13 +180,21 @@ def adopt(con: sqlite3.Connection, cert: str, key: str, options: List[str], toda
     mark = con.execute("SELECT status FROM cert_items WHERE cert_uid=? AND item_key=? AND deleted_at IS NULL", (cert, key)).fetchone()
     if added and (not mark or mark[0] in ("todo", "auto")):
         _certs.mark(con, {"cert": cert, "key": key, "status": "going",
-                          "notes": "Plan under way: %s." % ", ".join(o["title"] for o in full["options"] if o["key"] in p["chosen"])})
+                          **_note(con, cert, key, "Plan under way: %s." % ", ".join(
+                              o["title"] for o in full["options"] if o["key"] in p["chosen"]))})
     return dict(plan(con, cert, key, today), added=len(added))
+
+
+def _note(con: sqlite3.Connection, cert: str, key: str, text: str) -> Dict[str, str]:
+    """The plan's own line for the step's notes, unless the farmer wrote there."""
+    r = con.execute("SELECT notes FROM cert_items WHERE cert_uid=? AND item_key=? AND deleted_at IS NULL", (cert, key)).fetchone()
+    old = (r[0] if r else None) or ""
+    return {"notes": text} if not old.strip() or old.startswith(("Plan under way", "Plan done:")) else {}
 
 
 def on_done(con: sqlite3.Connection, task: Dict[str, Any], undo: bool) -> None:
     """Called when a task is ticked off or undone: write or remove its farm record, and settle the step."""
-    from . import certs as _certs
+    from . import certs as _certs, counts as _c
     cp = task["attrs"].get("certplan")
     rec = task["attrs"].get("record_uid")
     now = _now()
@@ -196,7 +204,8 @@ def on_done(con: sqlite3.Connection, task: Dict[str, Any], undo: bool) -> None:
             con.execute("UPDATE tasks SET attrs=? WHERE uid=?", (json.dumps({k: v for k, v in task["attrs"].items() if k != "record_uid"}), task["uid"]))
     else:
         uid = str(_ids.uuid4())
-        at = now[:10] + "T12:00:00Z"
+        # midday on the farm's own day: ticked before 05:30 in India, the UTC date is still yesterday
+        at = "%sT12:00:00%s" % (_c.local_day(now, _c.tz_minutes(con)), _c.offset_text(con))
         what = (cp or {}).get("option_title")
         con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, notes, origin, attrs) "
                     "VALUES (?,?,?,?,?,?,?,?,?, 'manual', ?)",
@@ -213,10 +222,13 @@ def on_done(con: sqlite3.Connection, task: Dict[str, Any], undo: bool) -> None:
     mark = con.execute("SELECT status FROM cert_items WHERE cert_uid=? AND item_key=? AND deleted_at IS NULL", (cp["cert"], cp["key"])).fetchone()
     if p["done"] == len(p["tasks"]):
         _certs.mark(con, {"cert": cp["cert"], "key": cp["key"], "status": "done",
-                          "evidence": "Done: " + "; ".join("%s (%s)" % (t["title"], (t["done_at"] or "")[:10]) for t in p["tasks"])[:480],
-                          "notes": "Plan done: %s." % ", ".join(o["title"] for o in p["options"] if o["key"] in p["chosen"])})
+                          "evidence": "Done: " + "; ".join("%s (%s)" % (t["title"], _c.local_day(t["done_at"], _c.tz_minutes(con)) or "")
+                                                           for t in p["tasks"])[:480],
+                          **_note(con, cp["cert"], cp["key"], "Plan done: %s." % ", ".join(
+                              o["title"] for o in p["options"] if o["key"] in p["chosen"]))})
     elif mark and mark[0] == "done":
-        _certs.mark(con, {"cert": cp["cert"], "key": cp["key"], "status": "going", "notes": "Plan under way."})
+        _certs.mark(con, {"cert": cp["cert"], "key": cp["key"], "status": "going", "evidence": None,
+                          **_note(con, cp["cert"], cp["key"], "Plan under way.")})
 
 
 # ------------------------------------------------------------------ more ideas from the farmer's chosen AI

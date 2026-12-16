@@ -21,7 +21,7 @@ from . import counts as _c
 from . import ai as _ai
 from . import journal as _journal
 from . import planner as _planner
-from .sightings import THREAT
+from .sightings import THREAT, Hidden
 
 SCHEMA = {
     "type": "object", "additionalProperties": False,
@@ -64,11 +64,12 @@ def _meta(con: sqlite3.Connection, k: str) -> Optional[str]:
 
 
 def _threatened(con: sqlite3.Connection) -> set:
-    out = set()
+    out = Hidden()
     for sci, com, tr in con.execute("SELECT scientific, common, traits FROM species_traits"):
         try:
-            if json.loads(tr or "{}").get("status") in THREAT:
-                out.update(x.lower() for x in (sci, com) if x)
+            t = json.loads(tr or "{}")
+            if t.get("status") in THREAT:
+                out.update(t.get("names") or (x.lower() for x in (sci, com) if x))
         except ValueError:
             pass
     for sci, com in con.execute("SELECT scientific_name, common_name FROM species WHERE COALESCE(sensitive,0)=1"):
@@ -127,10 +128,10 @@ def facts(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str,
         if kind in WORK:
             years[y]["work"][WORK[kind]] += 1
         body = "\n".join((notes or "").split("\n")[1:]).strip() if kind == "observation" else (notes or "")
-        if len(body) > 40 and not any(w in body.lower() for w in hide):
+        if len(body) > 40 and not hide.said_in(body):
             years[y]["notes"].append({"on": _c.local_day(at, tz), "what": kind.replace("_", " "), "words": _clean(body, farm)})
     for at, text in con.execute("SELECT at, text FROM journal WHERE deleted_at IS NULL AND kind IS NULL ORDER BY at"):
-        if text and len(text) > 40 and not any(w in text.lower() for w in hide):
+        if text and len(text) > 40 and not hide.said_in(text):
             on = _c.local_day(at, tz)
             years[int(on[:4])]["notes"].append({"on": on, "what": "journal", "words": _clean(text, farm)})
     # What was seen and felt first (wild life, weather, the journal), then the work; at most 8 a year, in date order.
@@ -317,18 +318,19 @@ def forget(con: sqlite3.Connection, at: str) -> Dict[str, Any]:
 def pictures(con: sqlite3.Connection, per_year: int = 6) -> Dict[int, Dict[str, Any]]:
     """For telling the story in pictures: each year's farm photos, spread through the year, and the faces of the
     wild kinds first recorded that year. Photos of plants whose kind is marked sensitive, and threatened kinds,
-    are left out."""
+    are left out; so are photos of bills (a story never mentions money)."""
     hide = _threatened(con)
     out: Dict[int, Dict[str, Any]] = defaultdict(lambda: {"photos": [], "faces": []})
     rows = con.execute(
-        "SELECT m.path, substr(coalesce(m.taken_at, m.created_at),1,10), m.caption, e.notes, e.attrs FROM media m "
+        "SELECT m.path, substr(coalesce(m.taken_at, m.created_at),1,10), m.caption, e.notes, e.attrs, j.text, w.notes FROM media m "
+        "LEFT JOIN journal j ON j.uid=m.event_uid LEFT JOIN work_days w ON w.uid=m.event_uid "
         "LEFT JOIN events e ON e.uid=m.event_uid LEFT JOIN plantings pl ON e.subject_type='planting' AND pl.uid=e.subject_uid "
         "LEFT JOIN species sp ON sp.uid=pl.species_uid WHERE m.kind='photo' AND m.deleted_at IS NULL "
-        "AND COALESCE(sp.sensitive,0)=0 ORDER BY 2").fetchall()
+        "AND COALESCE(sp.sensitive,0)=0 AND COALESCE(m.event_uid, '') NOT IN (SELECT uid FROM expenses) ORDER BY 2").fetchall()
     by: Dict[int, List[Any]] = defaultdict(list)
-    for path, day, cap, notes, attrs in rows:
-        said = " ".join(x for x in (cap, notes, attrs) if x).lower()
-        if hide and any(w in said for w in hide):     # a photo of a threatened kind seen on the farm
+    for path, day, cap, *words in rows:
+        # a photo of a threatened kind seen on the farm: its caption, or what was written with it
+        if hide.said_in(" ".join(x for x in (cap, *words) if x)):
             continue
         if day and day[:4].isdigit():
             by[int(day[:4])].append({"path": path, "day": day, "caption": cap})

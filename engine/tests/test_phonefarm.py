@@ -5,8 +5,11 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import urllib.request
+from unittest import mock
 
-from farmstories import phonefarm, schema
+from farmstories import phonefarm, schema, sync
+from tests.helpers import CODE, serve
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FIX = os.path.join(ROOT, "mobile", "tests", "fixtures")
@@ -122,6 +125,92 @@ class PhoneFarm(unittest.TestCase):
         line = {"tables": {"lines": {"cols": ["uid", "layer", "attrs", "geom", "updated_at", "created_at"],
                                      "rows": [["fence-1", "fence", "{}", {"type": "LineString", "coordinates": [[77.59, 12.97], [77.6, 12.97]]}, t0, t0]]}}}
         self.assertEqual(phonefarm.take(pc, line)["added"], 1)     # and a fence walked on a Lite phone
+
+    # -------------------------------------------------- clocks, backups and big farms (mobile/tests/clocks.test.ts has the phone's side)
+    def pc(self):
+        return closing(self, phone_farm(os.path.join(self.d, "pc.gpkg")))
+
+    @staticmethod
+    def at(hm):
+        """The computer's clock says this (made-up day)."""
+        return mock.patch.object(phonefarm, "_now", lambda: "2026-03-10T%s:00Z" % hm)
+
+    @staticmethod
+    def worker(name, stamp, uid="worker-0001-aaaa", **more):
+        return dict({"tables": {"workers": {"cols": ["uid", "created_at", "updated_at", "deleted_at", "name"],
+                                            "rows": [[uid, stamp, stamp, more.pop("deleted", None), name]]}}}, **more)
+
+    def said(self, con, uid="worker-0001-aaaa"):
+        return con.execute("SELECT name, updated_at, deleted_at FROM workers WHERE uid=?", (uid,)).fetchone()
+
+    def test_a_phone_a_day_ahead_hides_nothing(self):
+        """A phone up to 0.9.10 whose clock is a day ahead: its rows come in at the farm's time, so what the computer
+        changes after them is sent on and stays."""
+        pc, t = self.pc(), "2026-03-11T10:00:00Z"
+        with self.at("10:00"):
+            self.assertEqual(phonefarm.take(pc, self.worker("Person one", t))["added"], 1)
+            self.assertEqual(self.said(pc)[1], "2026-03-10T10:00:00Z")
+            got = phonefarm.changed_since(pc, "")
+        self.assertEqual(got["stamp"], "2026-03-10T10:00:00Z")                # what the phone asks from next
+        with self.at("10:05"):
+            pc.execute("UPDATE workers SET name='Put right', updated_at='2026-03-10T10:05:00Z'")
+            # the phone sends its last row again at each sync (its stamp is the newest it knows)
+            self.assertEqual(phonefarm.take(pc, self.worker("Person one", t))["kept"], 1)
+            self.assertEqual(self.said(pc)[0], "Put right")
+            self.assertEqual(phonefarm.changed_since(pc, t)["tables"]["workers"]["rows"][0][0], "Put right")
+        with self.at("10:10"):                                                # removed on that phone: a new stamp, so it counts
+            gone = "2026-03-11T10:10:00Z"
+            self.assertEqual(phonefarm.take(pc, self.worker("Person one", gone, deleted=gone))["changed"], 1)
+            self.assertTrue(self.said(pc)[2])
+            self.assertEqual(self.said(pc)[1], "2026-03-10T10:10:00Z")
+            self.assertEqual(phonefarm.take(pc, self.worker("Person one", gone, deleted=gone))["kept"], 1)   # and once only
+
+    def test_a_change_from_a_fast_clock_is_never_older_than_what_it_changed(self):
+        pc = self.pc()
+        with self.at("10:00"):
+            phonefarm.take(pc, self.worker("one", "2026-03-10T10:00:00Z"))
+            phonefarm.take(pc, self.worker("two", "2026-03-11T00:00:00Z"))    # within the same second here
+        self.assertEqual(self.said(pc)[:2], ("two", "2026-03-10T10:00:01Z"))
+
+    def test_rows_already_stamped_ahead_do_not_hide_later_changes(self):
+        """A farm that took a fast phone's rows before this version keeps their stamps."""
+        pc = self.pc()
+        pc.execute("INSERT INTO workers (uid, created_at, updated_at, name) VALUES ('worker-0001-aaaa', '2026-03-11T10:00:00Z', '2026-03-11T10:00:00Z', 'x')")
+        with self.at("10:00"):
+            self.assertEqual(phonefarm.changed_since(pc, "")["stamp"], "2026-03-10T10:00:00Z")
+            self.assertIn("workers", phonefarm.changed_since(pc, "2026-03-12T00:00:00Z")["tables"])   # an impossible question: everything
+            self.assertEqual(phonefarm.changed_since(pc, "9999-01-01T00:00:00Z")["tables"], {})       # only asking if it shares
+
+    def test_rows_sent_again_only_fill_gaps(self):
+        pc = self.pc()
+        with self.at("10:00"):
+            phonefarm.take(pc, self.worker("Put right", "2026-03-10T09:00:00Z"))
+            self.assertEqual(phonefarm.take(pc, self.worker("old", "2026-03-11T09:00:00Z", again=True))["kept"], 1)
+            self.assertEqual(phonefarm.take(pc, self.worker("lost", "2026-03-11T09:00:00Z", uid="worker-0002-bbbb", again=True))["added"], 1)
+        self.assertEqual(self.said(pc)[0], "Put right")
+
+    def test_the_restored_id_is_said_only_after_a_restore(self):
+        pc = self.pc()
+        self.assertEqual(phonefarm.changed_since(pc)["restored"], "")
+        pc.execute("INSERT INTO farm_meta VALUES ('restored', '{\"id\": \"abc\"}')")
+        self.assertEqual(phonefarm.changed_since(pc)["restored"], "abc")
+
+    def test_a_whole_big_farm_in_one_piece_is_taken(self):
+        """Phones up to 0.9.10 send a big farm back whole: more than any other request may hold."""
+        closing(self, phone_farm(self.path))
+        srv = serve(self.path, test=self)
+        rows = [["worker-%05d" % i, "2026-03-10T09:00:00Z", "2026-03-10T09:00:00Z", None, "x" * 1000] for i in range(6000)]
+        body = json.dumps({"since": "", "stamp": "", "tables": {"workers": {"cols": ["uid", "created_at", "updated_at", "deleted_at", "name"], "rows": rows}}}).encode()
+        self.assertGreater(len(body), sync.MAX_JSON)
+
+        def post(path):
+            r = urllib.request.Request("http://127.0.0.1:%d%s" % (srv.server_address[1], path), data=body,
+                                       headers={"X-Farm-Code": CODE, "X-Device": "phone-1234-abcd", "X-Device-Kind": "phone", "Content-Type": "application/json"})
+            with urllib.request.urlopen(r, timeout=60) as a:
+                return json.loads(a.read())
+        self.assertEqual(post("/phone/farm")["added"], 6000)
+        with self.assertRaises(OSError):
+            post("/tasks")                                                    # the others keep their limit
 
 
 if __name__ == "__main__":

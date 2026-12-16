@@ -268,6 +268,106 @@ class HomeCopyTest(unittest.TestCase):
         self.assertIn("Made while copying", self.journal_texts(self.farm).values())
         self.assertIn("Made while copying", self.journal_texts(f.copy.farm).values())
 
+    def test_a_save_stays_on_screen_while_the_servers_copy_is_a_minute_old(self):
+        f, base = self.front()
+        f.tick()
+        with mock.patch.object(hc, "COPY_MIN_AGE", 60):
+            self.req(base, "POST", "/journal", {"text": "First"})
+            f.tick()                                       # sent; the server's copy is from before it
+            self.req(base, "POST", "/journal", {"text": "Second"})
+            for _ in range(3):
+                self.assertIn("Second", self.journal_texts(f.copy.farm).values())
+                f.tick()
+            self.assertIn("Second", self.journal_texts(self.farm).values())
+            self.assertIn("Second", self.journal_texts(f.copy.farm).values())
+            f.copy.state["copied_ts"] = time.time()        # only the stamp can say there is more
+            self.server.farm_sync.server_copy.made -= 61   # a minute later
+            f.tick()
+            self.assertTrue({"First", "Second"} <= set(self.journal_texts(f.copy.farm).values()))
+            self.assertEqual(f.sent, {})
+            with mock.patch.object(f, "refresh") as again:  # up to date: not copied over and over
+                f.tick()
+                f.tick()
+            again.assert_not_called()
+
+    def test_a_copy_goes_with_its_own_stamp(self):
+        f, base = self.front()
+        self.server_req("POST", "/journal", {"text": "One"})
+        f.tick()
+        with mock.patch.object(hc, "COPY_MIN_AGE", 60):
+            self.server_req("POST", "/journal", {"text": "From a phone"})
+            f.tick()                                       # still the copy from before
+            self.assertNotIn("From a phone", self.journal_texts(f.copy.farm).values())
+            self.server.farm_sync.server_copy.made -= 61
+            f.tick()                                       # the stamp kept is that copy's, so it looks again
+            self.assertIn("From a phone", self.journal_texts(f.copy.farm).values())
+
+    def test_an_older_servers_minute_old_copy_is_looked_at_again(self):
+        f, base = self.front()
+        f.tick()
+        copy, real = self.server.farm_sync.server_copy, hc.ServerCopy.current
+        with mock.patch.object(hc, "COPY_MIN_AGE", 60), \
+                mock.patch.object(copy, "current", lambda force=False, stamp=None: real(copy, force)):   # says no stamp
+            copy.made -= 61
+            self.server_req("POST", "/journal", {"text": "One"})
+            f.tick()
+            self.server_req("POST", "/journal", {"text": "Two"})
+            f.tick()
+            self.assertNotIn("Two", self.journal_texts(f.copy.farm).values())
+            copy.made -= 61
+            f.again -= 71
+            f.tick()
+            self.assertIn("Two", self.journal_texts(f.copy.farm).values())
+
+    def test_taking_the_home_keeps_what_the_farm_refused(self):
+        f, base = self.front()
+        f.tick()
+        f.outbox.add("POST", "/expenses", {"Content-Type": "application/json"}, b'{"day":"x"}', "Money and bills")
+        f.tick()
+        self.assertEqual([x["state"] for x in f.outbox.items()], ["failed"])
+        self.offline(f)
+        self.assertEqual(self.req(base, "POST", "/journal", {"text": "Made offline"})[0], 200)
+        out = f.take_home(os.path.join(self.tmp.name, "home"))
+        self.assertIn("Made offline", self.journal_texts(out["farm"]).values())
+        self.assertEqual(out["failed"], 1)
+        self.assertEqual([(x["state"], x["label"]) for x in f.state()["outbox"]], [("failed", "Money and bills")])
+
+    def test_a_takeover_brings_what_waits_late_phone_rows_and_what_came_while_copying(self):
+        from farmstories import approvals, phonefarm
+        f, base = self.front()
+        real, late = f.copy.fetch_files, []
+
+        def slow(remote, which, seeds):
+            if not late:    # the farm file is here; the photos are still on their way
+                late.append(self.server_req("POST", "/journal", {"text": "While the photos came"})[1]["uid"])
+            return real(remote, which, seeds)
+        with mock.patch.object(f.copy, "fetch_files", slow):
+            f.tick()
+        f.copy.state["copied_at"] = "2099-01-01T00:00:00Z"      # and this computer's clock is wrong
+        c = sqlite3.connect(self.farm)
+        approvals.hold(c, "expenses", {"uid": "bill-0001-aaaa", "day": "2026-03-01", "amount": 500, "category": "seeds",
+                                       "what": "seeds"}, "phone-worker-1", "A worker")
+        phonefarm.take(c, {"tables": {"workers": {"cols": ["uid", "created_at", "updated_at", "name"], "rows": [
+            ["worker-0001-aaaa", "2020-01-01T00:00:00Z", "2020-01-01T00:00:00Z", "Person one"]]}}})   # written long before
+        c.commit()
+        c.close()
+        self.offline(f)
+        out = f.take_home(os.path.join(self.tmp.name, "home"))
+        s = FarmSync(out["farm"])
+        try:
+            got = hc.step_down_old_server(s, hc.Remote(self.url, self.cc, f.remote.device, "mac"))
+            self.assertIn(late[0], self.journal_texts(out["farm"]))
+            self.assertEqual((got["added"].get("held_entries"), got["added"].get("workers")), (1, 1))
+            c = sqlite3.connect(out["farm"])
+            try:
+                self.assertEqual(approvals.state(c)["waiting"][0]["uid"], "bill-0001-aaaa")
+                since = (hc.dt.datetime.now(hc.dt.timezone.utc) - hc.dt.timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                self.assertIn("workers", phonefarm.changed_since(c, since)["tables"])   # the other phones get it too
+            finally:
+                c.close()
+        finally:
+            s.close()
+
     def test_a_phone_entry_on_the_farm_reaches_the_copy(self):
         f, base = self.front()
         f.tick()

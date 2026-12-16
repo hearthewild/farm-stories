@@ -132,7 +132,7 @@ export function InvoiceReport({ data, settings }: { data: FarmData; settings: Se
                 <small className="ni-calc"><How id={r.id} f={f} c={c} /></small>
               </div>
             ))}
-            {pollinators?.here && ['essential', 'great', 'modest'].includes(POLL_CROPS[f.crop]?.[1] ?? '') && (
+            {pollinators?.here && hand > 0 && ['essential', 'great', 'modest'].includes(POLL_CROPS[f.crop]?.[1] ?? '') && (
               <div className="ni-row ni-what-if" role="row">
                 <span><b>If the pollinators were gone</b><em className="ni-method" title={METHODS.replacement_cost.plain}>{METHODS.replacement_cost.label}</em></span>
                 <span className="ni-free">{pollinators.members.length} pollinator kinds here, bees and others besides</span>

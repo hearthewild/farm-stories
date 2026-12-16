@@ -61,6 +61,8 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | I4 | The same in Tamil and Hindi | No English left over | Round 2: every Lite page opened in both, income saved in Tamil. No English except the Sync page. The wording still wants a native speaker |
 | I5 | Type Hindi with the phone's own sounding-out keyboard, fast | Every word arrives | Pass (38 keys in 2 seconds, twice) |
 | I6 | Close the app with a half-written diary page | It is still there | Pass |
+| I7 | Paired: save in airplane mode, look at Sync, then turn the signal on | "1 thing is still only on this phone", then on the farm within about ten seconds | Pass, 4 seconds (fixed, round 3: it said "All sent") |
+| I8 | The same with the phone's clock an hour slow, and then an hour and a half fast | Every entry arrives, once | Pass (fixed, round 3) |
 
 ## Farmer outside India (Lite)
 
@@ -81,7 +83,7 @@ Worth doing, roughly in this order:
 2. **The worker's plant forms in Kannada, Tamil and Hindi.** Advanced is English only.
 3. **Pounds and acres** for farms that use them. Weights are in kilograms only.
 4. **Numbers in the farmer's own style.** A German farmer types 1.250,50 and reads back 1,250.50.
-5. **Dates** still shown as 2026-12-13 on Certifications, My farm, Switches and Budget.
+5. **A bill in foreign money without a rate** counts as 0 in Lite's totals, without saying so.
 6. **Weather in Lite.** The farm's place is saved, but a phone without a computer shows no weather.
 7. **A worker's jobs on Today.** "Due this week" is far down the Farm page.
 8. **A new area or the farm's boundary** drawn by a worker is saved without the owner's OK.

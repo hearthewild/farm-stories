@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { addMoney, addReceipt, changeBook, type BookRow, type Settings } from './farm'
 import { inr, useMoney } from './lib/money'
-import { cap, DocChips, niceDay, num, RecordForm, removeRecord, Tile, usePlaces, useWork, type Field } from './Register'
+import { cap, DocChips, niceDay, noPhoto, num, RecordForm, removeRecord, Tile, usePlaces, useWork, type Field } from './Register'
 import { localDay } from './lib/day'
 import { ask } from './lib/ask'
 
@@ -86,16 +86,18 @@ function LandRates({ settings, x, onChange }: { settings: Settings; x: Asset; on
 function Taxes({ settings, x, onChange }: { settings: Settings; x: Asset; onChange: () => void }) {
   const [form, setForm] = useState<{ kind: string; year: string; day: string; amount: string; file: File | null } | null>(null)
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const kindFor = x.kind === 'land' ? 'land' : 'house'
   const save = async () => {
-    if (!form) return
+    if (!form || busy) return
+    setBusy(true); setErr('')
     try {
       const line = await addMoney(settings, { day: form.day, kind: 'expense', amount: Number(form.amount), category: 'Taxes',
         what: `${TAX[form.kind]} ${form.kind === 'land' ? 'fasli ' : ''}${form.year} (${x.name})`,
         attrs: { tax_of: x.uid, tax_year: form.year, tax_kind: form.kind } } as never)
-      if (form.file) await addReceipt(settings, line.uid, form.file)
+      if (form.file) await addReceipt(settings, line.uid, form.file).catch(noPhoto)
       setForm(null); onChange()
-    } catch (e) { setErr((e as Error).message) }
+    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
   const t = x.taxes
   if (!['land', 'house'].includes(x.kind) && !t.paid.length) return null
@@ -119,7 +121,7 @@ function Taxes({ settings, x, onChange }: { settings: Settings; x: Asset; onChan
           <label>Paid on<input type="date" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })} /></label>
           <label>Amount<input type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></label>
           <label>Receipt<input type="file" accept="image/*,application/pdf" onChange={(e) => setForm({ ...form, file: e.target.files?.[0] ?? null })} /></label>
-          <button className="primary small" disabled={!form.amount || !form.year} onClick={save}>Save</button>
+          <button className="primary small" disabled={busy || !form.amount || !form.year || !form.day} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
           <button className="ghost small" onClick={() => setForm(null)}>Cancel</button>
           {err && <span className="err">{err}</span>}
         </div>

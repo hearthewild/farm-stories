@@ -10,7 +10,7 @@ import {
   dayString, diaryDays, diaryEntries, diaryEntry, diaryStreak, dropDiary, getSetting, localStamp, starDiary, writeDiary,
   type DiaryEntry,
 } from './db'
-import { clean } from './sync'
+import { clean, keptFile } from './sync'
 import { chooseShots, dropFile, pendingShot, shoot, type Shot } from './lib/photos'
 import { readDraft, useDraft, writeDraft } from './lib/draft'
 import { useRefresh } from './lib/live'
@@ -117,7 +117,8 @@ function Photos({ e, computer, big, c }: { e: DiaryEntry; computer: { base: stri
   const size = big ? s.photoBig : s.photo
   return (
     <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-      {local.map((p) => <Image key={p.uid} source={{ uri: p.path }} style={size} />)}
+      {/* an app update moves the app's folder on an iPhone: keptFile finds the photo where it is now */}
+      {local.map((p) => <Image key={p.uid} source={{ uri: keptFile(p.path).uri }} style={size} />)}
       {remote.map((m) => computer
         ? <Image key={m.uid} source={{ uri: `${computer.base}/farm/media/${encodeURIComponent(m.name)}`, headers: { 'X-Farm-Code': computer.code } }} style={size} accessibilityLabel={m.caption ?? t('photo')} />
         : <View key={m.uid} style={[size, s.photoAway]}><Text style={s.faintSmall}>📷</Text></View>)}
@@ -250,7 +251,7 @@ function Editor({ entry, startDay, onDone, c }: { entry: DiaryEntry | null; star
         <ScrollView keyboardShouldPersistTaps="handled" horizontal style={{ flexGrow: 0 }} contentContainerStyle={[s.tools, { paddingBottom: 10 }]}>
           {[...kept, ...shots].map((p) => (
             <View key={p.uid}>
-              {p.kind === 'photo' ? <Image source={{ uri: p.path }} style={s.photo} /> : <View style={[s.photo, s.photoAway]}><Text style={s.faintSmall}>🎬</Text></View>}
+              {p.kind === 'photo' ? <Image source={{ uri: keptFile(p.path).uri }} style={s.photo} /> : <View style={[s.photo, s.photoAway]}><Text style={s.faintSmall}>🎬</Text></View>}
               <Pressable style={s.x} hitSlop={8} accessibilityLabel={t('photo_out')}
                 onPress={() => { if (shots.some((x) => x.uid === p.uid)) { dropFile(p.path); set((o) => ({ shots: o.shots.filter((x) => x.uid !== p.uid) })) } else set((o) => ({ drop: [...o.drop, p.uid] })) }}>
                 <Text style={{ color: '#fff', fontSize: 12 }}>✕</Text>

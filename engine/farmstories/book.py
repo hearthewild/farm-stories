@@ -21,6 +21,7 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import counts as _counts
 from . import ids as _ids
 
 ASSET_KINDS = ("land", "house", "building", "fence", "pump", "solar panels", "inverter", "battery", "water heater",
@@ -155,6 +156,16 @@ def _day(v: Any, name: str) -> Optional[str]:
     return s
 
 
+SAY = {"group_uid": "which animals", "batch_uid": "which batch", "from_uid": "where it comes from", "to_uid": "where it goes",
+       "item_uid": "which item in stock", "qty": "how much", "what": "what happened", "why": "what happened",
+       "first": "the first day", "last": "the last day"}
+
+
+def _say(k: str) -> str:
+    """A field's name as a person would say it, for "... is needed"."""
+    return SAY.get(k) or k.replace("_uid", "").replace("_", " ")
+
+
 def clean(kind: str, body: Dict[str, Any], old: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The fields of `body` this kind keeps, checked and turned into their types. Unknown keys go to attrs."""
     fields = _table(kind)["fields"]
@@ -162,7 +173,7 @@ def clean(kind: str, body: Dict[str, Any], old: Optional[Dict[str, Any]] = None)
     for k, (typ, req, choices) in fields.items():
         if k not in body:
             if old is None and req:
-                raise ValueError("%s is needed" % k.replace("_", " "))
+                raise ValueError("%s is needed" % _say(k))
             continue
         v = body[k]
         if typ == "day":
@@ -187,7 +198,7 @@ def clean(kind: str, body: Dict[str, Any], old: Optional[Dict[str, Any]] = None)
         else:
             v = None if v is None else str(v).strip() or None
         if req and v in (None, ""):
-            raise ValueError("%s is needed" % k.replace("_", " "))
+            raise ValueError("%s is needed" % _say(k))
         if choices and v not in (None, "") and v not in choices:
             raise ValueError("%s can be: %s" % (k.replace("_", " "), ", ".join(c for c in choices if c)))
         out[k] = v
@@ -249,13 +260,16 @@ def one(con: sqlite3.Connection, kind: str, uid: str) -> Optional[Dict[str, Any]
 def _expense(con: sqlite3.Connection, link: str, uid: str, line: Optional[Dict[str, Any]]) -> Optional[str]:
     """Keep the one bill that mirrors record `uid` (attrs[link] = uid) as `line`, or remove it when line is None."""
     from . import expenses as _ex
-    r = con.execute("SELECT uid FROM expenses WHERE deleted_at IS NULL AND json_extract(attrs, '$.%s')=?" % link, (uid,)).fetchone()
+    r = con.execute("SELECT uid, amount FROM expenses WHERE deleted_at IS NULL AND json_extract(attrs, '$.%s')=?" % link, (uid,)).fetchone()
     if line is None:
         if r:
             _ex.remove(con, r[0])
         return None
     line = dict(line, attrs=dict(line.get("attrs") or {}, **{link: uid}))
     if r:
+        # the farm's currency was changed since: the same amount is still the currency it was paid in
+        if r[1] is not None and abs(float(r[1]) - float(line["amount"])) < 0.005:
+            line.pop("currency", None)
         _ex.update(con, r[0], line, fetch=lambda *a: None)
         return r[0]
     return _ex.add(con, line, fetch=lambda *a: None)["uid"]
@@ -349,7 +363,7 @@ def _before_lot(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[s
             area, sp = con.execute("SELECT area_uid, species_uid FROM plantings WHERE uid=?", (ps[0],)).fetchone()
             if not d.get("area_uid") and not (old or {}).get("area_uid"):
                 d["area_uid"] = area
-            if not d.get("species_uid") and not (old or {}).get("species_uid"):
+            if not d.get("species_uid") and (not (old or {}).get("species_uid") or ps != lot_plants(old or {})):
                 d["species_uid"] = sp
     # dried: never heavier than when it was picked, and dried on a day after it was picked (today if not said)
     fresh = d["weight_kg"] if "weight_kg" in d else (old or {}).get("weight_kg")
@@ -374,7 +388,7 @@ def _before_lot(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[s
 def _before_batch(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[str, Any]]) -> None:
     if old is None:
         if not d.get("code"):
-            y = (d.get("started_on") or dt.date.today().isoformat())[:4]
+            y = (d.get("started_on") or _counts.today(con).isoformat())[:4]
             n = con.execute("SELECT count(*) FROM nursery_batches WHERE code LIKE ?", ("N%s-%%" % y,)).fetchone()[0]
             d["code"] = "N%s-%03d" % (y, n + 1)
         if d.get("alive_count") is None:
@@ -389,7 +403,16 @@ def _before_worker(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dic
     if "attrs" in d:
         d["attrs"] = json.dumps(a)
     new, was = d.get("day_wage"), (old or {}).get("day_wage")
-    if "day_wage" not in d or new is None or (was is not None and float(was) == float(new)):
+    if "day_wage" not in d or new is None:
+        return
+    if was is not None and float(was) == float(new):
+        # the same wage with a day: the day it began is being put right
+        rates = [dict(r) for r in (a.get("rates") or []) if isinstance(r, dict) and r.get("wage") is not None]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", since) and rates and since != (rates[-1].get("from") or ""):
+            if float(rates[-1]["wage"]) == float(new):
+                rates[-1]["from"] = since
+                a["rates"] = sorted([r for r in rates[:-1] if (r.get("from") or "") < since], key=lambda r: r.get("from") or "") + [rates[-1]]
+                d["attrs"] = json.dumps(a)
         return
     from . import counts as _c
     ok = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", since))
@@ -403,7 +426,10 @@ def _before_worker(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dic
 
 
 def wage_on(w: Dict[str, Any], day: Optional[str]) -> Optional[float]:
-    """The day wage agreed for `day`: the latest kept rate that began on or before it, else the day wage."""
+    """The day wage agreed for `day`: the latest kept rate that began on or before it, else the day wage. None once
+    the day wage is taken away."""
+    if w.get("day_wage") is None:
+        return None
     rates = [r for r in ((w.get("attrs") or {}).get("rates") or []) if isinstance(r, dict) and r.get("wage") is not None]
     if day and rates:
         before = [r for r in rates if (r.get("from") or "") <= day]
@@ -445,8 +471,10 @@ def _before_work(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[
         odays = float(old.get("days") or (float(old["hours"]) / 8 if old.get("hours") else 1))
         if orate is not None and abs(float(old["wage"]) - orate * odays) < 0.01:
             m["wage"] = d["wage"] = None
-    # an empty Paid box (the desktop sends null, the phone leaves it out) means: their day wage × the days
-    if m.get("worker_uid") and m.get("wage") in (None, ""):
+    # an empty Paid box (the desktop sends null, the phone leaves it out) means: their day wage × the days. A day saved
+    # without pay stays so when something else about it changes, such as ticking Paid.
+    moved = old is None or any(k in d and d[k] != old.get(k) for k in ("wage", "days", "hours", "worker_uid", "day"))
+    if moved and m.get("worker_uid") and m.get("wage") in (None, ""):
         w = one(con, "workers", m["worker_uid"]) or {}
         rate = wage_on(w, m.get("day"))                 # the wage agreed on that day, not today's: a late entry pays right
         if rate is not None:
@@ -506,7 +534,7 @@ def _after_group(con: sqlite3.Connection, g: Dict[str, Any]) -> None:
 def _before_compost(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[str, Any]]) -> None:
     if old is None:
         if not d.get("code"):
-            y = (d.get("started_on") or dt.date.today().isoformat())[:4]
+            y = (d.get("started_on") or _counts.today(con).isoformat())[:4]
             n = con.execute("SELECT count(*) FROM compost_batches WHERE code LIKE ?", ("C%s-%%" % y,)).fetchone()[0]
             d["code"] = "C%s-%03d" % (y, n + 1)
         d.setdefault("status", "making")
@@ -515,7 +543,7 @@ def _before_compost(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Di
 
 def _after_compost(con: sqlite3.Connection, b: Dict[str, Any]) -> None:
     made = b.get("stock_uid") and b.get("volume") and b.get("status") in ("ready", "used")
-    _stock_move(con, b["uid"], {"item_uid": b["stock_uid"], "day": b.get("ready_on") or b.get("started_on") or dt.date.today().isoformat(),
+    _stock_move(con, b["uid"], {"item_uid": b["stock_uid"], "day": b.get("ready_on") or b.get("started_on") or _counts.today(con).isoformat(),
                                 "qty": b["volume"], "why": "made", "notes": "Batch %s" % b.get("code")} if made else None)
 
 
@@ -597,6 +625,10 @@ def remove(con: sqlite3.Connection, kind: str, uid: str) -> Dict[str, Any]:
         _expense(con, GONE[kind][0], uid, None)
     if kind in MIRRORED_MOVES:
         _stock_move(con, uid, None)
+    if kind == "compost_batches":      # its work goes with it, and what that work took from the stock comes back
+        for (log,) in con.execute("SELECT uid FROM compost_logs WHERE batch_uid=? AND deleted_at IS NULL", (uid,)).fetchall():
+            con.execute("UPDATE compost_logs SET deleted_at=?, updated_at=? WHERE uid=?", (now, now, log))
+            _stock_move(con, log, None)
     if kind == "stock_items":
         con.execute("UPDATE stock_moves SET deleted_at=?, updated_at=? WHERE item_uid=? AND deleted_at IS NULL", (now, now, uid))
     con.commit()

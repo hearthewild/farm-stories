@@ -56,8 +56,11 @@ ORGANIC = ("certified", "allowed", "not_allowed", "unsure", "")
 # costs; the cost-and-profit page spreads it over the years instead (book.KINDS assets.life_years).
 CAPITAL_CATEGORIES = {"Machinery and buildings", "Land"}
 # Kept in attrs and given back on each line: the block and crop a line was for, and the record it mirrors.
-LINKS = ("area_uid", "crop", "asset_uid", "work_uid", "stock_uid", "unpaid", "group_uid", "cost_of", "date_unsure",
-         "tax_of", "tax_year", "tax_kind", "receipt_docs")
+LINKS = ("area_uid", "areas", "crop", "asset_uid", "work_uid", "stock_uid", "unpaid", "group_uid", "cost_of", "date_unsure",
+         "tax_of", "tax_year", "tax_kind", "receipt_docs", "animal_event_uid", "group_uid_bought")
+# Bills another register makes and keeps in step: the link, its table, and the page where the numbers are changed.
+MADE_BY = (("work_uid", "work_days", "Work and labour"), ("asset_uid", "assets", "Machines and buildings"),
+           ("animal_event_uid", "animal_events", "Animals"), ("group_uid_bought", "animal_groups", "Animals"))
 # What a bill was for, so Nature's invoice can price the work wild helpers do (kept in attrs).
 TASKS = ("spray", "rat control", "weeding", "planting", "harvest", "pollination", "other", "")
 
@@ -131,6 +134,7 @@ def _row(con: sqlite3.Connection, r: sqlite3.Row, base: Optional[str] = None) ->
     d["rate"], d["rate_to"], d["task"] = attrs.get("rate"), attrs.get("rate_to"), attrs.get("task")
     for k in LINKS:
         d[k] = attrs.get(k)
+    d["made_by"] = made_by(con, d)
     d["amount_base"] = _cur.to_base(con, d["amount"], d["currency"], d["day"], attrs, base)
     d["input"] = d["kind"] == "expense" and (d["category"] in INPUT_CATEGORIES)
     d["flag"] = _check(d) if d["kind"] == "expense" else None
@@ -138,6 +142,44 @@ def _row(con: sqlite3.Connection, r: sqlite3.Row, base: Optional[str] = None) ->
                      for m in con.execute("SELECT uid, path, kind, caption FROM media WHERE event_uid=? AND deleted_at IS NULL "
                                           "ORDER BY created_at", (d["uid"],))]
     return d
+
+
+def made_by(con: sqlite3.Connection, d: Dict[str, Any]) -> Optional[str]:
+    """The page whose record keeps this bill, while that record is there: the next save there would undo a change here."""
+    for link, table, page in MADE_BY:
+        if not d.get(link) or (link == "asset_uid" and d.get("category") not in CAPITAL_CATEGORIES):
+            continue           # a repair hangs on a machine too, but is a bill of its own
+        if con.execute("SELECT 1 FROM %s WHERE uid=? AND deleted_at IS NULL" % table, (d[link],)).fetchone():
+            return page
+    return None
+
+
+def farmer_update(con: sqlite3.Connection, uid: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """A bill changed by hand. One that another register makes keeps that register's day and amount."""
+    r = _one(con, uid)
+    if r:
+        page, was = made_by(con, dict(json.loads(r["attrs"] or "{}"), category=r["category"])), dict(r)
+        con.row_factory = None
+        if page:
+            for k in ("day", "kind", "amount", "currency", "category"):
+                if k not in body:
+                    continue
+                try:
+                    same = abs(float(body[k]) - float(was[k])) < 0.005 if k == "amount" else body[k] == was[k]
+                except (TypeError, ValueError):
+                    same = False
+                if not same:
+                    raise ValueError("this bill comes from %s: change it there" % page)
+    return update(con, uid, body)
+
+
+def farmer_remove(con: sqlite3.Connection, uid: str) -> Dict[str, Any]:
+    r = _one(con, uid)
+    page = made_by(con, dict(json.loads(r["attrs"] or "{}"), category=r["category"])) if r else None
+    con.row_factory = None
+    if page:
+        raise ValueError("this bill comes from %s: delete it there" % page)
+    return remove(con, uid)
 
 
 def _one(con: sqlite3.Connection, uid: str) -> Optional[sqlite3.Row]:
@@ -313,6 +355,13 @@ FACT_KEYS = ("acres", "sprays", "skip", "crop", "handDays", "seedlings", "survey
 # and winter bird counts) and sapling figures follow Sneha Thapliyal's review (Dec 2026).
 STARTER = {"acres": 2, "sprays": 6, "skip": 2, "crop": 6, "handDays": 10, "seedlings": 40, "survey": 50000, "upkeep": 50,
            "chem": 1500, "labour": 600, "rat": 300, "harvest": 80000, "wage": 500, "sapling": 200}
+RUPEES = ("survey", "upkeep", "chem", "labour", "rat", "harvest", "wage", "sapling")    # prices, not counts
+
+
+def starter(con: sqlite3.Connection) -> Dict[str, float]:
+    """The starter values. Their prices are India's, in rupees: for a farm that counts in other money they say nothing
+    (80,000 dollars an acre), so there they start at 0 until the farmer or the bills give one."""
+    return STARTER if _cur.settings(con)["base"] == "INR" else {k: 0 if k in RUPEES else v for k, v in STARTER.items()}
 SELF_SOWN = re.compile(r"self[- ]?sown|volunteer|came up (by )?(it|them)sel(f|ves)|on its own|wildling|natural(ly)? (regen|seeded)|bird[- ]sown|sown by birds", re.I)
 SPRAY = re.compile(r"spray|pesticide|insecticide|fungicide|herbicide|weedicide", re.I)
 
@@ -364,8 +413,10 @@ def farm_costs(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str
     any (in the base currency), else the farmer's starter values. Each says where it came from."""
     today = today or dt.date.today().isoformat()
     first = (dt.date.fromisoformat(today) - dt.timedelta(days=365)).isoformat()
-    saved = _facts(con)
-    facts = {k: saved.get(k, STARTER[k]) for k in FACT_KEYS}
+    start = starter(con)
+    # a rupee starter value an older app saved along with another number is still only the starter
+    saved = {k: v for k, v in _facts(con).items() if not (k in RUPEES and v == STARTER[k] and start[k] == 0)}
+    facts = {k: saved.get(k, start[k]) for k in FACT_KEYS}
     rec = records(con, today)
     # what the records give wins over a typed or starter guess
     for k in ("acres", "seedlings"):
@@ -389,7 +440,7 @@ def farm_costs(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str
     def one(key: str, xs: List[Dict[str, Any]], value: Optional[float], how: str) -> Dict[str, Any]:
         if xs and value is not None:
             return {"value": round(value, 2), "bills": len(xs), "from": "books", "how": how}
-        return {"value": saved.get(key, STARTER[key]), "bills": 0, "from": "starter" if key not in saved else "typed",
+        return {"value": saved.get(key, start[key]), "bills": 0, "from": "starter" if key not in saved else "typed",
                 "how": how}
 
     costs = {
@@ -405,7 +456,7 @@ def farm_costs(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str
                        "saplings and seedlings bought: amount ÷ how many"),
     }
     return {"facts": facts, "costs": costs, "records": rec, "typed": sorted(k for k in saved if k in FACT_KEYS),
-            "first": first, "last": today, "starter": STARTER,
+            "first": first, "last": today, "starter": start,
             "numbers": {**facts, **{k: v["value"] for k, v in costs.items()}}}
 
 

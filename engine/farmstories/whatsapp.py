@@ -395,12 +395,12 @@ def handle(con: sqlite3.Connection, m: Dict[str, Any], meta: Meta, hear=None, as
     if person.get("can") != "all":     # a worker may tell the farm what happened, not switch things
         sw = [i for i, d in enumerate(r["messages"][-1]["drafts"]) if d["kind"] == "switch"]
         if sw:
-            r = _talk.save(con, -1, which=sw, who=who, drop=True)
+            r = _talk.save(con, r["messages"][-1]["id"], which=sw, who=who, drop=True)
     last = r["messages"][-1]
     drafts = [d for d in last["drafts"] if d["state"] == "draft"]
     said = ('🎙️ "%s"\n\n' % text[:300]) if heard else ""
     if drafts:
-        idx = len(r["messages"]) - 1
+        idx = last["id"]          # the message's own id: an old button never saves another message's drafts
         body = "%s%s\n\n%s" % (said, last["text"], "\n".join("• " + d["line"] for d in drafts))
         meta.buttons(sender, body, [("save:%d" % idx, "Save"), ("drop:%d" % idx, "Don't save")])
         return "drafted %d" % len(drafts)
@@ -410,6 +410,8 @@ def handle(con: sqlite3.Connection, m: Dict[str, Any], meta: Meta, hear=None, as
 
 def _answer_saved(con: sqlite3.Connection, meta: Meta, sender: str, who: str, by: str, idx: int, drop: bool,
                   can: Optional[str], lock: Any = None, trusted: bool = False) -> str:
+    """Save or drop the drafts of the message with id `idx`. Buttons sent before messages had ids carry the message's
+    place then; talk.named gives it that id while the place can't have moved, and otherwise nothing is found."""
     lock = lock or contextlib.nullcontext()
     from . import approvals as _approvals, talk as _talk
     held = None
@@ -417,11 +419,14 @@ def _answer_saved(con: sqlite3.Connection, meta: Meta, sender: str, who: str, by
         held = lambda d: _approvals.hold_draft(con, d, "wa:" + _digits(sender), by)   # noqa: E731
     try:
         with lock:
-            _talk.save(con, idx, who=who, by=by, drop=drop, hold=held)
+            at = next((i for i, m in enumerate(_talk.history(con, who)) if m["id"] == idx), None)
+            if at is None:
+                raise KeyError(idx)
+            past = _talk.save(con, at, who=who, by=by, drop=drop, hold=held)["messages"]
     except KeyError:
-        meta.text(sender, "That's no longer waiting.")
+        meta.text(sender, "That message is too old to save from its button, so nothing was saved. Please say it again.")
         return "gone"
-    ds = _talk.history(con, who)[idx].get("drafts") or []
+    ds = next((m for m in past if m["id"] == idx), {}).get("drafts") or []
     if drop:
         meta.text(sender, "Okay, not saved.")
         return "dropped"
@@ -466,9 +471,11 @@ def receive(sync: Any, raw: bytes, signature: str) -> int:
             try:
                 c = sync._con()
                 try:
-                    handle(c, m, Meta(c, note=note), lock=sync.lock)   # the AI is asked without holding the farm's lock
+                    did = handle(c, m, Meta(c, note=note), lock=sync.lock)   # the AI is asked without holding the farm's lock
                 finally:
                     c.close()
+                if did.startswith("saved"):
+                    sync.read_waiting()      # a note saved here is a journal entry: read like any other
             except Exception as ex:  # noqa: BLE001 - one bad message never stops the others
                 note("engine", "Farm Stories couldn't answer a message: %s" % ex)
     threading.Thread(target=work, daemon=True).start()

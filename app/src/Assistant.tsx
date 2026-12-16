@@ -54,11 +54,14 @@ export function AssistantPanel({ settings, onChanged, onClose, model }: { settin
     if (!t.trim() || busy) return
     setBusy(true); setErr(''); setText('')
     setMsgs((m) => [...m, { role: 'farmer', text: t, at: new Date().toISOString() }])
-    try { setMsgs((await sendChat(settings, t)).messages) } catch (e) { setErr((e as Error).message) }
+    try { setMsgs((await sendChat(settings, t)).messages) }
+    catch (e) { setErr((e as Error).message); setText(t); setMsgs((m) => m.slice(0, -1)) }   // not sent: back in the box
     setBusy(false)
   }
   const answer = async (mi: number, pi: number, yes: boolean) => {
-    try { setMsgs((await answerProposal(settings, mi, pi, yes)).messages); if (yes) onChanged() } catch (e) { setErr((e as Error).message) }
+    if (busy) return
+    const id = msgs[mi].id ?? mi   // its own id: its place in the list can change
+    try { setMsgs((await answerProposal(settings, id, pi, yes)).messages); setErr(''); if (yes) onChanged() } catch (e) { setErr((e as Error).message) }
   }
   return (
     <section className="fcard asst">
@@ -75,8 +78,8 @@ export function AssistantPanel({ settings, onChanged, onClose, model }: { settin
               <div key={pi} className={`asst-prop ${p.state}`}>
                 <span className="asst-ico">{ICON[p.action]}</span>
                 <div><b>{VERB[p.action]}: {p.title}</b>{p.due && <small> · {nice(p.due)}</small>}<small className="asst-why">{p.why}</small></div>
-                {p.state === 'proposed' ? <span className="asst-btns"><button className="wc-btn" onClick={() => answer(mi, pi, true)}>Accept</button>
-                  <button className="wc-btn off" onClick={() => answer(mi, pi, false)}>No</button></span>
+                {p.state === 'proposed' ? <span className="asst-btns"><button className="wc-btn" disabled={busy} onClick={() => answer(mi, pi, true)}>Accept</button>
+                  <button className="wc-btn off" disabled={busy} onClick={() => answer(mi, pi, false)}>No</button></span>
                   : <em>{p.state === 'accepted' ? 'Done ✓' : 'Turned down'}</em>}
               </div>
             ))}

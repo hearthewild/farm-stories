@@ -106,6 +106,12 @@ def _months(a: str, b: dt.date) -> int:
     return (b.year - d.year) * 12 + b.month - d.month - (1 if b.day < d.day else 0)
 
 
+def _say(day: str) -> str:
+    """"2021-06-01" as people write it: "1 June 2021"."""
+    d = dt.date.fromisoformat(day[:10])
+    return "%d %s" % (d.day, d.strftime("%B %Y"))
+
+
 def _add_months(a: str, n: int) -> str:
     d = dt.date.fromisoformat(a[:10])
     y, m = divmod(d.month - 1 + n, 12)
@@ -122,7 +128,11 @@ def flags(con: sqlite3.Connection, since: str = "") -> List[Dict[str, Any]]:
             "SELECT uid, at, text FROM journal WHERE deleted_at IS NULL AND kind IS NULL AND at >= ?", (since,))]
     except sqlite3.OperationalError:
         pass
+    from .inspection import own_steps
+    own = own_steps()     # the app's own to-dos, ticked off: "what was done about: chemical fertiliser" is the cure
     for uid, at, kind, text in rows:
+        if kind == "work" and (text or "").strip() in own:
+            continue
         low = " %s " % (text or "").lower()
         for word, what in PROHIBITED:
             if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(word), low):
@@ -176,14 +186,14 @@ def _auto(std: str, key: str, cert: Dict[str, Any], facts: Dict[str, Any], hits:
         return {"status": "done" if done >= need else "going",
                 "says": "%d of %d months since %s %s. Perennials complete %s; annual crops %s (the Regional Council can "
                         "shorten it). Change the start under Dates and status." % (
-                            min(done, need), need, whence, start[:10], due, annual),
+                            min(done, need), need, whence, _say(start), _say(due), _say(annual)),
                 "progress": min(1, done / need), "due": due, "start": start[:10]}
     if key == "inputs":
         recent = [h for h in hits if not start or h["at"] >= start[:10]]
         if recent:
             return {"status": "warn", "says": "%d note%s mention%s an input organic rules do not allow. Check them below." % (
                 len(recent), "" if len(recent) == 1 else "s", "s" if len(recent) == 1 else "")}
-        return {"status": "done", "says": "No prohibited inputs in the farm's records%s." % (" since %s" % start[:10] if start else "")}
+        return {"status": "done", "says": "No prohibited inputs in the farm's records%s." % (" since %s" % _say(start) if start else "")}
     if key == "diary":
         m = facts["diary_months"]
         return {"status": "done" if m >= 10 else "going" if m else "todo",
@@ -265,16 +275,19 @@ def overview(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, 
 
 
 def mark(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
-    """The farmer's own mark on an item: done, todo, going or auto (let the farm's records answer again)."""
+    """The farmer's own mark on an item: done, todo, going or auto (let the farm's records answer again). Notes and
+    evidence change only when they are given: marking a step never throws away what was written about it."""
     cert, key, status = str(body.get("cert") or ""), str(body.get("key") or ""), str(body.get("status") or "")
     if status not in ("done", "todo", "going", "auto", "na"):
         raise ValueError("status is done, going, todo, na or auto")
     if not con.execute("SELECT 1 FROM certifications WHERE uid=? AND deleted_at IS NULL", (cert,)).fetchone():
         raise ValueError("no such certification")
     now = _now()
-    row = con.execute("SELECT uid FROM cert_items WHERE cert_uid=? AND item_key=? AND deleted_at IS NULL", (cert, key)).fetchone()
-    vals = (status, str(body.get("evidence") or "")[:500] or None, str(body.get("notes") or "")[:2000] or None,
-            dt.date.today().isoformat(), now)
+    row = con.execute("SELECT uid, evidence, notes FROM cert_items WHERE cert_uid=? AND item_key=? AND deleted_at IS NULL",
+                      (cert, key)).fetchone()
+    evidence = str(body["evidence"] or "")[:500] or None if "evidence" in body else row and row[1]
+    notes = str(body["notes"] or "")[:2000] or None if "notes" in body else row and row[2]
+    vals = (status, evidence, notes, dt.date.today().isoformat(), now)
     if row:
         con.execute("UPDATE cert_items SET status=?, evidence=?, notes=?, checked_on=?, updated_at=? WHERE uid=?", vals + (row[0],))
     else:
@@ -289,7 +302,7 @@ def set_cert(con: sqlite3.Connection, body: Dict[str, Any]) -> Dict[str, Any]:
     uid = str(body.get("uid") or "")
     if not con.execute("SELECT 1 FROM certifications WHERE uid=? AND deleted_at IS NULL", (uid,)).fetchone():
         raise ValueError("no such certification")
-    date = lambda v: (str(v)[:10] if v and re.match(r"^\d{4}-\d{2}-\d{2}$", str(v)[:10]) else None)  # noqa: E731
+    from .docs import _date as date
     sets, vals = [], []
     for k in ("status", "body", "number", "notes"):
         if k in body:

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { computerCode, copyState, getAbout, type CopyState, type FarmAbout, type Settings } from './farm'
 import { AboutCard } from './Board'
 import { useMoney } from './lib/money'
+import { MORE } from './lib/currency'
 import { CHOICES, getUnits, IMPERIAL, METRIC, setUnits, type Units } from './lib/units'
 import { LocationBox } from './Location'
 import { MailSettingsBox } from './Mail'
@@ -173,10 +174,10 @@ function MoneyCard({ settings }: { settings: Settings }) {
   const [cur, setCur] = useState<{ base: string; display: string } | null>(null)
   const [msg, setMsg] = useState('')
   const c = cur ?? { base: mo.base, display: mo.display }
-  const list = [...new Set([c.base, c.display, ...(mo.currencies.length ? mo.currencies : ['INR', 'USD', 'EUR', 'GBP', 'AUD'])])]
+  const list = [...new Set([c.base, c.display, ...(mo.currencies.length ? mo.currencies : ['INR', 'USD', 'EUR', 'GBP', 'AUD']), ...MORE])]
   return (
     <>
-      <p className="hint">The books are kept in the base currency; each bill is turned into it at the rate of its own day, so totals stay right if you change it later. Screens show the display currency at today's rate (European Central Bank).</p>
+      <p className="hint">The books are kept in the base currency; each bill is turned into it at the rate of its own day, so bills stay right if you change it later. Wages, machine costs, stock and budgets are plain numbers: they are read as the base currency, so type them again after a change. Screens show the display currency at today's rate (European Central Bank).</p>
       <div className="set-grid">
         <label>Base currency<select value={c.base} onChange={(e) => setCur({ ...c, base: e.target.value })}>{list.map((x) => <option key={x}>{x}</option>)}</select></label>
         <label>Show money in<select value={c.display} onChange={(e) => setCur({ ...c, display: e.target.value })}>{list.map((x) => <option key={x}>{x}</option>)}</select></label>

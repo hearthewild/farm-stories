@@ -52,6 +52,34 @@ def _parse_tz(v: str) -> Optional[int]:
         return None
 
 
+_clock_is_farms = False
+
+
+def use_farm_clock(con: sqlite3.Connection, again: bool = False) -> None:
+    """This program's own clock shows the farm's time from here on, so "today" is the farm's day everywhere. A server's
+    clock is usually UTC: until 5:30 in the morning it would still be yesterday in India. On Windows, which can't be
+    told, it stays the computer's own. `again`: the farm's zone was changed; only in a program that has its clock."""
+    import os
+    import time
+    global _clock_is_farms
+    if not hasattr(time, "tzset") or (again and not _clock_is_farms):
+        return
+    name = ""
+    for k in TZ_KEYS:
+        r = con.execute("SELECT value FROM farm_meta WHERE key=?", (k,)).fetchone()
+        if r and r[0]:
+            name = str(r[0]).strip().strip('"')
+            break
+    if not name and time.strftime("%z") != "+0000":
+        return                   # no zone was ever said: the farmer's own computer knows better than a guess
+    if not (re.fullmatch(r"[A-Za-z]+(/[A-Za-z0-9_+-]+)+", name) and os.path.exists("/usr/share/zoneinfo/" + name)):
+        m = tz_minutes(con)      # as TZ wants it: its sign is the other way round
+        name = "<%s>%s%02d:%02d" % (offset_text(con).replace(":", ""), "-" if m >= 0 else "+", abs(m) // 60, abs(m) % 60)
+    os.environ["TZ"] = name
+    time.tzset()
+    _clock_is_farms = True
+
+
 def farm_tz(con: Optional[sqlite3.Connection] = None) -> dt.timezone:
     return dt.timezone(dt.timedelta(minutes=tz_minutes(con)))
 

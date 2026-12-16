@@ -34,7 +34,15 @@ function base(s: Settings): string {
   return a
 }
 
+/** A save the farm didn't take. When no page says so itself, App shows it on a card: a change never fails in silence. */
+export class NotSaved extends Error {}
+
 async function call<T>(s: Settings, path: string, init: RequestInit = {}): Promise<T> {
+  if (!init.method || init.method.toUpperCase() === 'GET') return callOnce<T>(s, path, init)
+  try { return await callOnce<T>(s, path, init) } catch (e) { throw new NotSaved((e as Error).message) }
+}
+
+async function callOnce<T>(s: Settings, path: string, init: RequestInit): Promise<T> {
   let r: Response | null = null
   // A read that can't reach the farm is asked again for a few seconds: the engine may be starting or restarting (as when
   // the app opens), and a page that gave up at once would stay empty. Saves are never sent twice.
@@ -828,7 +836,7 @@ export const switchControl = (s: Settings, spot: string, on: boolean, minutes?: 
 
 // ---------------------------------------------------------------- the farm assistant (talk.py) and WhatsApp (whatsapp.py)
 export type TalkDraft = { kind: 'note' | 'expense' | 'work' | 'harvest' | 'done' | 'switch'; line: string; state: 'draft' | 'saved' | 'held' | 'dropped' | 'failed'; error?: string }
-export type TalkMessage = { role: 'person' | 'assistant'; text: string; at: string; by?: string; heard?: { lang: string | null; by: string }; drafts?: TalkDraft[]; model?: string }
+export type TalkMessage = { id?: number; role: 'person' | 'assistant'; text: string; at: string; by?: string; heard?: { lang: string | null; by: string }; drafts?: TalkDraft[]; model?: string }
 export type SpeechState = { sarvam: boolean; last4: string; local: boolean; chosen: 'auto' | 'sarvam' | 'local'; uses: 'sarvam' | 'local' | null }
 export type TalkState = { on: boolean; speech: SpeechState; messages: TalkMessage[] }
 export type WhatsAppProblem = { code: number | string; title: string; at: string; hint: string }

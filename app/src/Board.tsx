@@ -229,7 +229,7 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
   const [err, setErr] = useState('')
   const [mineNext, setMineNext] = useState(own)
   useEffect(() => setMineNext(own), [own])
-  const save = (next: Card[] | null, mine = mineNext) => onSave(next, mine).then(() => setErr('')).catch((e: Error) => setErr(e.message))
+  const save = (next: Card[] | null, mine = mineNext) => onSave(next, mine).then(() => { setErr(''); return true }).catch((e: Error) => { setErr(e.message); return false })
   const move = (i: number, to: number) => {
     if (to < 0 || to >= cards.length || to === i) return
     const next = [...cards]; const [c] = next.splice(i, 1); next.splice(to, 0, c); void save(next)
@@ -266,7 +266,9 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
             </select>
           )}
           {!noOwn && <label className="bd-check" title="Keep this arrangement on this computer only; other devices keep the farm's">
-            <input type="checkbox" checked={mineNext} onChange={(e) => { setMineNext(e.target.checked); void save(e.target.checked ? cards : null, e.target.checked) }} /> Only on this computer
+            <input type="checkbox" checked={mineNext} onChange={(e) => { const mine = e.target.checked; setMineNext(mine)
+              // unticked: only this computer's own arrangement goes, never the farm's (own stays true)
+              void save(mine ? cards : null, true).then((ok) => { if (!ok) setMineNext(!mine) }) }} /> Only on this computer
           </label>}
           {!mineNext && farmSet && <button className="link" onClick={async () => { if (await ask('Go back to the dashboard as it came, for every computer and phone?', 'Go back')) void save(null, false) }}>Back to the built-in layout</button>}
           {extraTools}
@@ -303,7 +305,7 @@ export function Board({ settings, cards, builtins, about, onAbout, stamp, own, f
         <CardEditor settings={settings} list={list} card={editing.card} onClose={() => setEditing(null)}
           onSave={(c) => {
             const next = editing.at == null ? [...cards, c] : cards.map((x, j) => (j === editing.at ? c : x))
-            return save(next).then(() => setEditing(null))
+            return onSave(next, mineNext).then(() => { setErr(''); setEditing(null) })      // not saved: the editor stays open and says so
           }} />
       )}
     </div>
@@ -315,6 +317,7 @@ export function CardEditor({ settings, list, card, onSave, onClose, kinds = ['ch
   settings: Settings; list: SeriesList; card: Card; onSave: (c: Card) => Promise<unknown> | void; onClose: () => void; kinds?: CardKind[]
 }) {
   const [c, setC] = useState<Card>({ ...card, uid: card.uid || crypto.randomUUID().replace(/-/g, '') })
+  const [err, setErr] = useState('')
   const [pick, setPick] = useState(!(card.series?.length) && card.kind !== 'note' && card.kind !== 'heading')
   const [find, setFind] = useState('')
   const [custom, setCustom] = useState(!!(card.from || card.to))
@@ -431,9 +434,10 @@ export function CardEditor({ settings, list, card, onSave, onClose, kinds = ['ch
             ) : <p className="hint">{text ? 'Write something first.' : 'Choose what to show, and it appears here.'}</p>}
           </div>
         </div>
+        {err && <p className="err">{err}</p>}
         <div className="row bd-ed-actions">
           <button className="primary" disabled={!ok || (c.kind === 'chart' && ser.some((s) => list.series.find((x) => x.key === s.key)?.by.includes('plant') && !s.filters?.plant && s.key === 'plants.height'))}
-            onClick={() => void onSave(c)}>{card.uid ? 'Save' : 'Add it'}</button>
+            onClick={() => { setErr(''); void Promise.resolve(onSave(c)).catch((e: Error) => setErr(`Not saved: ${e.message}`)) }}>{card.uid ? 'Save' : 'Add it'}</button>
           <button className="ghost" onClick={onClose}>Cancel</button>
         </div>
       </article>

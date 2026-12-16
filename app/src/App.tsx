@@ -1,5 +1,6 @@
 import { serveCommand } from './lib/paths'
-import { AskHost } from './lib/ask'
+import { ask, AskHost } from './lib/ask'
+import { startMoney } from './lib/money'
 import { SettingsPanel } from './Settings'
 import { FarmSwitch } from './FarmSwitch'
 import { WhereFarm } from './WhereFarm'
@@ -24,7 +25,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { RecentChanges, UndoHost } from './Changes'
 import { isNews, type Stamp } from './lib/news'
 import { getUnits, said, unitsChosen } from './lib/units'
-import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, saveLocation, saveSettings, shareLength, type Settings, type ShapeRef } from './farm'
+import { answerItem, editPlant, farmStamp, getLocation, giveNames, loadFarm, loadSettings, localZone, nameIdeas, NotSaved, saveLocation, saveSettings, shareLength, type Settings, type ShapeRef } from './farm'
 import { Home } from './Home'
 import { JournalView } from './Journal'
 import { Nature } from './Nature'
@@ -161,7 +162,17 @@ export default function App() {
   useEffect(() => {
     if (!live || !hasHost()) return
     getLocation(settings).then((l) => { const z = localZone(); if (!l.timezone && z) return saveLocation(settings, { timezone: z }) }).catch(() => {})
+    startMoney(settings, localZone()).catch(() => {})
   }, [live, settings])
+  // a change the farm didn't take, on a page that has no words for it: say so here, never leave it looking saved
+  useEffect(() => {
+    const on = (e: PromiseRejectionEvent) => {
+      if (!(e.reason instanceof NotSaved)) return
+      e.preventDefault(); void ask(`That was not saved. ${e.reason.message}`, 'OK')
+    }
+    window.addEventListener('unhandledrejection', on)
+    return () => window.removeEventListener('unhandledrejection', on)
+  }, [])
   const [host, setHost] = useState<FarmHost | null>(null)
   const [opening, setOpening] = useState('')
   const [hostTick, setHostTick] = useState(0)
@@ -656,7 +667,7 @@ export default function App() {
             {!p && (
               <div className="empty">
                 <p className="quote">Click a tree or vine on the map to read its story.</p>
-                <p className="hint">{stats.unnamed} plants are still waiting for a name.</p>
+                <p className="hint">{stats.unnamed === 1 ? '1 plant is' : `${stats.unnamed} plants are`} still waiting for a name.</p>
               </div>
             )}
             {p && selected && (

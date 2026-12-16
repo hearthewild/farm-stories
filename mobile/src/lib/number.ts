@@ -5,11 +5,21 @@ const digit = (ch: string) => String((ch.charCodeAt(0) - 6) % 16)   // each scri
 
 export const plainDigits = (t: string) => t.replace(LOCAL, digit)
 
+const bare = (typed: string) => plainDigits(typed).replace(/[₹$€£¥₱₫₦\s]/g, '').replace(/^(rs\.?|[a-z]{3})(?=\d)/i, '')
+
 export function readNumber(typed: string): number | null {
-  const t = plainDigits(typed).replace(/[₹$€£¥₱₫₦\s]/g, '').replace(/^(rs\.?|[a-z]{3})(?=\d)/i, '')
+  const t = bare(typed)
+  if (/^0,\d+$/.test(t)) return parseFloat(t.replace(',', '.'))                                   // 0,125: nothing is grouped after a 0
   if (/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t)) return parseFloat(t.replace(/,/g, ''))      // grouped: 1,250 · 1,20,000
   if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(t)) return parseFloat(t.replace(/\./g, '').replace(',', '.'))  // 1.250,50 as in Europe
+  if (/^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(t)) return parseFloat(t.replace(/\./g, ''))              // 1.250.000
   if (/^\d+,\d{1,2}$/.test(t)) return parseFloat(t.replace(',', '.'))                             // 2,5 kilos
   if (/^(\d+\.?\d*|\.\d+)$/.test(t)) return parseFloat(t)
   return null
+}
+
+/** A sum of money. Nobody writes a thousandth of a rupee or a euro, so here 1.250 is 1250 (in kilos it is 1.25). */
+export function readMoney(typed: string): number | null {
+  const t = bare(typed)
+  return /^[1-9]\d{0,2}\.\d{3}$/.test(t) ? parseFloat(t.replace('.', '')) : readNumber(typed)
 }

@@ -49,7 +49,12 @@ def _now() -> str:
 
 def _date(v: Any) -> Optional[str]:
     v = str(v or "")[:10]
-    return v if re.match(r"^\d{4}-\d{2}-\d{2}$", v) else None
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+        return None
+    try:
+        return dt.date.fromisoformat(v).isoformat()
+    except ValueError:      # a day that isn't there, like 31 June, misread from a paper
+        return None
 
 
 def _row(r: tuple) -> Dict[str, Any]:

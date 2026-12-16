@@ -8,6 +8,8 @@ import { usePalette, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { Badge, Bar, Hero, HeroButton, Rise } from '../ui/look'
 import { fetchGlance, keepGlance, keptGlance, type Glance, type PhoneCard } from '../lib/glance'
+import { readingAge, STILL_NOW } from '../lib/weatherNow.ts'
+import { today } from '../ui/formBits'
 import { BoardCard } from './BoardCard'
 import { isLive, pairing, useLive, useRefresh } from '../lib/live'
 import { call } from '../sync'
@@ -33,9 +35,10 @@ const ago = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
   return m < 2 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
+const ageNow = (g: Glance) => readingAge(g.weather?.now?.age_min, g.at, Date.now())
 const dayWord = (d: string | null) => {
   if (!d) return ''
-  const t = new Date().toISOString().slice(0, 10)
+  const t = today()
   if (d === t) return 'today'
   if (d < t) return 'late'
   return new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' })
@@ -80,6 +83,7 @@ export function FarmScreen() {
   }
   const stamp = live && fresh ? '● Live from your computer' : `As of your last sync, ${ago(g.at)}`
   const w = g.weather
+  const age = ageNow(g)      // of the weather, in minutes: an old "now" isn't said, nor the next day's weather once that day is over
   const crops = g.harvests?.by_crop.filter((x) => x.kg > 0) ?? []
   const maxKg = Math.max(1, ...crops.map((x) => x.kg))
   const stories = plantings()
@@ -126,9 +130,9 @@ export function FarmScreen() {
         <Rise i={2} style={s.card}>
           <Badge brand="weather" c={c} />
           <Text style={s.cardTitle}>Weather and rain</Text>
-          {w.now && <Text style={[s.tileNum, { fontSize: 30 }]}>{n(w.now.t_c, 1)}°<Text style={s.hint}>  {w.now.rh != null ? `${n(w.now.rh)}% humid` : ''}</Text></Text>}
-          {w.now?.next_24h && <Text style={s.body}>Next day {n(w.now.next_24h.t_min)}–{n(w.now.next_24h.t_max)}°, {w.now.rain_next_24h_mm ? `${n(w.now.rain_next_24h_mm)} mm rain likely` : 'no rain expected'}.</Text>}
-          {w.now?.spray_ok != null && <Text style={s.hint}>{w.now.spray_ok ? '✓ Fine for spraying now' : '✕ Not a time to spray'}</Text>}
+          {w.now && age < STILL_NOW && <Text style={[s.tileNum, { fontSize: 30 }]}>{n(w.now.t_c, 1)}°<Text style={s.hint}>  {w.now.rh != null ? `${n(w.now.rh)}% humid` : ''}</Text></Text>}
+          {w.now?.next_24h && age < 1440 && <Text style={s.body}>Next day {n(w.now.next_24h.t_min)}–{n(w.now.next_24h.t_max)}°, {w.now.rain_next_24h_mm ? `${n(w.now.rain_next_24h_mm)} mm rain likely` : 'no rain expected'}.</Text>}
+          {w.now?.spray_ok != null && age < STILL_NOW && <Text style={s.hint}>{w.now.spray_ok ? '✓ Fine for spraying now' : '✕ Not a time to spray'}</Text>}
           {w.week && <Text style={s.body}>This week: {n(w.week.rain_mm)} mm rain, plants used {n(w.week.et0_mm)} mm. {w.week.balance_mm != null && w.week.balance_mm < 0 ? `Short by ${n(-w.week.balance_mm)} mm: water if dry.` : 'Enough water.'}</Text>}
           {w.rain30 && <Text style={s.hint}>Last 30 days: {n(w.rain30.mm)} mm, usually {n(w.rain30.usual)} mm.</Text>}
         </Rise>

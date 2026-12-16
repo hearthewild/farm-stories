@@ -4,17 +4,20 @@ import { useState } from 'react'
 import { Alert, Modal, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
-import { dayName, money, useT } from '../i18n/index.ts'
+import { dayName, money, moneyOf, useT } from '../i18n/index.ts'
 import { ExcelButton } from './ExcelButton'
-import { catName } from '../i18n/names'
+import { catName, lineName } from '../i18n/names'
 import { EXPENSE_CATEGORIES, SALE_CATEGORIES } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
 import { addMoney, dropMoney, moneyLines, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
 
 const COMMON = ['Seeds and plants', 'Manure and compost', 'Labour', 'Fuel and power', 'Transport', 'Organic sprays', 'Fertiliser',
   'Tools and equipment', 'Repairs and servicing', 'Water and irrigation', 'Animal feed', 'Other']
+
+// a line another register makes is changed there: the next save there would undo a change here
+const FROM = { work: ['from_work', 'from_work_hint'], assets: ['from_assets', 'from_register_hint'], animals: ['from_animals', 'from_register_hint'] } as const
 
 export function MoneyScreen() {
   const { c } = useLook()
@@ -25,6 +28,7 @@ export function MoneyScreen() {
   const [first, last] = monthSpan(month)
   const tot = totals(first, last).money
   const lines = moneyLines(first, last)
+  const from = (made: keyof typeof FROM) => Alert.alert(t(FROM[made][0]), t(FROM[made][1]))
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
       <MonthPick c={c} month={month} set={setMonth} />
@@ -64,10 +68,10 @@ export function MoneyScreen() {
         <Title c={c}>{t('all_lines')}</Title>
         {lines.length === 0 && <Text style={{ color: c.muted }}>{t('nothing_yet')}</Text>}
         {lines.map((l) => (
-          <Line key={l.uid} c={c} title={l.what || catName(l.category ?? 'Other')}
+          <Line key={l.uid} c={c} title={lineName(l)}
             sub={`${dayName(l.day)} · ${catName(l.category ?? 'Other')}${l.supplier ? ' · ' + l.supplier : ''}`}
-            right={money(l.kind === 'sale' ? l.amount : -l.amount, l.kind === 'sale')} rightTone={l.kind === 'sale' ? 'good' : undefined}
-            onPress={l.work ? () => Alert.alert(t('from_work'), t('from_work_hint')) : () => Alert.alert(t('remove_q'), `${l.what || catName(l.category ?? 'Other')} · ${money(l.amount)}`, [
+            right={moneyOf(l.kind === 'sale' ? l.amount : -l.amount, l.currency, l.kind === 'sale')} rightTone={l.kind === 'sale' ? 'good' : undefined}
+            onPress={l.made ? () => from(l.made!) : () => Alert.alert(t('remove_q'), `${lineName(l)} · ${moneyOf(l.amount, l.currency)}`, [
               { text: t('cancel'), style: 'cancel' }, { text: t('remove'), style: 'destructive', onPress: () => dropMoney(l.uid) }])} />
         ))}
       </Card>
@@ -102,7 +106,7 @@ function MoneyFormBody({ kind, onClose }: { kind: 'expense' | 'sale'; onClose: (
     setSaid(text)
   }
   const save = () => {
-    const a = num(amount)
+    const a = cash(amount)
     if (!a || a <= 0) { Alert.alert(t('say_amount')); return }
     try {
       addMoney({ day, sale, amount: a, category: cat ?? (sale ? 'Other produce' : 'Other'), what: what.trim(), who: who.trim() })

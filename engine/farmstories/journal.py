@@ -412,7 +412,11 @@ def read_entry(con: sqlite3.Connection, uid: str, reader=None) -> Dict[str, Any]
     now_row = con.execute("SELECT at, text, status, deleted_at FROM journal WHERE uid=?", (uid,)).fetchone()
     if not now_row or now_row[3] or (now_row[0], now_row[1]) != before or now_row[2] != "waiting" or not ai_reads(con):
         return entry(con, uid)
-    apply(con, uid, items, row[0][:10])
+    try:
+        apply(con, uid, items, row[0][:10])
+    except Exception:
+        con.rollback()       # all or nothing: half an entry's records would be filed again when it is read again
+        raise
     con.execute("UPDATE journal SET status='read', read_at=?, reader=?, error=NULL, updated_at=? WHERE uid=?",
                 (_now(), model if reader is None else "test", _now(), uid))
     con.commit()
@@ -425,7 +429,12 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 def _date(item: Dict[str, Any], fallback: str) -> str:
     d = str(item.get("when") or "")
-    return d if _DATE.match(d) else fallback
+    if not _DATE.match(d):
+        return fallback
+    try:
+        return _dt.date.fromisoformat(d).isoformat()
+    except ValueError:       # a day that isn't there, like 30 February
+        return fallback
 
 
 def _find_plants(con: sqlite3.Connection, names: List[str]) -> List[Tuple[str, str]]:
@@ -631,12 +640,13 @@ def _plant(con, it, at, supports: List[str], area_uid: Optional[str], base, devi
         spot_uid = None
         a_uid = area_uid
         if t:
-            s = con.execute("SELECT s.geom, s.area_uid, p.area_uid FROM plantings p JOIN spots s ON s.uid=p.spot_uid "
-                            "WHERE p.uid=?", (t,)).fetchone()
-            spot_uid = _uid()
+            s = con.execute("SELECT s.geom, s.area_uid, p.area_uid, s.uid FROM plantings p LEFT JOIN spots s "
+                            "ON s.uid=p.spot_uid WHERE p.uid=?", (t,)).fetchone()
             a_uid = s[2] or s[1]
-            con.execute("INSERT INTO spots (uid, created_at, updated_at, device_uid, layer, area_uid, geom) "
-                        "VALUES (?,?,?,?, 'plant_spot', ?, ?)", (spot_uid, now, now, device, s[1], s[0]))
+            if s[3]:            # a support tree with no place on the map gives its climber none either
+                spot_uid = _uid()
+                con.execute("INSERT INTO spots (uid, created_at, updated_at, device_uid, layer, area_uid, geom) "
+                            "VALUES (?,?,?,?, 'plant_spot', ?, ?)", (spot_uid, now, now, device, s[1], s[0]))
         puid = _uid()
         label = name  # its number comes from the farm file (schema.NUMBER_TRIGGER)
         cnt = 1 if t else max(1, int(it.get("count") or 1))
@@ -669,7 +679,8 @@ def answer(con: sqlite3.Connection, item_uid: str, option: str, device: str = "d
     elif option == "free":
         free = data.get("free_supports") or []
         still = [u for u in free if con.execute(
-            "SELECT 1 FROM plantings c WHERE c.support_uid=? AND c.status IN ('alive','planned')", (u,)).fetchone() is None]
+            "SELECT 1 FROM plantings c WHERE c.support_uid=? AND c.status IN ('alive','planned') AND c.deleted_at IS NULL",
+            (u,)).fetchone() is None]
         if len(still) < len(free):
             raise ValueError("some of those trees have a climber now; pick on the map instead")
         made = _plant(con, data, at, free, None, base, device)
@@ -803,6 +814,7 @@ def read_again(con: sqlite3.Connection, uid: str) -> Dict[str, Any]:
                     (_now(), uid)).rowcount
     if not n:
         raise KeyError(uid)
+    _undo(con, uid, _now())      # what an earlier reading filed before it stopped half way
     con.commit()
     return entry(con, uid)
 

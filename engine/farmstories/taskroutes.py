@@ -27,7 +27,7 @@ def handle_get(sync: Any, h: Any, url: Any) -> bool:
         return True
     if url.path == "/tasks/parse":
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
-        h._send(200, _tasks.parse(q.get("text", "")))
+        h._send(200, sync.read(lambda con: _tasks.parse(q.get("text", ""), _tasks._today(con))))
         return True
     return False
 

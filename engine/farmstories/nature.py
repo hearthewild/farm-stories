@@ -256,7 +256,8 @@ def scorecard(con: sqlite3.Connection, today: Optional[str] = None) -> Optional[
         r.pop("_r")
     return {"first_day": first_day.isoformat(), "months": rows,
             "starting_year": {"months_ready": len(ready), "of": 12, "full_days_needed": 20,
-                              "year_on_year_from": first_day.replace(year=first_day.year + 1).strftime("%Y-%m")},
+                              # the month alone: 29 February has no same day a year later
+                              "year_on_year_from": "%d-%02d" % (first_day.year + 1, first_day.month)},
             "compare": cmp, "wording": WORDING,
             "effort_note": ("Listening hours are estimated from the hours that heard anything." if any(
                 r["effort"]["estimated"] for r in rows) else None)}
@@ -278,25 +279,29 @@ FINE_RANKS = {"species", "subspecies", "variety", "form", "hybrid", "infrahybrid
 
 
 def wild_records(con: sqlite3.Connection, first: str = "", last: str = "9999-12-31",
-                 tr: Optional[Dict[str, Any]] = None, heard: bool = True) -> List[Dict[str, Any]]:
+                 tr: Optional[Dict[str, Any]] = None, heard: bool = True, own: bool = False) -> List[Dict[str, Any]]:
     """Every wild record on the farm from first to last (the farm's own days, both included): what the microphone
     heard each day (sound_hours: one source a day, threatened kinds only as unnamed counts), and what people saw and
-    wrote down (iNaturalist and the journal; never sightings around the farm, never the microphone's copies)."""
+    wrote down (iNaturalist and the journal; never sightings around the farm, never the microphone's copies).
+    A bird whose status nobody has looked up yet (sightings.unchecked) is counted unnamed too, unless `own` asks for
+    the farm's own screens: then it is named and marked unchecked."""
     from . import counts as _c
+    from .sightings import unchecked
     from .story import _threatened
     tr = traits(con) if tr is None else tr
     tz = _c.tz_minutes(con)
-    hide = _threatened(con)
+    hide, waiting = _threatened(con), unchecked(con)
     out: List[Dict[str, Any]] = []
     for day, bid, sci, common, grp, calls, best in con.execute(
             "SELECT day, bid, scientific, common, grp, calls, best FROM sound_hours WHERE day BETWEEN ? AND ?",
             (first or "", last) if heard else ("1", "0")):
         if tr.get(sci or "", {}).get("domestic"):
             continue
-        hidden = sci is None or (sci or "").lower() in hide
+        hidden = sci is None or (sci or "").lower() in hide or (sci in waiting and not own)
         out.append({"day": day, "key": _kind_key(sci) or bid, "group": grp or "Other", "how": "heard",
                     "name": None if hidden else common or sci, "scientific": None if hidden else sci, "coarse": False,
-                    "hidden": hidden, "calls": int(calls or 0), "best": float(best or 0), "source": "microphone"})
+                    "hidden": hidden, "unchecked": sci in waiting, "calls": int(calls or 0), "best": float(best or 0),
+                    "source": "microphone"})
     lo = (dt.date.fromisoformat(first) - dt.timedelta(days=1)).isoformat() if first else ""
     hi = (dt.date.fromisoformat(last) + dt.timedelta(days=2)).isoformat() if last[:4] != "9999" else "9999"
     for uid, at, notes, attrs in con.execute(
@@ -334,8 +339,9 @@ def wild_kinds(recs: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         k = kinds.setdefault(r["key"], {"key": r["key"], "group": r["group"], "name": r["name"], "scientific": r["scientific"],
                                         "hidden": r["hidden"], "coarse": r["coarse"], "how": set(), "said": set(),
                                         "days": set(), "records": 0, "calls": 0, "best": 0.0, "heard_calls": 0,
-                                        "research": False, "photo": None, "photo_credit": None})
+                                        "research": False, "photo": None, "photo_credit": None, "unchecked": False})
         k["hidden"] = k["hidden"] or r["hidden"]
+        k["unchecked"] = k["unchecked"] or bool(r.get("unchecked"))
         k["coarse"] = k["coarse"] and r["coarse"]
         if r["how"] == "heard":
             k["heard_calls"] += r["calls"]

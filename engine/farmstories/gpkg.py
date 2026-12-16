@@ -136,7 +136,12 @@ def _read(b: bytes, o: int) -> Tuple[Dict[str, Any], int]:
 
 def blob_to_geojson(blob: Optional[bytes]) -> Optional[Dict[str, Any]]:
     _, wkb = split_blob(blob)
-    return parse_wkb(wkb) if wkb else None
+    g = parse_wkb(wkb) if wkb else None
+    # QGIS keeps most shapes as "multi" ones holding a single part: read as the plain shape they are, or the map and its
+    # tools would pass them by
+    if g and g["type"] in ("MultiPoint", "MultiLineString", "MultiPolygon") and len(g["coordinates"]) == 1:
+        return {"type": g["type"][5:], "coordinates": g["coordinates"][0]}
+    return g
 
 
 def geometry_kind(geom: Optional[Dict[str, Any]]) -> str:

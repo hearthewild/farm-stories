@@ -27,6 +27,7 @@ money, photos or threatened species.
 | [ISRIC SoilGrids](https://www.isric.org/about/data-policy) | a soil estimate you ask for | the farm's location |
 | [Element 84 Earth Search](https://earth-search.aws.element84.com) and Copernicus pictures on Amazon Web Services | satellite pictures and contours, once you start them (then a weekly check for new pictures) | the farm's area |
 | [iNaturalist](https://www.inaturalist.org/pages/privacy) | wildlife seen near the farm, only if you set it up on the Nature page | the farm's area and the iNaturalist user or project you name |
+| [iNaturalist](https://www.inaturalist.org/pages/privacy) | is a new bird threatened? Only if your farm reads its own BirdNET recorder (BirdNET-Go or BirdNET-Pi) | the bird's scientific name, once for each new kind; never the farm's place |
 | [Frankfurter](https://frankfurter.dev) | money in another currency | the currencies, nothing about the farm |
 | [Anthropic (Claude)](https://www.anthropic.com/legal/privacy) | only if you switch AI on **and** choose Claude | a journal entry's words and the names of your plants and places; never land records or threatened plants |
 | [Anthropic (Claude)](https://www.anthropic.com/legal/privacy), for the farm assistant | only if you turn the farm assistant on **and** choose Claude | what you say or type to it, with names and amounts, and a summary of the farm's records (people and wages, recent money and work, this year's harvests, open to-dos, switches); never the farm's name or place |

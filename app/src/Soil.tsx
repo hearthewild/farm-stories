@@ -9,7 +9,7 @@ import { DocChips, niceDay, RecordForm, removeRecord, today, usePlaces, useWork,
 export type Value = { key: string; label: string; unit: string; value: number; low: number | null; high: number | null; status: 'low' | 'ok' | 'high'
   lab_range: boolean; change: number | null; advice: string }
 type Test = { uid: string; day: string | null; sample: string | null; area_uid: string | null; place: string | null; doc_uid: string | null; doc: string | null
-  lab: string | null; report_no: string | null; collected_on: string | null; notes: string | null; texture: string | null; depth_cm: number | null; values: Value[]; low: string[]; high: string[]; missing: string[] }
+  lab: string | null; report_no: string | null; collected_on: string | null; notes: string | null; texture: string | null; depth_cm: number | null; npk_unit: string; npk: Record<string, number | null>; values: Value[]; low: string[]; high: string[]; missing: string[] }
 type Soil = { tests: Test[]; params: { key: string; label: string; unit: string; low: number | null; high: number | null }[]; how: string }
 
 const COLS = ['ph', 'ec', 'oc_pct', 'n', 'p', 'k']
@@ -35,6 +35,7 @@ function SoilTests({ settings }: { settings: Settings }) {
   const places = usePlaces(settings)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [upErr, setUpErr] = useState('')
   if (!S) return <p className="hint">{err || 'Loading…'}</p>
   const fields: Field[] = [
     { key: 'day', label: 'Report date', type: 'date', required: true }, { key: 'collected_on', label: 'Sample taken on', type: 'date', attr: true },
@@ -47,20 +48,22 @@ function SoilTests({ settings }: { settings: Settings }) {
     { key: 'notes', label: 'Notes', type: 'notes', attr: true },
   ]
   const edit = (t: Test) => {
-    const v = Object.fromEntries(t.values.map((x) => [x.key, x.value]))
-    setFile(null)
+    // N, P and K as the report gives them: its own ranges are kept in the same unit
+    const v: Record<string, number | null> = { ...Object.fromEntries(t.values.map((x) => [x.key, x.value])), ...t.npk }
+    setFile(null); setUpErr('')
     setForm({ uid: t.uid, day: t.day, sample: t.sample, area_uid: t.area_uid, doc_uid: t.doc_uid, ...Object.fromEntries(COLS.map((k) => [k, v[k] ?? null])),
-      attrs: { lab: t.lab, report_no: t.report_no, collected_on: t.collected_on, notes: t.notes, npk_unit: 'kg/acre', texture: t.texture, depth_cm: t.depth_cm,
+      attrs: { lab: t.lab, report_no: t.report_no, collected_on: t.collected_on, notes: t.notes, npk_unit: t.npk_unit, texture: t.texture, depth_cm: t.depth_cm,
         ...Object.fromEntries(Object.entries(v).filter(([k]) => !COLS.includes(k))) } })
   }
   return (
     <>
-      <div className="row no-print soil-actions"><button className="primary" onClick={() => { setFile(null); setForm({ day: today(), attrs: { npk_unit: 'kg/acre' } }) }}>Add a soil test</button></div>
+      <div className="row no-print soil-actions"><button className="primary" onClick={() => { setFile(null); setUpErr(''); setForm({ day: today(), attrs: { npk_unit: 'kg/acre' } }) }}>Add a soil test</button></div>
+      {upErr && <p className="err" onClick={() => setUpErr('')}>{upErr}</p>}
       {form && <RecordForm settings={settings} kind="soil_tests" fields={fields} places={places} start={form} title={form.uid ? 'Change the soil test' : 'A soil test report'}
         extra={() => <label className="mf-file">The report itself (PDF, photo or spreadsheet, optional)<input type="file" accept="application/pdf,image/*,.xlsx,.xls,.csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
         onDone={async (r) => {
           if (file) {
-            try { const d = await uploadDoc(settings, file, { kind: 'soil_report', day: String(r.day ?? ''), title: `Soil test ${String(r.day ?? '')}` }); await changeBook(settings, 'soil_tests', r.uid, { doc_uid: d.uid }) } catch { /* the test is kept without it */ }
+            try { const d = await uploadDoc(settings, file, { kind: 'soil_report', day: String(r.day ?? ''), title: `Soil test ${String(r.day ?? '')}` }); await changeBook(settings, 'soil_tests', r.uid, { doc_uid: d.uid }) } catch (e) { setUpErr(`The soil test is saved, but the report couldn’t be added: ${(e as Error).message}. Choose Edit on the test to add it again.`) }
           }
           setFile(null); setForm(null); load()
         }} onCancel={() => { setForm(null); setFile(null) }} />}

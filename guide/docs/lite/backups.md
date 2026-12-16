@@ -19,6 +19,8 @@ write for it. Add photos. A dot on the calendar marks a day with something writt
 - **Back up now, with photos** opens your phone's share menu: save the file to **Google Drive**, send it to yourself on
   **WhatsApp**, or keep it in **Files**. This is the one to use for the photos.
 - On a new phone, **Open a backup** and type the passphrase from your paper.
+- **Settings** may show **A backup from before this farm**: it was on the phone when you started this farm. It is kept and
+  never written over. It opens with the passphrase you wrote down for that earlier farm.
 
 ## PGS-India
 

@@ -55,16 +55,45 @@ def _name_forms(name: str) -> List[str]:
     return sorted((f for f in forms if len(f) >= 4), key=len, reverse=True)
 
 
+def name_rx(name: str) -> "re.Pattern[str]":
+    """Finds a kind's name in a text: one or several ("sandalwoods"), also a name ending in a bracket, and in Indian
+    scripts with any ending joined to it (there, a vowel sign or an ending hides where the word stops)."""
+    n = re.escape(name)
+    if name.isascii():
+        if name[-1:].lower() == "y":
+            n = re.escape(name[:-1]) + "(?:y|ies)"
+        n += r"(?:e?s)?(?!\w)"
+    return re.compile(r"(?<!\w)" + n, re.I)
+
+
+def hide_kinds(con: sqlite3.Connection) -> Callable[[Any], Any]:
+    """A function that takes only the protected kinds' names out of any text in a value (the inspector's diary)."""
+    rxs = [name_rx(n) for n in _protected(con)]
+
+    def walk(v: Any) -> Any:
+        if isinstance(v, str):
+            for rx in rxs:
+                v = rx.sub("[protected plant]", v)
+            return v
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+
+    return walk if rxs else (lambda v: v)
+
+
 def scrubber(con: sqlite3.Connection) -> Callable[[Any], Any]:
     """A function that takes the farm's name, map positions and threatened plants out of any text in a value."""
     farm = _name_forms((_planner._meta(con, "farm_name") or "").strip())
-    hidden = _protected(con)
+    hidden = [name_rx(n) for n in _protected(con)]
 
     def text(s: str) -> str:
         for n in farm:
             s = re.sub(re.escape(n), "the farm", s, flags=re.I)
-        for n in hidden:
-            s = re.sub(r"\b%s\b" % re.escape(n), "[protected plant]", s, flags=re.I)
+        for rx in hidden:
+            s = rx.sub("[protected plant]", s)
         s = _LATLON.sub("[place]", s)
         return _DEG.sub("[place]", s)
 

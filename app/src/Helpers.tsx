@@ -41,7 +41,7 @@ export function WhoWorks({ h }: { h: Helpers }) {
   if (!h.jobs.length) return null
   return (
     <section className="fcard who-works">
-      <div className="cardhead"><h2 className="serif">Who works on your farm</h2><span className="note">{h.days} days to {h.to} · {h.wild_species} wild kinds heard</span></div>
+      <div className="cardhead"><h2 className="serif">Who works on your farm</h2><span className="note">{h.days} days to {new Date(h.to + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · {h.wild_species} wild kinds heard</span></div>
       <div className="jobs">
         {h.jobs.map((j) => (
           <button key={j.job} className={`job ${open === j.job ? 'on' : ''}`} style={{ ['--jc' as string]: JOB_COLOUR[j.job] ?? 'var(--brand)' }}

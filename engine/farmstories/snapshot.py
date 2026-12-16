@@ -491,6 +491,10 @@ def get(s: Dict[str, object], name: str, out: str, store=None) -> str:
         part = out + ".part"
         _gunzip(gz, part)
         check(part)
+        from .backup import mark_restored
+        if mark_restored(part, name):
+            print("When this snapshot was made, the farm lived on a server or another computer. If it is still in use there, "
+                  "keep using it there: changes made in this file don't reach it.", file=sys.stderr)
         os.replace(part, out)
     return name
 

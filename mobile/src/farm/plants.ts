@@ -1,6 +1,7 @@
 // Lite's plants (docs/studies/LITE-PLANTS.md): what is planted, how many, when and in which plot, with notes and a
 // death, written into the farm file's own tables (species, plantings, areas, spots, events) the way the computer
 // keeps them, so a computer opens them as its own and the two share them at each sync (farm/both.ts).
+import { dayOfStamp } from '../lib/day.ts'
 import { newId, now, type FarmDb, type Val } from './store.ts'
 import { geoToHex, hexToGeo } from './geom.ts'
 
@@ -98,7 +99,7 @@ export function addNote(db: FarmDb, plantUid: string, text: string, day: string,
 }
 export const notes = (db: FarmDb, plantUid: string): Note[] => db.all<{ uid: string; at: string; kind: string; notes: string | null; quantity: number | null; unit: string | null }>(
   `SELECT uid, at, kind, notes, quantity, unit FROM events WHERE deleted_at IS NULL AND subject_type = 'planting' AND subject_uid = ? ORDER BY at DESC, created_at DESC`, [plantUid])
-  .map((e) => ({ uid: e.uid, day: String(e.at).slice(0, 10), kind: e.kind,
+  .map((e) => ({ uid: e.uid, day: dayOfStamp(String(e.at)), kind: e.kind,
     text: [e.quantity != null ? `${e.quantity}${e.unit ? ' ' + e.unit : ''}` : '', e.notes ?? ''].filter(Boolean).join(' · ') }))
 /** It died, or was taken out: the planting ends, and its story says when and why. */
 export function gone(db: FarmDb, plantUid: string, day: string, why: string, removed: boolean, device: string): void {

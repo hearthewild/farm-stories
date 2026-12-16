@@ -102,6 +102,9 @@ def settings(con: sqlite3.Connection, farm_path: str, home: Optional[str] = None
     s["suggested"] = cloud_folders(home)
     s["backups"] = listing(s.get("folder"))
     s["next"] = _next(s)
+    back = json.loads(_meta(con, "restored") or "{}")
+    if back.get("was") and not back.get("seen"):   # this farm came from a backup and may live on elsewhere: said until OK'd
+        s["restored"] = {k: back.get(k) for k in ("at", "made", "was")}
     return s
 
 
@@ -129,6 +132,8 @@ def save(con: sqlite3.Connection, farm_path: str, body: Dict[str, Any], home: Op
     for k in KINDS:
         if k in body:
             s[k] = bool(body[k])
+    if body.get("restored_seen"):
+        con.execute("UPDATE farm_meta SET value=json_set(value, '$.seen', 1) WHERE key='restored'")
     if body.get("password") is not None:
         pw = str(body["password"])
         if len(pw) < MIN_PASSWORD:
@@ -465,6 +470,28 @@ def _key_for(path: str, password: Optional[str], farm_path: Optional[str], home:
     raise BackupError("this backup was made with another password: type it to open the backup")
 
 
+def mark_restored(farm_file: str, made: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """A farm file just back from a backup becomes a farm of its own here: it takes changes again, though the farm had
+    moved to a server by the time of the backup. Its new id tells the phones to send again what the backup is too old
+    for (phonefarm.restored_id). Returns where the farm was when that is somewhere else: it may still be alive there."""
+    from . import homecopy as _hc
+    con = sqlite3.connect(farm_file)
+    try:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name='farm_meta'").fetchone():
+            return None
+        home = _hc.home_of(con, "")
+        was = None
+        if home["where"] == "server" or (home["where"] and home.get("name") not in (None, _hc.computer_name())):
+            was = {k: home.get(k) for k in ("where", "name", "since")}
+        if home["where"]:
+            _put(con, "home", {k: v for k, v in home.items() if k not in ("where", "device", "name", "since")})
+        _put(con, "restored", {"id": secrets.token_hex(8), "made": made, "was": was,
+                               "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        return was
+    finally:
+        con.close()
+
+
 def restore(path: str, dest_parent: str, password: Optional[str] = None, farm_path: Optional[str] = None,
             home: Optional[str] = None, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """Unpack a backup into a new folder (nothing is overwritten): open the farm file there to check it, then use it."""
@@ -509,7 +536,8 @@ def restore(path: str, dest_parent: str, password: Optional[str] = None, farm_pa
         con.close()
     if ok != "ok":
         raise BackupError("the restored farm file did not pass its check: %s" % ok)
-    return {"folder": dest, "farm_file": os.path.join(dest, farm_file), "files": n, "has": man.get("has"), "made": man.get("made")}
+    was = mark_restored(os.path.join(dest, farm_file), man.get("made"))
+    return {"was": was, "folder": dest, "farm_file": os.path.join(dest, farm_file), "files": n, "has": man.get("has"), "made": man.get("made")}
 
 
 def check(path: str, password: Optional[str] = None, farm_path: Optional[str] = None, home: Optional[str] = None) -> Dict[str, Any]:

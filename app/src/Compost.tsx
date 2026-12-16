@@ -1,10 +1,11 @@
 // Compost and manure: each batch made on the farm, solid (heaps, pits, vermicompost) or liquid (jeevamrutham, the fish
 // pond's water in the manure tank), where it is made and from what, the work done on it, and how much went where.
 import { useState } from 'react'
+import { getUnits, inUnits } from './lib/units'
 import { addBookMedia, type BookRow, type RecordMedia, type Settings } from './farm'
 import { WaterChain, type Flow } from './Animals'
 import { CompostMeasure } from './CompostMeasure'
-import { cap, MediaStrip, niceDay, num, RecordForm, removeRecord, Tile, today, usePlaces, useWork, type Field } from './Register'
+import { cap, MediaStrip, niceDay, noPhoto, num, RecordForm, removeRecord, Tile, today, usePlaces, useWork, type Field } from './Register'
 
 type Log = BookRow & { day: string; what: string; qty?: number; unit?: string; temp_c?: number; area?: string | null; notes?: string; media: RecordMedia[] }
 type Batch = BookRow & { code: string; name?: string; kind: 'solid' | 'liquid'; method?: string; started_on?: string; ready_on?: string; status: string; volume?: number; unit?: string
@@ -67,7 +68,7 @@ export function CompostPage({ settings, live }: { settings: Settings; live: bool
         onDone={() => { setForm(null); load() }} onCancel={() => setForm(null)} />}
       {log && <RecordForm settings={settings} kind="compost_logs" fields={logFields} places={places} start={log} title={`Work on ${String(log._code)}`}
         extra={() => log.uid ? null : <label className="mf-file">A photo (optional)<input type="file" accept="image/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
-        onDone={async (r) => { if (file) await addBookMedia(settings, 'compost_logs', r.uid, file).catch(() => {}); setFile(null); setLog(null); load() }} onCancel={() => { setLog(null); setFile(null) }} />}
+        onDone={async (r) => { if (file) await addBookMedia(settings, 'compost_logs', r.uid, file).catch(noPhoto); setFile(null); setLog(null); load() }} onCancel={() => { setLog(null); setFile(null) }} />}
       {measure && <CompostMeasure settings={settings} batch={measure} onDone={() => { setMeasure(null); load() }} onCancel={() => setMeasure(null)} />}
       {flow && flow.links.some((l) => l.carries === 'manure water') && <WaterChain flow={flow} title="Where the liquid manure comes from" />}
       {shown.length === 0 && <section className="fcard empty-state"><p className="serif">No batches yet.</p><p className="hint">Start one for each heap, pit or drum: what went in, where it is, and when it should be ready. Turning, stirring and using it go in as work on the batch.</p></section>}
@@ -83,7 +84,7 @@ export function CompostPage({ settings, live }: { settings: Settings; live: bool
               b.last_turned ? `last turned ${niceDay(b.last_turned)}` : null, b.stock ? `counted into Stock as ${b.stock}` : null].filter(Boolean).join(' · ')}</small>
             {b.notes && <p className="as-notes">{b.notes}</p>}
             <MediaStrip settings={settings} kind="compost_batches" uid={b.uid} media={b.media} onChange={load} />
-            {b.logs.length > 0 && <ul className="moves">{b.logs.map((l) => <li key={l.uid}><span>{LOG_IC[l.what] ?? '•'} {niceDay(l.day)}: {l.what}{l.qty ? ` ${num(l.qty)} ${l.unit ?? b.unit ?? ''}` : ''}{l.temp_c != null ? ` · ${num(l.temp_c, 0)} °C` : ''}{l.area ? ` on ${l.area}` : ''}{l.notes ? ` · ${l.notes}` : ''}</span>
+            {b.logs.length > 0 && <ul className="moves">{b.logs.map((l) => <li key={l.uid}><span>{LOG_IC[l.what] ?? '•'} {niceDay(l.day)}: {l.what}{l.qty ? ` ${num(l.qty)} ${l.unit ?? b.unit ?? ''}` : ''}{l.temp_c != null ? ` · ${inUnits(`${num(l.temp_c, 0)} °C`, getUnits())}` : ''}{l.area ? ` on ${l.area}` : ''}{l.notes ? ` · ${l.notes}` : ''}</span>
               <MediaStrip settings={settings} kind="compost_logs" uid={l.uid} media={l.media} onChange={load} add={false} />
               <button className="ghost small no-print" onClick={() => removeRecord(settings, 'compost_logs', l.uid, 'this entry', load)}>×</button></li>)}</ul>}
             <div className="row no-print">

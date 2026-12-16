@@ -52,5 +52,45 @@ class SeasonsTest(unittest.TestCase):
         self.assertEqual(seasons.insight(self.con, TODAY)["findings"], [])
 
 
+class SouthTest(unittest.TestCase):
+    """The same farm turned half a year round, south of the equator: rains from 16 November, plantings each 1 January."""
+
+    def setUp(self):
+        self.days = {}
+        d = dt.date(2022, 1, 1)
+        while d < TODAY:
+            wet = (d.month, d.day) >= (11, 16) or d.month <= 5
+            self.days[d.isoformat()] = (8.0 if wet else 0.0, 4.0, "nasa")
+            d += dt.timedelta(days=1)
+        for p in (mock.patch.object(weather, "_place", return_value={"lat": -20.0, "lon": 30.0}),
+                  mock.patch.object(history, "daily", return_value=self.days),
+                  mock.patch.object(history, "use_online", return_value=True),
+                  mock.patch.object(seasons, "_plantings", return_value=[dt.date(y, 1, 1) for y in (2023, 2024, 2025) for _ in range(4)])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_rains_start_in_november(self):
+        s = seasons.insight(None, TODAY)
+        self.assertEqual([o["on"] for o in s["onset"]], ["%d-11-16" % y for y in (2022, 2023, 2024, 2025, 2026)])
+        self.assertEqual((s["usual_onset_label"], s["best_from_label"]), ("16 Nov", "16 Nov"))
+        self.assertEqual([(p["year"], p["on"], p["after_rains_days"]) for p in s["planting"]],
+                         [(2022, "2023-01-01", 46), (2023, "2024-01-01", 46), (2024, "2025-01-01", 45)])     # 2024 is a leap year: a day later in its count
+        self.assertIn("46 days after the rains usually begin", s["findings"][2])
+        self.assertIn("after 1 October", s["how"])
+
+    def test_the_weather_page_finds_them_too(self):
+        import sqlite3
+        nasa = {d: (v[0], None, None) for d, v in self.days.items()}
+        with mock.patch.object(history, "_nasa_days", return_value=nasa), mock.patch.object(weather, "station_rows", return_value=[]):
+            h = history.overview(sqlite3.connect(":memory:"), TODAY)
+        self.assertTrue(h["south"])
+        self.assertEqual([o["on"] for o in h["onset"]], ["%d-11-16" % y for y in (2022, 2023, 2024, 2025, 2026)])
+
+    def test_suggests_before_the_southern_rains(self):
+        xs = seasons.suggestions(None, dt.date(2026, 8, 1))
+        self.assertEqual([(x["key"], x["due"]) for x in xs], [("season:2026:pits", "2026-10-26"), ("season:2026:saplings", "2026-10-02"),
+                                                             ("season:2026:plant", "2026-11-16")])
+
+
 if __name__ == "__main__":
     unittest.main()

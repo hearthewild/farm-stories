@@ -129,7 +129,8 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(len(os.listdir(held)), 1)
         self.assertEqual(self.ask("/approvals/plant-0001-aaaa/decline", body={})[0], 403)      # not the worker's to decide
         st, s = self.ask("/approvals/plant-0001-aaaa/decline", device=BOSS, body={})
-        self.assertEqual((st, len(s["waiting"]), os.listdir(held)), (200, 1, []))
+        self.assertEqual((st, len(s["waiting"])), (200, 1))
+        self.assertEqual(len(os.listdir(held)), 1)   # still there for an Undo; _sweep takes it away later
         self.assertEqual(self.ask("/approvals/plant-0002-bbbb/decline", device=BOSS, body={"reason": "entered twice"})[0], 200)
         mine = self.ask("/approvals/mine")[1]
         self.assertEqual((mine["waiting"], sorted(e["reason"] for e in mine["sent_back"])),
@@ -273,6 +274,50 @@ class ApprovalsTest(unittest.TestCase):
         finally:
             con.close()
         self.assertEqual(self.ask("/approvals/bill-0001-aaaa/approve", device=BOSS, body={})[0], 400)
+
+    def undo_last(self):
+        self.srv.farm_sync.undo_change(None, "undo", "desktop")   # the owner's computer
+
+    def test_undo_of_a_decision_has_the_photo_again(self):
+        self.turn_on()
+        uid = self.ask("/book/harvest_lots", body={"day": "2026-12-13", "crop": "Pepper", "weight_kg": 12})[1]["uid"]
+        self.ask("/book/harvest_lots/%s/media?name=sack.jpg" % uid, raw=b"\xff\xd8 a sack", method="PUT")
+
+        def photo_is_there():
+            e = self.ask("/approvals", device=BOSS)[1]["waiting"][0]
+            self.assertEqual([m["name"] for m in e["media"]], ["sack.jpg"])
+            with open(os.path.join(self.tmp.name, "farm.media", "held", uid + "-sack.jpg"), "rb") as f:
+                self.assertEqual(f.read(), b"\xff\xd8 a sack")
+        photo_is_there()
+        for how in ("send-back", "decline", "approve"):
+            self.assertEqual(self.ask("/approvals/%s/%s" % (uid, how), device=BOSS, body={"reason": "which sack?"})[0], 200, how)
+            self.undo_last()
+            photo_is_there()
+        self.assertEqual(self.ask("/approvals/%s/approve" % uid, device=BOSS, body={})[0], 200)
+        con = sqlite3.connect(self.farm)
+        try:
+            self.assertEqual(con.execute("SELECT count(*) FROM media WHERE deleted_at IS NULL").fetchone()[0], 1)   # not twice
+        finally:
+            con.close()
+
+    def test_a_decided_entrys_photo_goes_in_the_end(self):
+        self.turn_on()
+        uids = [self.ask("/book/harvest_lots", body={"day": "2026-12-13", "crop": "Pepper", "weight_kg": n})[1]["uid"] for n in (1, 2)]
+        for u in uids:
+            self.ask("/book/harvest_lots/%s/media?name=a.jpg" % u, raw=b"\xff\xd8 " + u.encode(), method="PUT")
+        held = os.path.join(self.tmp.name, "farm.media", "held")
+        for f in os.listdir(held):
+            os.utime(os.path.join(held, f), (1e9, 1e9))      # sent long ago
+        self.ask("/approvals/%s/decline" % uids[0], device=BOSS, body={})
+        self.assertEqual(len(os.listdir(held)), 2)           # decided just now
+        con = sqlite3.connect(self.farm)
+        try:
+            con.execute("UPDATE held_entries SET decided_at='2001-01-01T00:00:00Z' WHERE uid=?", (uids[0],))
+            con.commit()
+            approvals._sweep(con, os.path.join(self.tmp.name, "farm.media"))
+        finally:
+            con.close()
+        self.assertEqual(os.listdir(held), [uids[1] + "-a.jpg"])   # the one that waits stays, however old
 
     def test_sent_back_with_a_reason(self):
         self.turn_on()

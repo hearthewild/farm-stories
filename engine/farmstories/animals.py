@@ -22,8 +22,9 @@ from . import book as _book
 NOT_ON_MAP = {"rain": "Rain", "borewell": "Borewell", "open well": "Open well", "stream": "Stream", "town water": "Town water"}
 
 
-def _today(t: Optional[dt.date]) -> dt.date:
-    return t or dt.date.today()
+def _today(t: Optional[dt.date], con: Optional[sqlite3.Connection] = None) -> dt.date:
+    from .counts import today as _farm_today
+    return t or _farm_today(con)
 
 
 def place_names(con: sqlite3.Connection) -> Dict[str, Dict[str, Any]]:
@@ -44,11 +45,12 @@ def _name(names: Dict[str, Dict[str, Any]], uid: Optional[str]) -> Optional[str]
 
 # ------------------------------------------------------------------ animals
 def head_count(group: Dict[str, Any], events: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """How many there are: the last count, plus what came and less what went after it (or from the start)."""
+    """How many there are: the last count, plus what came and less what went after it (or from the start). `events` come
+    newest first (book.rows); of one day's, the one written down first happened first."""
     n = group.get("started_count") or 0
     came = went = 0
     counted_on = None
-    for e in sorted(events, key=lambda e: (e["day"], e.get("created_at") or "")):
+    for e in sorted(reversed(events), key=lambda e: e["day"]):
         c = e.get("count") or 0
         if e["what"] == "counted":
             n, counted_on = c, e["day"]
@@ -62,7 +64,7 @@ def head_count(group: Dict[str, Any], events: List[Dict[str, Any]]) -> Dict[str,
 
 
 def animals(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
-    t = _today(today)
+    t = _today(today, con)
     names = place_names(con)
     groups = _book.rows(con, "animal_groups")
     evs = _book.rows(con, "animal_events")
@@ -101,7 +103,7 @@ def animals(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[st
         feed_bills = [b for b in mine if b["kind"] == "expense" and b["category"] == "Animal feed"]
         days = (t - dt.date.fromisoformat(g["started_on"])).days if g.get("started_on") else None
         events = []
-        for e in sorted(es, key=lambda e: (e["day"], e.get("created_at") or ""), reverse=True):
+        for e in es:          # newest first already
             s = stock.get(e.get("stock_uid") or "")
             events.append({**e, "feed": s.get("name") if s else None, "media": media.get(e["uid"], [])})
         out.append({**g, "home": _name(names, g.get("home_area_uid")) or _name(names, g.get("home_spot_uid")),
@@ -125,7 +127,7 @@ def animals(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[st
 
 # ------------------------------------------------------------------ compost and manure
 def compost(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
-    t = _today(today)
+    t = _today(today, con)
     names = place_names(con)
     batches = _book.rows(con, "compost_batches")
     logs = _book.rows(con, "compost_logs")

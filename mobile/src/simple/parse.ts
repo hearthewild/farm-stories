@@ -1,6 +1,8 @@
 // What was said, turned into a form's fields, on the phone and free: no AI, only the farm's own names and a few words
 // in each language. "Ravi six hundred weeding" → Ravi, ₹600, weeding. The farmer always checks before saving.
+// Numbers said as words are read in spoken.ts. What isn't sure is left for the farmer to type, never half filled.
 // Tested in mobile/tests/parse.test.ts.
+import { DAYS, KG, norm, said, tokens, type Said, type Tok } from './spoken.ts'
 
 export type Heard = {
   amount?: number; kg?: number; days?: number; person?: string; task?: string; category?: string; sale?: boolean
@@ -8,79 +10,36 @@ export type Heard = {
 }
 type Ctx = { people?: { uid: string; name: string }[]; crops?: string[] }
 
-// ---- numbers said as words (digits are read as they are)
-const UNITS: Record<string, number> = {
-  // English
-  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11,
-  twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
-  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-  // Hindi
-  एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, पाँच: 5, छह: 6, छः: 6, सात: 7, आठ: 8, नौ: 9, दस: 10, बीस: 20, तीस: 30,
-  चालीस: 40, पचास: 50, साठ: 60, सत्तर: 70, अस्सी: 80, नब्बे: 90,
-  // Kannada
-  ಒಂದು: 1, ಎರಡು: 2, ಮೂರು: 3, ನಾಲ್ಕು: 4, ಐದು: 5, ಆರು: 6, ಏಳು: 7, ಎಂಟು: 8, ಒಂಬತ್ತು: 9, ಹತ್ತು: 10, ಇಪ್ಪತ್ತು: 20,
-  ಮೂವತ್ತು: 30, ನಲವತ್ತು: 40, ಐವತ್ತು: 50, ಅರವತ್ತು: 60, ಎಪ್ಪತ್ತು: 70, ಎಂಬತ್ತು: 80, ತೊಂಬತ್ತು: 90,
-  // Tamil
-  ஒன்று: 1, இரண்டு: 2, மூன்று: 3, நான்கு: 4, ஐந்து: 5, ஆறு: 6, ஏழு: 7, எட்டு: 8, ஒன்பது: 9, பத்து: 10,
-  இருபது: 20, முப்பது: 30, நாற்பது: 40, ஐம்பது: 50, அறுபது: 60, எழுபது: 70, எண்பது: 80, தொண்ணூறு: 90,
-}
-const SCALES: Record<string, number> = {
-  hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000, lac: 100000,
-  सौ: 100, हज़ार: 1000, हजार: 1000, लाख: 100000,
-  ನೂರು: 100, ಸಾವಿರ: 1000, ಲಕ್ಷ: 100000,
-  நூறு: 100, ஆயிரம்: 1000, லட்சம்: 100000,
-}
-// Kannada and Tamil join hundreds into one word: ಆರುನೂರು, அறுநூறு, ஐந்நூறு, ಐನೂರು
-const JOINED: Record<string, number> = {
-  ಇನ್ನೂರು: 200, ಮುನ್ನೂರು: 300, ನಾನೂರು: 400, ಐನೂರು: 500, ಆರುನೂರು: 600, ಏಳುನೂರು: 700, ಎಂಟುನೂರು: 800, ಒಂಬೈನೂರು: 900,
-  இருநூறு: 200, முந்நூறு: 300, நானூறு: 400, ஐந்நூறு: 500, அறுநூறு: 600, எழுநூறு: 700, எண்ணூறு: 800, தொள்ளாயிரம்: 900,
-  ஆயிரத்து: 1000, ಸಾವಿರದ: 1000,
-}
 const HALF = ['half', 'आधा', 'आधे', 'ಅರ್ಧ', 'அரை']
 
-const DAYS = ['day', 'days', 'दिन', 'ದಿನ', 'ದಿನಗಳು', 'நாள்', 'நாட்கள்']
+/** Numbers in the order they were said: digits, or words like "six hundred", "ಆರುನೂರು", "दो हज़ार पांच सौ". One that
+ *  wasn't understood in full is left out. */
+export const numbers = (text: string): Said[] => said(tokens(text)).filter((x) => !x.bad)
 
-type Tok = { w: string; n?: number }
-function tokens(text: string): Tok[] {
-  const out: Tok[] = []
-  for (const raw of text.toLowerCase().replace(/[₹$€£]|\bdollars?\b|\beuros?\b|\bshillings?\b|\bksh\b|rs\.?|rupees?|रुपये|रुपए|ರೂಪಾಯಿ|ರೂ|ரூபாய்|ரூ/g, ' ').split(/[\s,]+(?=\D)|\s+/)) {
-    const w = raw.replace(/[.!?;:'"()]+$/g, '').replace(/^[.!?;:'"()]+/g, '')
-    if (!w) continue
-    const d = w.replace(/,/g, '')
-    if (/^\d+(\.\d+)?$/.test(d)) out.push({ w, n: parseFloat(d) })
-    else out.push({ w })
-  }
-  return out
+// A day of the month and a year are never the money: "15 December 2026 diesel 500".
+const MONTHS = ('january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec ' +
+  'जनवरी फरवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर सितम्बर अक्टूबर अक्तूबर नवंबर नवम्बर दिसंबर दिसम्बर ' +
+  'ಜನವರಿ ಫೆಬ್ರವರಿ ಮಾರ್ಚ್ ಏಪ್ರಿಲ್ ಮೇ ಜೂನ್ ಜುಲೈ ಆಗಸ್ಟ್ ಸೆಪ್ಟೆಂಬರ್ ಅಕ್ಟೋಬರ್ ನವೆಂಬರ್ ಡಿಸೆಂಬರ್ ' +
+  'ஜனவரி பிப்ரவரி மார்ச் ஏப்ரல் மே ஜூன் ஜூலை ஆகஸ்ட் செப்டம்பர் அக்டோபர் நவம்பர் டிசம்பர்').split(' ').map(norm)
+const YEAR = ['year', 'साल', 'सन', 'ವರ್ಷ', 'ஆண்டு', 'வருடம்']
+function isDate(x: Said, ts: Tok[]): boolean {
+  const month = (i: number) => MONTHS.includes(ts[i]?.w)
+  const dayNo = (i: number) => { const n = ts[i]?.n; return n != null && n >= 1 && n <= 31 }
+  if (x.n >= 1900 && x.n <= 2100 && Number.isInteger(x.n))
+    return month(x.at - 1) || (dayNo(x.at - 1) && month(x.at - 2)) || YEAR.includes(ts[x.at - 1]?.w) || YEAR.includes(x.next ?? '')
+  return dayNo(x.at) && x.to === x.at + 1 && (month(x.at - 1) || month(x.to))
 }
 
-/** Numbers in the order they were said: digits, or words like "six hundred", "ಆರುನೂರು", "दो हज़ार पांच सौ". */
-export function numbers(text: string): { n: number; at: number; next?: string }[] {
-  const ts = tokens(text)
-  const found: { n: number; at: number; next?: string }[] = []
-  let i = 0
-  while (i < ts.length) {
-    const t = ts[i]
-    if (t.n != null || UNITS[t.w] != null || JOINED[t.w] != null || (SCALES[t.w] && i + 1 < ts.length)) {
-      let total = 0, cur = 0, j = i, any = false, last = 0
-      while (j < ts.length) {
-        const w = ts[j].w, d = ts[j].n
-        if (d != null) {
-          // digits join what came before only after a bigger scale word: "2 thousand 500", not "120 18000" nor "600, 2 days"
-          if (j > i && !(d < last && !DAYS.includes(ts[j + 1]?.w))) break
-          cur += d; any = true; last = 0
-        }
-        else if (UNITS[w] != null) { if (j > i && DAYS.includes(ts[j + 1]?.w)) break; cur += UNITS[w]; any = true }
-        else if (JOINED[w] != null) { cur += JOINED[w]; any = true }
-        else if (SCALES[w]) { const s = SCALES[w]; if (s >= 1000) { total += (cur || 1) * s; cur = 0 } else cur = (cur || 1) * s; any = true; last = s }
-        else if (w === 'and' || w === 'और') { /* six hundred and fifty */ }
-        else break
-        j++
-      }
-      if (any) { found.push({ n: total + cur, at: i, next: ts[j]?.w }); i = j; continue }
-    }
-    i++
+// "600 per kg", "₹600 each", "ಕೆಜಿಗೆ 600": a price for one, not the whole sum.
+const EACH = ['per', 'each', 'apiece', 'प्रति', 'भाव', 'रेट', 'ಪ್ರತಿ', 'ತಲಾ', 'ಕೆಜಿಗೆ', 'ಕಿಲೋಗೆ', 'ದಿನಕ್ಕೆ', 'கிலோவுக்கு', 'கிலோவிற்கு', 'நாளைக்கு', 'நாளுக்கு', 'வீதம்', 'ஒவ்வொரு'].map(norm)
+const A_DAY = ['ದಿನಕ್ಕೆ', 'நாளைக்கு', 'நாளுக்கு'].map(norm)
+function priceOfOne(ts: Tok[]): false | 'day' | 'other' {
+  for (let i = 0; i < ts.length; i++) {
+    const w = ts[i].w, next = ts[i + 1]?.w ?? ''
+    if (A_DAY.includes(w)) return 'day'
+    if (EACH.includes(w) || (w === 'a' && ts[i - 1]?.n != null && [...KG, ...DAYS].includes(next))) return DAYS.includes(next) ? 'day' : 'other'
   }
-  return found
+  return false
 }
 
 // ---- words for what it was, in all four languages: the first one heard wins
@@ -108,33 +67,46 @@ const CATEGORY_WORDS: Record<string, string[]> = {
   'Tools and equipment': ['tool', 'tools', 'pipe', 'औजार', 'ಉಪಕರಣ', 'கருவி'],
   'Water and irrigation': ['drip', 'irrigation', 'borewell', 'टपक', 'ಹನಿ', 'சொட்டு'],
 }
-const SOLD = ['sold', 'sale', 'sell', 'got', 'received', 'बेचा', 'बिक्री', 'मिला', 'ಮಾರಿದೆ', 'ಮಾರಾಟ', 'ಸಿಕ್ಕಿತು', 'விற்றேன்', 'விற்பனை', 'கிடைத்தது']
+const SOLD = ['sold', 'sale', 'sell', 'बेचा', 'बिक्री', 'ಮಾರಿದೆ', 'ಮಾರಾಟ', 'விற்றேன்', 'விற்பனை']
+const GOT = ['got', 'received', 'मिला', 'ಸಿಕ್ಕಿತು', 'கிடைத்தது']       // a sale, unless it was something farms buy: "got diesel 500"
 const UNPAID = ['not paid', 'unpaid', 'later', 'बाकी', 'उधार', 'ಬಾಕಿ', 'ಕೊಡಬೇಕು', 'பாக்கி', 'கொடுக்கணும்']
-const KG = ['kg', 'kgs', 'kilo', 'kilos', 'kilogram', 'किलो', 'ಕೆಜಿ', 'ಕಿಲೋ', 'கிலோ']
 
-const hasWord = (low: string, w: string) => (/^[a-z ]+$/.test(w) ? new RegExp(`\\b${w}\\b`).test(low) : low.includes(w))
+const hasWord = (low: string, word: string) => { const w = norm(word); return /^[a-z ]+$/.test(w) ? new RegExp(`\\b${w}\\b`).test(low) : low.includes(w) }
+
+/** Whoever has the most of their name said; nobody when two fit as well ("Ravi", with two Ravis on the farm). */
+function whoIsIt(low: string, people: { uid: string; name: string }[]): string | undefined {
+  const words = (s: string) => norm(s).split(/[\s.,;:!?'"()/-]+/).filter((x) => x.length > 1)
+  const names = people.map((p) => ({ uid: p.uid, parts: [...new Set(words(p.name))] }))
+  const all = [...new Set(names.flatMap((p) => p.parts))]
+  // each word said belongs to the longest name it starts with (ರವಿಗೆ is ರವಿ; ರವಿಕುಮಾರ್ is not, when he is on the farm too)
+  const heard = new Set(words(low).map((w) => all.filter((x) => w === x || (!/^[a-z]/.test(x) && w.startsWith(x))).sort((a, b) => b.length - a.length)[0]))
+  const score = names.map((p) => ({ uid: p.uid, n: p.parts.filter((x) => heard.has(x)).length })).sort((a, b) => b.n - a.n)
+  return score[0]?.n && score[0].n !== score[1]?.n ? score[0].uid : undefined
+}
 
 export function parseSpoken(text: string, ctx: Ctx = {}): Heard {
-  const low = text.toLowerCase()
+  const low = norm(text), ts = tokens(text), heard = said(ts)
   const out: Heard = { text: text.trim() }
-  // a person on the farm, by any part of their name
-  for (const p of ctx.people ?? []) {
-    const parts = p.name.toLowerCase().split(/\s+/).filter((x) => x.length > 1)
-    if (parts.some((x) => hasWord(low, x))) { out.person = p.uid; break }
-  }
-  for (const c of ctx.crops ?? []) if (c && hasWord(low, c.toLowerCase())) { out.crop = c; break }
+  const person = whoIsIt(low, ctx.people ?? [])
+  if (person) out.person = person
+  // the longest crop heard: "black pepper" is not "pepper" when the farm has both
+  const crop = (ctx.crops ?? []).filter((c) => c && hasWord(low, c)).sort((a, b) => b.length - a.length)[0]
+  if (crop) out.crop = crop
   for (const [task, ws] of Object.entries(TASK_WORDS)) if (ws.some((w) => hasWord(low, w))) { out.task = task; break }
   for (const [cat, ws] of Object.entries(CATEGORY_WORDS)) if (ws.some((w) => hasWord(low, w))) { out.category = cat; break }
-  if (SOLD.some((w) => hasWord(low, w))) out.sale = true
+  if (SOLD.some((w) => hasWord(low, w)) || (!out.category && GOT.some((w) => hasWord(low, w)))) out.sale = true
   if (UNPAID.some((w) => hasWord(low, w))) out.unpaid = true
-  if (HALF.some((w) => hasWord(low, w))) out.half = true
+  const other = ts.filter((_, i) => !heard.some((x) => i >= x.at && i < x.to)).map((x) => x.w).join(' ')     // not the half of "two and a half"
+  if (HALF.some((w) => hasWord(other, w))) out.half = true
   // a number followed by kg is a weight; the biggest other number is the money
-  const ns = numbers(text)
+  const ns = heard.filter((x) => !isDate(x, ts) || KG.includes(x.next ?? '') || DAYS.includes(x.next ?? ''))
   const w = ns.find((x) => x.next && KG.includes(x.next))
-  if (w) out.kg = w.n
+  if (w && !w.bad) out.kg = w.n
   const d = ns.find((x) => x.next && DAYS.includes(x.next))     // "Ravi 2 days" is how long, not the pay
-  if (d && d !== w) out.days = d.n
+  if (d && d !== w && !d.bad) out.days = d.n
   const rest = ns.filter((x) => x !== w && x !== d)
-  if (rest.length) out.amount = Math.max(...rest.map((x) => x.n))
+  const one = priceOfOne(ts)
+  const whole = !one || (one === 'day' && !w && (!d || d.n === 1))            // "600 a day" for one day is the pay
+  if (rest.length && whole && !rest.some((x) => x.bad)) out.amount = Math.max(...rest.map((x) => x.n))
   return out
 }

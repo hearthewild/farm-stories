@@ -9,7 +9,7 @@ import { dayString, getSetting, setSetting } from '../db'
 import { CURRENCIES } from '../lib/currency.ts'
 import { farmCurrency, setCurrency } from './currency'
 import { Button, Card, Chips, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
-import { autoBackup, autoOn, backupFolder, backupNow, canPickFolder, forgetFolder, lastAuto, lastBackup, makePassphrase, passphrase, pickBackup, pickFolder, restore, setAuto } from './backup'
+import { autoBackup, autoOn, backupFolder, backupNow, canPickFolder, forgetFolder, keptBackups, lastAuto, lastBackup, makePassphrase, passphrase, pickBackup, pickFolder, restore, setAuto } from './backup'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { askPassphrase, PassphraseAsk, PassphraseSheet } from './Passphrase'
@@ -43,8 +43,8 @@ export function SimpleSettings() {
       Alert.alert(t('not_done'), msg === 'WRONG_PASSPHRASE' ? t('wrong_passphrase') : msg === 'NOT_BACKUP' ? t('not_a_backup') : msg)
     } finally { setBusy(null); farmChanged() }
   }
-  const openBackup = () => run('restore', async () => {
-    const b = await pickBackup()
+  const openBackup = (kept?: () => Uint8Array) => run('restore', async () => {
+    const b = kept ? kept() : await pickBackup()
     if (!b) return
     const p = await askPassphrase()
     if (!p) return
@@ -52,10 +52,11 @@ export function SimpleSettings() {
     if (hasFarm()) Alert.alert(t('restore_q'), t('restore_replace'), [{ text: t('cancel'), style: 'cancel' }, { text: t('restore'), style: 'destructive', onPress: go }])
     else await go()
   })
+  const kept = keptBackups()         // an earlier farm's, never written over
   const stopComputer = () => Alert.alert(t('stop_computer_q'), t('stop_computer_hint'), [
     { text: t('cancel'), style: 'cancel' },
     { text: t('stop_computer'), style: 'destructive', onPress: () => {
-      setSetting('laptop_address', ''); setSetting('pairing_code', ''); setSetting('mode', 'simple'); setSetting('farm_home', 'phone')
+      setSetting('laptop_address', ''); setSetting('pairing_code', ''); setSetting('farm_home', 'phone'); setMode('simple')
       setM('simple'); farmChanged()
     } }])
   return (
@@ -107,8 +108,15 @@ export function SimpleSettings() {
           <Button c={c} ghost label={t('show_passphrase')} onPress={() => setShow(passphrase() ?? makePassphrase())} />
         </Card>
       )}
+      {kept.length > 0 && (
+        <Card c={c}>
+          <Title c={c}>💾 {t('kept_backup')}</Title>
+          <Text style={{ color: c.muted }}>{t('kept_backup_hint')}</Text>
+          {kept.map((k) => <Button key={k.name} c={c} ghost label={busy === 'restore' ? t('working') : `${t('auto_open')}${k.at ? ` · ${dayOf(k.at)}` : ''}`} disabled={!!busy} onPress={() => openBackup(k.read)} />)}
+        </Card>
+      )}
       <Card c={c}>
-        <Button c={c} ghost label={busy === 'restore' ? t('working') : t('open_backup')} disabled={!!busy} onPress={openBackup} />
+        <Button c={c} ghost label={busy === 'restore' ? t('working') : t('open_backup')} disabled={!!busy} onPress={() => openBackup()} />
         {hasFarm() && farmCurrency() === 'INR' && <Button c={c} ghost label={busy === 'pgs' ? t('working') : t('pgs_make', { year: today().slice(0, 4) })} disabled={!!busy}
           onPress={() => run('pgs', () => sharePgs(today().slice(0, 4)))} />}
       </Card>

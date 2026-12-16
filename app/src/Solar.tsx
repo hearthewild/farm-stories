@@ -3,6 +3,7 @@
 // Whether a day was sunny is not claimed: off-grid, the panels are held back once the batteries are full, so their
 // output says what was used and stored, not how much sun there was.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getUnits, inUnits } from './lib/units'
 import { getSolar, getSolarDay, importSolar, type Settings, type SolarDayDetail, type SolarImport, type SolarSummary } from './farm'
 import { hasHost, pickFolder } from './lib/farmhost'
 
@@ -99,6 +100,7 @@ function Sky({ sky, size = 36, still = false }: { sky: SkyKind; size?: number; s
 }
 
 const Drop = () => <svg width="9" height="11" viewBox="0 0 10 12" aria-hidden><path d="M5 0C5 0 1 5.2 1 7.6a4 4 0 0 0 8 0C9 5.2 5 0 5 0z" fill={USE} /></svg>
+const deg = (c: number) => Math.round(getUnits().temp === 'F' ? c * 9 / 5 + 32 : c)
 const Thermo = () => <svg width="10" height="14" viewBox="0 0 10 16" aria-hidden><path d="M3 2.5a2 2 0 0 1 4 0v7.2a3.6 3.6 0 1 1-4 0z" fill="none" stroke="currentColor" strokeOpacity=".7" strokeWidth="1.4" /><circle cx="5" cy="12.6" r="1.9" fill="#e5654b" /></svg>
 
 type Line = { key: string; color: string; kind: 'pv' | 'use' | 'batt'; area?: boolean; pts: { t: string; v: number | null }[] }
@@ -359,7 +361,7 @@ export function Solar({ settings }: { settings: Settings }) {
             <div className="sol-days">
               {(months.length > 1 ? inMonth : totals).map((t) => (
                 <button key={t.day} type="button" className={`sol-day ${t.day === day ? 'on' : ''} ${t.hours < 20 ? 'part' : ''}`} onClick={() => setDay(t.day)}
-                  title={`${t.day}: ${t.pv_kwh} kWh made, ${t.out_kwh} kWh used, ${t.hours} h logged${t.rain_mm != null ? `, ${t.rain_mm} mm rain` : ''}${t.t_max != null ? `, ${t.t_max}°/${t.t_min}°` : ''}${t.full_at ? `, batteries full at ${t.full_at}` : ''}${t.sky && t.sun != null ? `, ${SKY[t.sky]} (${Math.round(t.sun * 100)}% of a clear day's sun)` : ''}`}>
+                  title={`${t.day}: ${t.pv_kwh} kWh made, ${t.out_kwh} kWh used, ${t.hours} h logged${t.rain_mm != null ? `, ${inUnits(`${t.rain_mm} mm rain`, getUnits())}` : ''}${t.t_max != null ? `, ${deg(t.t_max)}°/${t.t_min != null ? deg(t.t_min) : "–"}°` : ''}${t.full_at ? `, batteries full at ${t.full_at}` : ''}${t.sky && t.sun != null ? `, ${SKY[t.sky]} (${Math.round(t.sun * 100)}% of a clear day's sun)` : ''}`}>
                   <span className="sol-mark">{(t.rain_mm ?? 0) >= RAIN_MM ? <Drop /> : t.sky && <Sky sky={t.sky} size={15} still />}</span>
                   <Bar total={t.pv_kwh} used={t.out_kwh} parts={splitDay[t.day] ?? {}} peak={dayPeak} names={names} split={split} />
                   <small>{t.day.slice(5)}</small>
@@ -386,8 +388,8 @@ export function Solar({ settings }: { settings: Settings }) {
                       : ageDays(day) <= 7 && <span className="sol-chip">how sunny: the satellite's figure comes in a few days late</span>}
                     {today.full_at ? <span className="sol-chip"><Battery pct={100} full size={16} />batteries full by <b>{today.full_at}</b></span>
                       : battMax >= 0 && <span className="sol-chip"><Battery pct={battMax} full={false} size={16} />batteries reached <b>{battMax}%</b></span>}
-                    {today.t_max != null && <span className="sol-chip"><Thermo /><b>{Math.round(today.t_max)}°</b> / {today.t_min != null ? Math.round(today.t_min) : '–'}°</span>}
-                    {today.rain_mm != null && <span className="sol-chip"><Drop />{today.rain_mm >= 0.1 ? <b>{today.rain_mm} mm</b> : 'no rain'}</span>}
+                    {today.t_max != null && <span className="sol-chip"><Thermo /><b>{deg(today.t_max)}°</b> / {today.t_min != null ? deg(today.t_min) : '–'}°</span>}
+                    {today.rain_mm != null && <span className="sol-chip"><Drop />{today.rain_mm >= 0.1 ? <b>{inUnits(`${today.rain_mm} mm`, getUnits())}</b> : 'no rain'}</span>}
                   </div>}
                 </div>
               </div>

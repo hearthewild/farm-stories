@@ -1,6 +1,6 @@
 import { saveAndSay } from './lib/PictureMenu'
 import { ask } from './lib/ask'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
 import { acceptDoc, changeDoc, docBlob, dropDoc, getDocs, getLand, getSoil, getToCheck, getVault, readDoc, throwDoc, uploadDoc, vaultDo, type Settings } from './farm'
 import type { DocList, FarmDoc, LandParcels, SoilTest, VaultState } from './types'
 
@@ -116,6 +116,14 @@ export function DocRow({ d, settings, kinds, certs, onChanged, open }: {
   const [reading, setReading] = useState(false)
   const [f, setF] = useState({ title: d.title, kind: d.kind, day: d.day ?? '', expires_on: d.expires_on ?? '', cert_uid: d.cert_uid ?? '' })
   const [err, setErr] = useState('')
+  // filled from the paper as it is now: it may have been locked, or read and filed, since this row first showed
+  const change = () => { setF({ title: d.title, kind: d.kind, day: d.day ?? '', expires_on: d.expires_on ?? '', cert_uid: d.cert_uid ?? '' }); setErr(''); setEdit(true) }
+  useEffect(() => { if (d.locked) setEdit(false) }, [d.locked])   // the vault closed: the form's title would be "Locked: …"
+  const del = async () => {
+    if (!await ask(`Delete "${d.title}"? It is marked deleted in the farm file; the file itself stays until the farm file is cleaned.`)) return
+    setErr('')
+    try { await dropDoc(settings, d.uid); onChanged() } catch (e) { setErr((e as Error).message) }
+  }
   const save = async () => {
     setErr('')
     try { await changeDoc(settings, d.uid, { ...f, day: f.day || null, expires_on: f.expires_on || null, cert_uid: f.cert_uid || null }); setEdit(false); onChanged() }
@@ -128,7 +136,7 @@ export function DocRow({ d, settings, kinds, certs, onChanged, open }: {
       <div className="doc-main">
         <button className="link doc-title" onClick={() => open(d)} disabled={!!d.locked} title={d.locked ? 'Open the vault to see this paper' : ''}>{d.title}</button>
         <span className="hint">{[d.kind_label, d.day && nice(d.day), size(d.size), d.name].filter(Boolean).join(' · ')}</span>
-        {d.expires_on && <span className={`doc-exp ${left! < 60 ? 'soon' : ''}`}>Renew by {nice(d.expires_on)}{left! >= 0 ? ` (in ${left} days)` : ' (passed)'}</span>}
+        {d.expires_on && <span className={`doc-exp ${left! < 60 ? 'soon' : ''}`}>Renew by {nice(d.expires_on)}{left! >= 0 ? ` (in ${left} ${left === 1 ? 'day' : 'days'})` : ' (passed)'}</span>}
         {edit && (
           <div className="doc-edit">
             <label className="wide">Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
@@ -152,11 +160,19 @@ export function DocRow({ d, settings, kinds, certs, onChanged, open }: {
         )}
         {d.status === 'read' && <span className="pill on">To check</span>}
         {d.status === 'checked' && <span className="pill">✓ Filed</span>}
-        {!edit && !d.locked && <button className="ghost small" onClick={() => setEdit(true)}>Change</button>}
-        <button className="ghost small" onClick={async () => { if (await ask(`Delete "${d.title}"? It is marked deleted in the farm file; the file itself stays until the farm file is cleaned.`)) dropDoc(settings, d.uid).then(onChanged) }}>Delete</button>
+        {!edit && !d.locked && <button className="ghost small" onClick={change}>Change</button>}
+        <button className="ghost small" onClick={del}>Delete</button>
       </div>
     </li>
   )
+}
+
+/** A box that keeps what is typed as it is typed and hands it on when you leave it (or press Enter): turned into a
+ *  number or a list at every key, "6." became 6 and then "6.5" became 65, and a comma never stayed. */
+function Typed({ text, done, ...rest }: { text: string; done: (t: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'>) {
+  const [t, setT] = useState<string | null>(null)
+  return <input {...rest} value={t ?? text} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+    onBlur={() => { if (t != null && t !== text) done(t); setT(null) }} />
 }
 
 /** One value in a reading, editable. Arrays of rows become small tables; lists of words, comma text. */
@@ -172,9 +188,9 @@ function Field({ k, v, set }: { k: string; v: unknown; set: (v: unknown) => void
         <table><thead><tr>{cols.map((c) => <th key={c}>{c.replace(/_/g, ' ')}</th>)}<th /></tr></thead><tbody>
           {(v as Record<string, unknown>[]).map((row, i) => (
             <tr key={i}>{cols.map((c) => (
-              <td key={c} className={Array.isArray(row[c]) ? 'rd-others' : ''}><input value={asText(row[c])} title={Array.isArray(row[c]) ? 'name = value; name = value' : ''} onChange={(e) => {
-                const n = [...v] as Record<string, unknown>[]; const t = e.target.value
-                n[i] = { ...row, [c]: Array.isArray(row[c]) ? fromText(t) : t === '' ? null : typeof row[c] === 'number' || /^-?\d+(\.\d+)?$/.test(t) && c !== 'survey_no' && c !== 'sample' ? Number(t) : t }; set(n)
+              <td key={c} className={Array.isArray(row[c]) ? 'rd-others' : ''}><Typed text={asText(row[c])} title={Array.isArray(row[c]) ? 'name = value; name = value' : ''} done={(t) => {
+                const n = [...v] as Record<string, unknown>[]
+                n[i] = { ...row, [c]: Array.isArray(row[c]) ? fromText(t) : t === '' ? null : /^-?\d+(\.\d+)?$/.test(t.trim()) && c !== 'survey_no' && c !== 'sample' ? Number(t) : t }; set(n)
               }} /></td>))}
               <td><button className="link" aria-label="Remove row" onClick={() => set((v as unknown[]).filter((_, j) => j !== i))}>✕</button></td></tr>
           ))}</tbody></table>
@@ -182,10 +198,10 @@ function Field({ k, v, set }: { k: string; v: unknown; set: (v: unknown) => void
       </div>
     )
   }
-  if (Array.isArray(v)) return <label className="wide">{label}<input value={v.join(', ')} onChange={(e) => set(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} /></label>
+  if (Array.isArray(v)) return <label className="wide">{label}<Typed text={v.join(', ')} done={(t) => set(t.split(',').map((x) => x.trim()).filter(Boolean))} /></label>
   if (typeof v === 'boolean') return <label>{label}<select value={String(v)} onChange={(e) => set(e.target.value === 'true')}><option value="true">yes</option><option value="false">no</option></select></label>
-  return <label className={k === 'summary' || k === 'notes' ? 'wide' : ''}>{label}<input value={v == null ? '' : String(v)} type={typeof v === 'number' ? 'number' : 'text'} step="any"
-    onChange={(e) => set(e.target.value === '' ? null : typeof v === 'number' ? Number(e.target.value) : e.target.value)} /></label>
+  return <label className={k === 'summary' || k === 'notes' ? 'wide' : ''}>{label}<Typed text={v == null ? '' : String(v)} type={typeof v === 'number' ? 'number' : 'text'} step="any"
+    done={(t) => set(t === '' ? null : typeof v === 'number' ? Number(t) : t)} /></label>
 }
 
 const FILES_TO: Record<string, string> = { soil_report: 'soil tests', certificate: "the certificate's dates", land_paper: 'land parcels, encrypted', contour_map: 'the map', survey_map: 'the map', site: 'site facts' }
@@ -394,7 +410,7 @@ export function PapersPage({ settings, live, certs }: { settings: Settings; live
     <div className="page papers">
       <section className="fp-head">
         <p className="eyebrow">Farm papers</p>
-        <h1 className="serif">{d.docs.length ? `${d.docs.length} papers, kept in one place.` : 'Keep every farm paper in one place.'}</h1>
+        <h1 className="serif">{d.docs.length ? `${d.docs.length} ${d.docs.length === 1 ? 'paper' : 'papers'}, kept in one place.` : 'Keep every farm paper in one place.'}</h1>
         <p className="lede">Certificates, survey and contour maps, soil reports and manuals live beside the farm file, so they travel with it. Land papers and community lists go in the locked vault.</p>
         <div className="papers-add">
           <DocUpload settings={settings} kinds={d.kinds} onDone={load} />

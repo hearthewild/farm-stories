@@ -15,6 +15,13 @@ const KINDS: [BackupKind, string, string][] = [
 ]
 const WORD: Record<string, string> = { farm: 'farm file', photos: 'photos', videos: 'videos', docs: 'documents', vault: 'vault papers' }
 
+/** Where the farm lived when a backup was made, if not on this computer: it may still be in use there. */
+type Was = { where: string; name?: string | null; since?: string | null }
+const still = (w: Was) => {
+  const there = w.where === 'server' ? 'your server' : w.name || 'another computer'
+  return `When this backup was made, the farm lived on ${there}. If it is still in use there, keep using it there: it has the newer records, and what you change in the restored farm doesn't reach it. Use the restored farm as your farm only if the one on ${there} is gone.`
+}
+
 /** Has the try started at `pressed` (ms) finished? Its last_try is at or after the press (minutes), and it isn't running. */
 function tryDone(b: BackupSettings | null, pressed: number): boolean {
   const t = b?.status.last_try ? new Date(b.status.last_try).getTime() : 0
@@ -68,8 +75,13 @@ export function BackupBox({ settings }: { settings: Settings }) {
   }
   const total = (['farm', ...KINDS.filter(([k]) => b[k]).map(([k]) => k)] as ('farm' | BackupKind)[]).reduce((n, k) => n + (b.sizes[k]?.bytes ?? 0), 0)
   const st = b.status
+  const back = (b as BackupSettings & { restored?: { at: string; made: string | null; was: Was } }).restored
   return (
     <div className="backup-box">
+      {back && <div className="bk-status" role="alert">
+        <span className="tag warn">This farm was restored from a backup on {when(back.at)}. {still(back.was)}</span>
+        <button type="button" className="ghost small" disabled={busy !== ''} onClick={() => void save({ restored_seen: true } as Partial<BackupSettings>, '')}>OK</button>
+      </div>}
       <p className="hint">Your farm is kept in a few things side by side: the <b>farm file</b> (<code>.gpkg</code>, a GeoPackage, the
         same kind of SQLite database QGIS opens) holding every record, a <b>.media</b> folder with photos, videos and documents,
         and the <b>.vault</b> folder with the locked land papers. A backup packs them into one file, locked with a backup
@@ -144,7 +156,7 @@ export function BackupBox({ settings }: { settings: Settings }) {
               <button type="button" className="ghost small" disabled={busy !== ''} onClick={async () => {
                 if (!(await ask('Unpack this backup into a new folder beside the farm? Nothing is overwritten: open the restored farm file to look at it, and use it only if it is right.'))) return
                 setBusy(x.file); setMsg('')
-                try { const r = await restoreBackup(settings, x.file, open?.file === x.file ? open.pw : undefined); setMsg(`Restored ${r.files} files into: ${r.folder}`) }
+                try { const r = await restoreBackup(settings, x.file, open?.file === x.file ? open.pw : undefined); const was = (r as { was?: Was | null }).was; setMsg(`Restored ${r.files} files into: ${r.folder}${was ? `. ${still(was)}` : ''}`) }
                 catch (e) { setMsg((e as Error).message); setOpen({ file: x.file, pw: '' }) }
                 setBusy('')
               }}>Restore</button>

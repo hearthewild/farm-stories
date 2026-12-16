@@ -200,7 +200,7 @@ class DevicesTest(unittest.TestCase):
         d.take("field1/flow", b'{"lpm": 12.25, "total": 300}')
         st = {s["entity_id"]: s["state"] for s in d.states()}
         self.assertEqual(st, {"valve.field1_zone_b": "open", "sensor.field1_soil_moisture": "23.5", "sensor.field1_flow": "12.25"})
-        self.assertEqual(d.command("valve.field1_zone_b", False), [("field1/valve/zone_b/command", "OFF")])
+        self.assertEqual(d.command("valve.field1_zone_b", False), [("field1/valve/zone_b/command", "CLOSE")])
 
     def test_tasmota_relays_keep_their_own_off_timer(self):
         d = mqtt.Devices()
@@ -211,6 +211,90 @@ class DevicesTest(unittest.TestCase):
         self.assertEqual(d.command("switch.motor_starter_power1", True, 30),
                          [("cmnd/motor_starter/PulseTime1", "1900"), ("cmnd/motor_starter/POWER", "ON")])
         self.assertEqual(d.command("switch.motor_starter_power1", True)[0], ("cmnd/motor_starter/PulseTime1", "0"))
+
+
+    def test_valves_are_told_open_and_close(self):
+        d = mqtt.Devices()
+        d.take("field1/valve/zone_b/state", b"CLOSED")
+        self.assertEqual(d.command("valve.field1_zone_b", True), [("field1/valve/zone_b/command", "OPEN")])
+        d.take("homeassistant/valve/field2/zone_c/config", json.dumps(
+            {"name": "Zone C", "stat_t": "field2/c", "cmd_t": "field2/c/set", "pl_open": "1", "pl_cls": "0"}).encode())
+        self.assertEqual(d.command("valve.field2_zone_c", True), [("field2/c/set", "1")])       # its own words win
+
+    def state(self, d, eid):
+        return {s["entity_id"]: s["state"] for s in d.states()}.get(eid)
+
+    def test_an_offline_board_is_unknown_until_it_is_back(self):
+        d = mqtt.Devices()
+        d.take("pumphouse/sensor/tank/state", b"45")
+        d.take("stat/starter/POWER", b"ON")
+        d.take("homeassistant/sensor/well/level/config", json.dumps(
+            {"name": "Level", "~": "well1", "stat_t": "~/level", "avty": [{"t": "~/up"}]}).encode())
+        d.take("well1/level", b"3.2")
+        for topic, eid, value in (("pumphouse/status", "sensor.pumphouse_tank", "45"),
+                                  ("tele/starter/LWT", "switch.starter_power1", "on"),
+                                  ("well1/up", "sensor.well_level", "3.2")):
+            self.assertEqual(self.state(d, eid), value)
+            d.take(topic, b"Offline")
+            self.assertEqual(self.state(d, eid), "unavailable", eid)
+            d.take(topic, b"Online")
+            self.assertEqual(self.state(d, eid), value)
+        d.take("pumphouse/status", b"{\"uptime\": 5}")                 # not a last will: nothing to go by
+        self.assertEqual(self.state(d, "sensor.pumphouse_tank"), "45")
+
+    def test_a_silent_sensor_is_unknown_only_after_a_long_time(self):
+        d = mqtt.Devices()
+        d.take("pumphouse/sensor/tank/state", b"45")
+        d.take("field1/sensor/soil/state", b"20")
+        d.take("field1/status", b"online")
+        d.take("field1/valve/zone_b/state", b"CLOSED")
+        d.take("field2/valve/zone_c/state", b"CLOSED")
+        real = time.time
+        try:
+            mqtt.time.time = lambda: real() + 12 * 3600
+            self.assertEqual(self.state(d, "sensor.pumphouse_tank"), "45")           # it only sends on change
+            mqtt.time.time = lambda: real() + 25 * 3600
+            self.assertEqual(self.state(d, "sensor.pumphouse_tank"), "unavailable")
+            self.assertEqual(self.state(d, "sensor.field1_soil"), "20")              # its board says it is online
+            self.assertEqual(self.state(d, "valve.field2_zone_c"), "closed")         # a valve has nothing to say
+            d.take("pumphouse/sensor/tank/state", b"45")
+            self.assertEqual(self.state(d, "sensor.pumphouse_tank"), "45")
+        finally:
+            mqtt.time.time = real
+
+
+class LostBrokerTest(unittest.TestCase):
+    """The broker is gone: its last values are not told as if they were now."""
+
+    def setUp(self):
+        self.con = sqlite3.connect(":memory:")
+        self.addCleanup(self.con.close)
+        self.hub = mqtt.Hub()
+        self.hub.connected = True
+        self.hub.devices.take("pumphouse/sensor/tank/state", b"45")
+
+    def test_no_readings_and_no_states(self):
+        links = {"tank": "sensor.pumphouse_tank"}
+        self.assertEqual(mqtt.save_readings(self.con, links, hub=self.hub), 1)
+        self.hub.connected, self.hub.lost = False, time.monotonic()
+        self.assertEqual(mqtt.save_readings(self.con, links, hub=self.hub, now=time.time() + 3 * 86400), 0)
+        self.assertEqual(len(mqtt.call("GET", "/api/states", None, self.hub)), 1)     # a short drop doesn't show
+        with self.assertRaises(mqtt.MqttError):           # but no switch is taken to be off by an old word
+            mqtt.call("GET", "/api/states/sensor.pumphouse_tank", None, self.hub)
+        self.hub.lost = time.monotonic() - 600
+        with self.assertRaises(mqtt.MqttError):
+            mqtt.call("GET", "/api/states", None, self.hub)
+
+    def test_a_line_that_answers_nothing_is_dropped(self):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        c = mqtt.Client("mqtt://127.0.0.1:1")
+        c.sock = a
+        a.settimeout(0.05)
+        c.heard = time.monotonic() - 2 * mqtt.KEEPALIVE
+        with self.assertRaises(mqtt.MqttError):
+            c.read()
 
 
 class FarmTest(unittest.TestCase):
@@ -266,10 +350,27 @@ class FarmTest(unittest.TestCase):
         self.assertIn(("cmnd/starter/PulseTime1", "1300"), self.b.got)      # the starter's own off-timer
         self.assertTrue(wait_for(lambda: {d["uid"]: d["on"] for d in controls.overview(self.con)["devices"]}["pump"]))
         controls.switch(self.con, "va", False, by="t")         # the last valve: the motor stops first
-        self.assertLess(self.b.got.index(("cmnd/starter/POWER", "OFF")), self.b.got.index(("field1/valve/zone_a/command", "OFF")))
+        self.assertLess(self.b.got.index(("cmnd/starter/POWER", "OFF")), self.b.got.index(("field1/valve/zone_a/command", "CLOSE")))
         self.assertEqual(mqtt.save_readings(self.con, controls._meta(self.con, "control_links", {})), 1)
         self.assertEqual(mqtt.save_readings(self.con, controls._meta(self.con, "control_links", {})), 0)   # not again so soon
         self.assertEqual(mqtt.recent(self.con, "tank")[0]["value"], 55.0)
+
+    def test_a_found_device_is_heard_on_its_own_topics(self):
+        """Zigbee2MQTT and others speak on topics of their own, which only the discovery message names."""
+        self.b.send("zigbee2mqtt/tap", '{"state": "ON"}', retain=True)
+        self.b.send("zigbee2mqtt/tap/availability", '{"state": "online"}', retain=True)
+        self.b.send("homeassistant/switch/0x1/switch/config", json.dumps(
+            {"name": "Tap", "object_id": "tap", "state_topic": "zigbee2mqtt/tap", "command_topic": "zigbee2mqtt/tap/set",
+             "value_template": "{{ value_json.state }}", "payload_on": "ON", "payload_off": "OFF",
+             "availability": [{"topic": "zigbee2mqtt/tap/availability", "value_template": "{{ value_json.state }}"}]}), retain=True)
+        controls.save_settings(self.con, {"url": self.b.url(), "user": "farm", "token": "pw"})
+        mqtt.HUB.keep(*controls.broker(self.con), start=self.start, stopping=self.stopping)
+        tap = lambda: {s["entity_id"]: s["state"] for s in mqtt.HUB.devices.states()}.get("switch.tap")   # noqa: E731
+        self.assertTrue(wait_for(lambda: tap() == "on"), mqtt.HUB.devices.states())
+        self.b.send("zigbee2mqtt/tap", '{"state": "OFF"}')
+        self.assertTrue(wait_for(lambda: tap() == "off"))
+        self.b.send("zigbee2mqtt/tap/availability", '{"state": "offline"}')
+        self.assertTrue(wait_for(lambda: tap() == "unavailable"))
 
     def test_broker_down_is_said_not_hidden(self):
         with self.assertRaises(ValueError):

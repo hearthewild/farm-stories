@@ -325,6 +325,12 @@ def main(argv=None) -> int:
                   file=sys.stderr)
             return 3
         code = _sync_code(args.farm, args.new_code)
+        from .counts import use_farm_clock
+        con = sqlite3.connect(args.farm)
+        try:
+            use_farm_clock(con)
+        finally:
+            con.close()
         srv = make_server(args.farm, code, args.host, args.port, remote=args.remote)
         if not args.remote:
             _note_for_claude_desktop(args.port, code)

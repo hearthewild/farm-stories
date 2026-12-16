@@ -8,7 +8,7 @@ import { farmDb } from '../farm/phone'
 import { meta } from '../farm/store'
 import { pairing } from '../lib/live'
 import { call } from '../sync'
-import { steadyFix } from '../ui/formBits'
+import { steadyFix, today } from '../ui/formBits'
 import { dateIn, useT } from '../i18n/index.ts'
 import { Button, Card, Input, Title, farmChanged, useLook } from './bits'
 import { parseSpot, type Spot } from './spot.ts'
@@ -21,7 +21,7 @@ export const phoneFarmHasPlace = (): boolean => !!phonePlace()
 const showPlace = (p: Place) => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`
 
 function savePhoneFarm(p: Spot) {
-  const v = JSON.stringify({ lat: Math.round(p.lat * 1e6) / 1e6, lon: Math.round(p.lon * 1e6) / 1e6, alt_m: p.alt_m ?? null, set_on: new Date().toISOString().slice(0, 10) })
+  const v = JSON.stringify({ lat: Math.round(p.lat * 1e6) / 1e6, lon: Math.round(p.lon * 1e6) / 1e6, alt_m: p.alt_m ?? null, set_on: today() })
   farmDb().run('INSERT OR REPLACE INTO farm_meta (key, value) VALUES (?, ?)', ['farm_location', v])
   farmChanged()
 }
@@ -55,7 +55,7 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
       await call(pr.base, '/farm/location', pr.code, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) })
     } else savePhoneFarm(p)
     setNeed(false); setText(''); setMsg(settings ? t('saved') : '')
-    setPlace({ lat: p.lat, lon: p.lon, set_on: new Date().toISOString().slice(0, 10) })
+    setPlace({ lat: p.lat, lon: p.lon, set_on: today() })
     // say so: on Today the card goes away once the place is saved, which looked like nothing had happened (beta feedback)
     Alert.alert(t('where_saved'), t(advanced ? 'where_saved_hint' : 'where_saved_lite', { place: showPlace(p) }))
   }

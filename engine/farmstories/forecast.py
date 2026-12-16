@@ -319,6 +319,11 @@ def board(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[
     except Exception as ex:  # offline or a wrong address: say so, keep the last one
         errors.append("forecast: %s" % ex)
         fc = json.loads(_meta(con, "wx_fc") or "null")
+    whole = (fc or {}).get("hours") or []
+    if fc:      # a kept one may be days old: what has passed is not what is coming
+        gone = (now - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        fc = dict(fc, hours=[h for h in whole if h["time"] >= gone],
+                  days=[d for d in fc.get("days") or [] if d["date"] >= today.isoformat()])
     try:
         ar = _weather.area(con, fetch or http_json, now)
     except Exception as ex:
@@ -344,7 +349,7 @@ def board(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[
                      "humidity": r.get("humidity"), "wind_ms": r.get("wind_ms"), "measured": r["measured"]})
     st = _station.settings(con)
     live = None
-    if st.get("host") or st.get("site"):
+    if st.get("host") or st.get("site") or st.get("uploads"):
         try:
             live = _station.live(con)
         except Exception as ex:
@@ -367,18 +372,18 @@ def board(con: sqlite3.Connection, fetch: Optional[Fetch] = None, now: Optional[
     rain_today = None
     midnight = dt.datetime.combine(today, dt.time(0), tz).timestamp()
     try:
-        recs = con.execute("SELECT at, rain_mm FROM station_archive WHERE at >= ? ORDER BY at", (midnight,)).fetchall()
+        recs = con.execute("SELECT at, rain_mm FROM station_archive WHERE at > ? ORDER BY at", (midnight,)).fetchall()
     except sqlite3.OperationalError:
         recs = []
     if recs:
-        by = [0.0] * 24
+        by = [0.0] * 24                  # a reading ends its interval: the one at 00:00 is yesterday's
         for at, mm in recs:
-            by[dt.datetime.fromtimestamp(at, tz).hour] += mm or 0
-        last = dt.datetime.fromtimestamp(recs[-1][0], tz).hour
+            by[dt.datetime.fromtimestamp(at - 1, tz).hour] += mm or 0
+        last = dt.datetime.fromtimestamp(recs[-1][0] - 1, tz).hour
         rain_today = {"mm": round(sum(by), 1), "measured": True, "hours": [round(x, 1) for x in by], "until_hour": last}
-    elif hours:
+    elif whole:
         by = [0.0] * 24
-        for h in hours:
+        for h in whole:
             t = dt.datetime.fromisoformat(h["time"].replace("Z", "+00:00")).astimezone(tz)
             if t.date() == today:
                 by[t.hour] += h.get("rain_mm") or 0

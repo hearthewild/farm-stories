@@ -3,8 +3,10 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import urllib.request
 
-from farmstories import backup, schema
+from farmstories import backup, homecopy, phonefarm, schema
+from tests.helpers import CODE, serve
 
 NOW = dt.datetime(2026, 12, 9, 13, 5)
 
@@ -70,6 +72,48 @@ class BackupTest(unittest.TestCase):
         open(bad, "wb").write(raw[: len(raw) // 2])                                 # cut short
         with self.assertRaises(backup.BackupError):
             backup.check(bad, "a long backup pass")
+
+    def test_a_restored_farm_of_a_server_takes_changes_again_and_says_so(self):
+        folder = os.path.join(self.cloud, "b")
+        backup.save(self.con, self.farm, {"folder": folder, "password": "a long backup pass"}, self.home)
+        homecopy.set_home(self.con, {"where": "server", "since": "2026-12-01T00:00:00Z", "number": 3})   # sent to a server
+        self.con.commit()
+        path = os.path.join(folder, backup.run(self.farm, self.home, NOW)["file"])
+        self.assertNotIn("restored", backup.settings(self.con, self.farm, self.home))
+        self.assertEqual(phonefarm.changed_since(self.con)["restored"], "")
+        ids = []
+        for i in (1, 2):
+            r = backup.restore(path, self.root, "a long backup pass", now=NOW + dt.timedelta(minutes=i))
+            self.assertEqual(r["was"]["where"], "server")
+            self.assertEqual(sorted(x for x in os.listdir(r["folder"]) if "-wal" in x or "-shm" in x), [])
+            con = sqlite3.connect(r["farm_file"])
+            try:
+                self.assertEqual(homecopy.home_of(con, "computer"), {"where": "computer", "number": 3})
+                ids.append(phonefarm.changed_since(con)["restored"])
+                self.assertEqual(backup.settings(con, r["farm_file"], self.home)["restored"]["was"]["where"], "server")
+                self.assertNotIn("restored", backup.save(con, r["farm_file"], {"restored_seen": True}, self.home))
+                self.assertEqual(phonefarm.changed_since(con)["restored"], ids[-1])     # the id stays
+            finally:
+                con.close()
+        self.assertTrue(ids[0] and ids[1] and ids[0] != ids[1])                       # a new one at each restore
+        srv = serve(r["farm_file"], test=self)
+        req = urllib.request.Request("http://127.0.0.1:%d/journal" % srv.server_address[1], data=b'{"text": "Again"}',
+                                     headers={"X-Farm-Code": CODE, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as a:                           # was: 409 for every save
+            self.assertEqual(a.status, 200)
+        self.assertEqual(homecopy.home_of(self.con)["where"], "server")              # the farm itself is untouched
+
+    def test_a_computers_own_backup_restores_without_a_warning(self):
+        folder = os.path.join(self.cloud, "b")
+        backup.save(self.con, self.farm, {"folder": folder, "password": "a long backup pass"}, self.home)
+        r = backup.restore(os.path.join(folder, backup.run(self.farm, self.home, NOW)["file"]), self.root, "a long backup pass", now=NOW)
+        self.assertIsNone(r["was"])
+        con = sqlite3.connect(r["farm_file"])
+        try:
+            self.assertNotIn("restored", backup.settings(con, r["farm_file"], self.home))
+            self.assertTrue(phonefarm.restored_id(con))
+        finally:
+            con.close()
 
     def test_keeps_only_the_newest(self):
         folder = os.path.join(self.cloud, "b")

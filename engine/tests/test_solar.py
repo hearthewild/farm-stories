@@ -225,6 +225,34 @@ class SolarAssistantTest(unittest.TestCase):
         self.assertEqual(d["together"][0], {"t": "10:00", "pv_w": 3600, "out_w": 401, "batt_pct": 60.0})
         self.assertEqual(len(d["together"]), 12)
 
+    def test_the_page_reads_a_backup_by_the_farms_clock(self):
+        from farmstories import weatherroutes
+        self.con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('timezone', '+02:00')")
+        con, test = self.con, self
+
+        class Sync:
+            def write(self, fn, *a):
+                return fn(con, *a)
+            read = write
+
+        class H:
+            def _here(self):
+                return True
+
+            def _json(self):
+                return {"folder": test.zip}
+
+            def _send(self, code, body):
+                self.sent = code
+        h = H()
+        weatherroutes.handle_post(Sync(), h, "/solar/import")
+        self.assertEqual(h.sent, 200)
+        got = [r[0] for r in con.execute("SELECT at FROM solar_readings ORDER BY inverter, at")]
+        con.execute("DELETE FROM solar_readings")
+        con.execute("DELETE FROM farm_meta WHERE key LIKE 'solar%'")
+        solar.import_solar_assistant(con, self.zip, tz=dt.timezone(dt.timedelta(hours=2)))
+        self.assertEqual(got, [r[0] for r in con.execute("SELECT at FROM solar_readings ORDER BY inverter, at")])
+
     def test_overlapping_sources_are_not_added(self):
         solar.import_folder(self.con, self.logs)
         solar.import_solar_assistant(self.con, self.zip, tz=IST)

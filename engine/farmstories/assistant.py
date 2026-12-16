@@ -11,7 +11,8 @@ import json
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional
 
-KEEP = 40
+KEEP = 40             # cut back to this many messages, once there are LONG (talk.cut)
+LONG = 3 * KEEP
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["reply", "proposals"],
     "properties": {
@@ -61,9 +62,13 @@ def context(con: sqlite3.Connection, today: Optional[dt.date] = None) -> str:
             y = today.year if dt.date(today.year, 1, 1) + dt.timedelta(days=s["usual_onset_doy"] - 1) > today else today.year + 1
             on = dt.date(y, 1, 1) + dt.timedelta(days=s["usual_onset_doy"] - 1)
             grow = dt.date(y, 1, 1) + dt.timedelta(days=(s["best_from_doy"] or s["usual_onset_doy"]) - 1)
+            if (grow - on).days < -182:     # a season that runs over the new year, as south of the equator
+                grow = grow.replace(year=y + 1)
+            now, a, b = today.timetuple().tm_yday, s["best_from_doy"], s["season_end_doy"]
+            growing = bool(a and b) and (a <= now <= b if a <= b else now >= a or now <= b)
             lines.append("Next rains usually begin %s (in %d days); planting season opens %s. It is now %s." % (
                 on.isoformat(), (on - today).days, grow.isoformat(),
-                "the dry season" if not (s["best_from_doy"] and s["season_end_doy"] and s["best_from_doy"] <= (today - dt.date(today.year, 1, 1)).days + 1 <= s["season_end_doy"]) else "the growing season"))
+                "the growing season" if growing else "the dry season"))
     except Exception:  # noqa: BLE001 - no weather yet
         pass
     fc = _meta(con, "wx_fc")
@@ -88,7 +93,9 @@ def context(con: sqlite3.Connection, today: Optional[dt.date] = None) -> str:
 
 
 def history(con: sqlite3.Connection) -> List[Dict[str, Any]]:
-    return json.loads(_meta(con, "assistant_chat") or "[]")
+    """The conversation; each message with an id that names it for good (talk.named)."""
+    from . import talk as _talk
+    return _talk.named(json.loads(_meta(con, "assistant_chat") or "[]"), KEEP)
 
 
 def forget(con: sqlite3.Connection) -> Dict[str, Any]:
@@ -99,7 +106,7 @@ def forget(con: sqlite3.Connection) -> Dict[str, Any]:
 
 def chat(con: sqlite3.Connection, text: str, use: str = "auto", ask: Optional[Callable[[str, str], Dict[str, Any]]] = None,
          today: Optional[dt.date] = None) -> Dict[str, Any]:
-    from . import journal as _journal, planner as _planner, tasks as _tasks
+    from . import journal as _journal, planner as _planner, talk as _talk, tasks as _tasks
     today = today or dt.date.today()
     text = (text or "").strip()[:2000]
     if not text:
@@ -143,19 +150,28 @@ def chat(con: sqlite3.Connection, text: str, use: str = "auto", ask: Optional[Ca
         reply = ("Here's what I'd do:\n" + "\n".join("• %s%s" % (p["title"], " by %s" % p["due"] if p["due"] else "") for p in props)) \
             if props else (reply or "I couldn't find anything to suggest; try asking another way.")
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    past += [{"role": "farmer", "text": text, "at": now},
-             {"role": "assistant", "text": reply[:4000], "at": now, "proposals": props, "model": model_used}]
-    con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('assistant_chat', ?)", (json.dumps(past[-KEEP:], ensure_ascii=False),))
+    _talk.alone(con)
+    past = history(con)     # again: a proposal may have been accepted, or the talk cleared, while the answer was thought of
+    mid = _talk.new_id(past)
+    past += [{"role": "farmer", "text": text, "at": now, "id": mid},
+             {"role": "assistant", "text": reply[:4000], "at": now, "proposals": props, "model": model_used, "id": mid + 1}]
+    past = _talk.cut(past, KEEP, LONG)
+    con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('assistant_chat', ?)", (json.dumps(past, ensure_ascii=False),))
     con.commit()
-    return {"messages": past[-KEEP:]}
+    return {"messages": past}
 
 
 def apply(con: sqlite3.Connection, msg: int, idx: int, accept: bool = True) -> Dict[str, Any]:
-    """Accept (or turn down) proposal `idx` of message `msg`."""
-    from . import tasks as _tasks
+    """Accept (or turn down) proposal `idx` of message `msg` (its id, or its place in the conversation)."""
+    from . import talk as _talk, tasks as _tasks
     past = history(con)
+    if msg < _talk.ID_FROM and past and past[0].get("cut") and msg >= 0:
+        raise KeyError(_talk.MOVED)      # a place in a list that was cut since could be another message's
+    msg = _talk.place(past, msg)
     try:
-        p = past[msg]["proposals"][idx]
+        if msg < 0:
+            raise KeyError(msg)
+        p, mid = past[msg]["proposals"][idx], past[msg]["id"]
     except (IndexError, KeyError, TypeError):
         raise KeyError("no such proposal")
     if p["state"] != "proposed":
@@ -169,6 +185,11 @@ def apply(con: sqlite3.Connection, msg: int, idx: int, accept: bool = True) -> D
         elif p["action"] == "done":
             _tasks.done(con, p["task"])
     p["state"] = "accepted" if accept else "declined"
+    _talk.alone(con)
+    past = history(con)     # again: an answer may have come in meanwhile
+    for m in past:
+        if m["id"] == mid:
+            m["proposals"][idx] = p
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('assistant_chat', ?)", (json.dumps(past, ensure_ascii=False),))
     con.commit()
     return {"messages": past}

@@ -197,7 +197,11 @@ def read(con: sqlite3.Connection, uid: str, media_dir: str, vault_dir: Optional[
                 if use == "claude":
                     raise
                 out, by = local()
-    _store(con, d, vault_dir, {"kind": d["kind"], "by": by, "at": _now(), "data": out}, "read")
+    # a paper read again: what was checked and filed before is kept until this reading is checked (throw_away)
+    old = reading(d, vault_dir) if d["status"] in ("checked", "read") else None
+    before = old if d["status"] == "checked" else (old or {}).get("before")
+    _store(con, d, vault_dir, {"kind": d["kind"], "by": by, "at": _now(), "data": out, **({"before": before} if before else {})},
+           "read")
     return dict(_docs.one(con, uid, vault_dir), reading=reading(_docs.one(con, uid, vault_dir), vault_dir))
 
 
@@ -278,7 +282,7 @@ def accept(con: sqlite3.Connection, uid: str, data: Dict[str, Any], vault_dir: O
         filed = {"parcels": n}
     else:
         filed = {"kept": True}
-    _store(con, d, vault_dir, dict(kept, data=data, checked=now, filed=filed), "checked")
+    _store(con, d, vault_dir, dict({k: v for k, v in kept.items() if k != "before"}, data=data, checked=now, filed=filed), "checked")
     return dict(_docs.one(con, uid, vault_dir), filed=filed)
 
 
@@ -294,8 +298,12 @@ def fill_cert(con: sqlite3.Connection, cert_uid: str, data: Dict[str, Any]) -> N
 
 
 def throw_away(con: sqlite3.Connection, uid: str, vault_dir: Optional[str]) -> Dict[str, Any]:
+    """Drop a reading. What an earlier one filed is still filed, so the paper goes back to that reading, not to new."""
     d = _docs.one(con, uid, vault_dir)
-    _store(con, d, vault_dir, None, "new")
+    if d.get("locked"):
+        raise PermissionError("open the vault to throw a land paper's reading away")
+    before = (reading(d, vault_dir) or {}).get("before")
+    _store(con, d, vault_dir, before, "checked" if before else "new")
     return _docs.one(con, uid, vault_dir)
 
 

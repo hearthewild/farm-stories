@@ -1,23 +1,15 @@
 // What Simple mode's screens read and write: the farm file on the phone (src/farm), with the computer's rules.
 import { farmDb } from '../farm/phone'
-import { add, addExpense, remove, removeExpense, rows, update } from '../farm/records.ts'
-import { simpleTotals } from '../farm/totals.ts'
+import { add, addExpense, one, remove, removeExpense, rows, update, wageOn } from '../farm/records.ts'
+import { moneyLines as linesOf, simpleTotals } from '../farm/totals.ts'
 import { deviceUid, diaryStreak } from '../db'
 import { farmChanged } from './bits'
 
 const db = () => farmDb()
 const changed = <T,>(x: T): T => { farmChanged(); return x }
 
-export type MoneyLine = { uid: string; day: string; kind: 'expense' | 'sale'; amount: number; category: string | null;
-  what: string | null; supplier: string | null; work: boolean }
-
-export function moneyLines(first: string, last: string): MoneyLine[] {
-  return db().all<{ uid: string; day: string; kind: 'expense' | 'sale'; amount: number; category: string | null; what: string | null; supplier: string | null; attrs: string }>(
-    'SELECT uid, day, kind, amount, category, what, supplier, attrs FROM expenses WHERE deleted_at IS NULL AND day >= ? AND day <= ? ' +
-    'ORDER BY day DESC, created_at DESC', [first, last])
-    .map((r) => ({ ...r, work: (() => { try { return !!JSON.parse(r.attrs || '{}').work_uid } catch { return false } })() }))
-}
-
+export type { MoneyLine } from '../farm/totals.ts'
+export const moneyLines = (first: string, last: string) => linesOf(db(), first, last)
 export const totals = (first = '', last = '9999') => simpleTotals(db(), first, last)
 
 /** Anything written yet? A farm started a minute ago has nothing to back up. */
@@ -49,8 +41,11 @@ export function people(): Person[] {
 }
 export const addPerson = (name: string, wage: number | null) =>
   changed(add(db(), 'workers', { name, day_wage: wage }, deviceUid()))
-export const setWage = (uid: string, wage: number, from: string) =>
-  changed(update(db(), 'workers', uid, { day_wage: wage, attrs: { rate_from: from } }))
+/** A new day wage from a day on; null: they have no usual pay any more. */
+export const setWage = (uid: string, wage: number | null, from: string) =>
+  changed(update(db(), 'workers', uid, wage == null ? { day_wage: null } : { day_wage: wage, attrs: { rate_from: from } }))
+/** The day wage agreed for `day`, which a late entry is paid by. */
+export const usualWage = (uid: string, day: string): number | null => wageOn(one(db(), 'workers', uid), day)
 export const setActive = (uid: string, on: boolean) => changed(update(db(), 'workers', uid, { active: on }))
 
 export type WorkDay = { uid: string; day: string; who: string; task: string | null; days: number; wage: number | null; paid: boolean }

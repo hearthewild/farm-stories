@@ -58,7 +58,7 @@ def _pt(c: Any) -> List[float]:
 
 
 def clean_geometry(table: str, g: Any) -> Dict[str, Any]:
-    """Checks a GeoJSON geometry fits the table; closes an area's ring and drops repeated points."""
+    """Checks a GeoJSON geometry fits the table; closes an area's rings and drops repeated points. Holes are kept."""
     if not isinstance(g, dict) or "coordinates" not in g:
         raise ValueError("a shape needs its geometry")
     want = GEOM[table]
@@ -66,21 +66,39 @@ def clean_geometry(table: str, g: Any) -> Dict[str, Any]:
         raise ValueError("a %s is a %s, not a %s" % (table[:-1], want, g.get("type")))
     if want == "Point":
         return {"type": "Point", "coordinates": _pt(g["coordinates"])}
-    cs = g["coordinates"][0] if want == "Polygon" else g["coordinates"]
-    pts: List[List[float]] = []
-    for c in cs or []:
-        p = _pt(c)
-        if not pts or p != pts[-1]:
-            pts.append(p)
+
+    def points(cs: Any) -> List[List[float]]:
+        pts: List[List[float]] = []
+        for c in cs or []:
+            p = _pt(c)
+            if not pts or p != pts[-1]:
+                pts.append(p)
+        return pts
+
     if want == "LineString":
+        pts = points(g["coordinates"])
         if len(pts) < 2:
             raise ValueError("a line needs at least two points")
         return {"type": "LineString", "coordinates": pts}
-    if len(pts) > 1 and pts[0] == pts[-1]:
-        pts.pop()
-    if len(pts) < 3:
-        raise ValueError("an area needs at least three points")
-    return {"type": "Polygon", "coordinates": [pts + [pts[0]]]}
+    rings = []
+    for n, cs in enumerate(g["coordinates"] or [[]]):
+        pts = points(cs)
+        if len(pts) > 1 and pts[0] == pts[-1]:
+            pts.pop()
+        if len(pts) >= 3:
+            rings.append(pts + [pts[0]])
+        elif n == 0:
+            raise ValueError("an area needs at least three points")
+    return {"type": "Polygon", "coordinates": rings}
+
+
+def in_pieces(g: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Why the map's tools can't redraw or split this area (it has a hole, or is in several pieces), or None."""
+    if g and g["type"] == "MultiPolygon":
+        return "this area is in %d separate pieces" % len(g["coordinates"])
+    if g and g["type"] == "Polygon" and len(g["coordinates"]) > 1:
+        return "this area has a hole in it"
+    return None
 
 
 def _metres(lat: float) -> Tuple[float, float]:
@@ -127,15 +145,25 @@ def _inside(con: sqlite3.Connection, lon: float, lat: float, skip: str = "") -> 
     return best[1]
 
 
-def _keep_version(con: sqlite3.Connection, table: str, old: Dict[str, Any], why: str, device: str = "") -> None:
-    """Keeps a shape as it was, before it is changed, split, merged or removed."""
+# what an area holds by name only: where it stands doesn't say so
+HELD = {
+    "plantings": "SELECT uid FROM plantings WHERE area_uid=? AND spot_uid IS NULL AND deleted_at IS NULL",
+    "lines": "SELECT uid FROM lines WHERE area_uid=? AND deleted_at IS NULL",
+    "areas": "SELECT uid FROM areas WHERE parent_uid=? AND deleted_at IS NULL",
+}
+
+
+def _keep_version(con: sqlite3.Connection, table: str, old: Dict[str, Any], why: str, device: str = "",
+                  held: Optional[Dict[str, List[str]]] = None) -> None:
+    """Keeps a shape as it was, before it is changed, split, merged or removed. held: what is filed under an area only
+    by name (not by where it stands), so an area put back gets it back too."""
     now = _now()
     g = old.get("geometry")
     con.execute("INSERT INTO shape_versions (uid, created_at, updated_at, device_uid, shape_table, shape_uid, at, why, layer, "
                 "name, parent_uid, notes, attrs, was_deleted, geom) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (_ids.uuid4().hex, now, now, device or None, table, old["uid"], now, why, old.get("layer"), old.get("name"),
                  old.get("parent_uid") if table == "areas" else old.get("area_uid"), old.get("notes"),
-                 json.dumps(old.get("attrs") or {}), old.get("deleted_at"), make_blob(geojson_to_wkb(g)) if g else None))
+                 json.dumps(dict(old.get("attrs") or {}, **({"held": held} if held else {}))), old.get("deleted_at"), make_blob(geojson_to_wkb(g)) if g else None))
 
 
 def _bbox(gs: List[Optional[Dict[str, Any]]]) -> Optional[Tuple[float, float, float, float]]:
@@ -193,6 +221,16 @@ def _refile(con: sqlite3.Connection, uid: str, layer: str, before: Optional[Dict
     return moved
 
 
+def _refile_kept(con: sqlite3.Connection, uid: str, was: Optional[str], before: Optional[Dict[str, Any]],
+                 layer: str, after: Optional[Dict[str, Any]]) -> None:
+    """_refile for an area whose kind may have changed too: one that becomes the farm's boundary or a zone gives its
+    plants up to the areas under it, and one that stops being it takes them in."""
+    if layer in OVERLAYS and was and was not in OVERLAYS:
+        _refile(con, uid, was, before, None)
+    else:
+        _refile(con, uid, layer, before, after)
+
+
 def _row(con: sqlite3.Connection, table: str, uid: str) -> Optional[Dict[str, Any]]:
     con.row_factory = sqlite3.Row
     try:
@@ -247,6 +285,10 @@ def save_shape(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
     now = _now()
     blob = make_blob(geojson_to_wkb(g)) if g else None
     moved_shape = bool(old) and old.get("geometry") != g
+    if moved_shape and table == "areas" and body.get("why") != "merged" and len(g["coordinates"]) == 1:
+        whole = in_pieces(old.get("geometry"))     # an outline drawn over it would fill the hole, or drop a piece
+        if whole:
+            raise ValueError("%s, so its outline can't be changed here: change it in QGIS" % whole)
     if moved_shape:
         attrs.pop("placeholder", None)     # a placeholder from the Watering page, now drawn where it really is
     if old:
@@ -255,6 +297,10 @@ def save_shape(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
         parent0 = body.get("parent_uid", old.get("parent_uid")) if table == "areas" else body.get("area_uid") or old.get("area_uid")
         if moved_shape or before != (layer, name, notes, attrs, parent0):
             _keep_version(con, table, old, str(body.get("why") or ("reshaped" if moved_shape else "details")), device)
+        else:     # saved with nothing changed: no version, and nothing for Undo to take back
+            if commit:
+                con.commit()
+            return old
     if table == "areas":
         parent = body.get("parent_uid", (old or {}).get("parent_uid"))
         seen, up = {uid}, parent
@@ -270,8 +316,8 @@ def save_shape(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
         else:
             con.execute("INSERT INTO areas (uid, created_at, updated_at, device_uid, layer, name, parent_uid, notes, attrs, geom) "
                         "VALUES (?,?,?,?,?,?,?,?,?,?)", (uid, now, now, device or None, layer, name, parent, notes, json.dumps(attrs), blob))
-        if g and (moved_shape or not old):
-            _refile(con, uid, layer, (old or {}).get("geometry"), g)
+        if g and (moved_shape or not old or old.get("layer") != layer):
+            _refile_kept(con, uid, (old or {}).get("layer"), (old or {}).get("geometry"), layer, g)
     else:
         c = g["coordinates"] if table == "spots" else g["coordinates"][len(g["coordinates"]) // 2]
         area = body.get("area_uid") or ((old or {}).get("area_uid") if old and not moved_shape else _inside(con, c[0], c[1]))
@@ -290,9 +336,10 @@ def save_shape(con: sqlite3.Connection, body: Dict[str, Any], device: str = "", 
 
 
 def remove_shape(con: sqlite3.Connection, table: str, uid: str, device: str = "", why: str = "removed",
-                 commit: bool = True) -> Dict[str, Any]:
+                 commit: bool = True, into: Optional[str] = None) -> Dict[str, Any]:
     """Takes a shape off the map. Its row stays (with deleted_at) and so does a version, so it can be put back. An area's
-    plants are filed under the next area that holds them; a spot with a living plant on it can't go."""
+    plants are filed under the next area that holds them, or under `into` (the area it was joined to); a spot with a
+    living plant on it can't go."""
     if table not in GEOM:
         raise KeyError(table)
     old = _row(con, table, uid)
@@ -302,17 +349,40 @@ def remove_shape(con: sqlite3.Connection, table: str, uid: str, device: str = ""
         return {"removed": uid}
     if table == "spots" and con.execute("SELECT 1 FROM plantings WHERE spot_uid=? AND deleted_at IS NULL AND status IN ('alive','planned') LIMIT 1", (uid,)).fetchone():
         raise ValueError("a living plant is recorded here: end it or move it first")
-    _keep_version(con, table, old, why, device)
+    held = {k: [r[0] for r in con.execute(q, (uid,))] for k, q in HELD.items()} if table == "areas" else {}
+    _keep_version(con, table, old, why, device, {k: v for k, v in held.items() if v})
     now = _now()
     con.execute("UPDATE %s SET deleted_at=?, updated_at=? WHERE uid=?" % table, (now, now, uid))
     if table == "areas":
-        if old.get("geometry"):
+        if into:
+            for t in ("spots", "lines", "plantings"):
+                con.execute("UPDATE %s SET area_uid=?, updated_at=? WHERE area_uid=? AND deleted_at IS NULL" % t, (into, now, uid))
+        elif old.get("geometry"):
             _refile(con, uid, old["layer"], old["geometry"], None)
         con.execute("UPDATE plantings SET area_uid=NULL, updated_at=? WHERE area_uid=? AND spot_uid IS NULL AND deleted_at IS NULL", (now, uid))
-        con.execute("UPDATE areas SET parent_uid=?, updated_at=? WHERE parent_uid=? AND deleted_at IS NULL", (old.get("parent_uid"), now, uid))
+        con.execute("UPDATE areas SET parent_uid=CASE WHEN ? IS NULL OR uid=? THEN ? ELSE ? END, updated_at=? "
+                    "WHERE parent_uid=? AND deleted_at IS NULL", (into, into, old.get("parent_uid"), into, now, uid))
     if commit:
         con.commit()
     return {"removed": uid}
+
+
+def give_back(con: sqlite3.Connection, uid: str, parent: Optional[str] = None) -> None:
+    """An area put back after it was removed (or joined to another) gets back what was filed under it only by name,
+    unless that has been filed somewhere else since."""
+    r = con.execute("SELECT attrs, parent_uid FROM shape_versions WHERE shape_table='areas' AND shape_uid=? AND deleted_at IS NULL "
+                    "AND was_deleted IS NULL ORDER BY at DESC, fid DESC LIMIT 1", (uid,)).fetchone()
+    held = json.loads(r[0] or "{}").get("held") if r else None
+    if not held:
+        return
+    was = con.execute("SELECT json_extract(attrs, '$.merged_into') FROM areas WHERE uid=?", (uid,)).fetchone()
+    into, now = was[0] if was else None, _now()
+    for t, col, left in (("plantings", "area_uid", None), ("lines", "area_uid", None), ("areas", "parent_uid", r[1])):
+        for x in held.get(t) or []:
+            if x == parent:     # it goes back under this one: not both ways
+                continue
+            con.execute("UPDATE %s SET %s=?, updated_at=? WHERE uid=? AND uid<>? AND deleted_at IS NULL AND (%s IS ? OR %s IS ?)"
+                        % (t, col, col, col), (uid, now, x, uid, left, into or left))
 
 
 def _details(attrs: Dict[str, Any], body: Dict[str, Any]) -> None:

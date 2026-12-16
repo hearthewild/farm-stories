@@ -5,6 +5,7 @@ import { SpeciesPic } from './SpeciesPic'
 import { openKind } from './Kind'
 import { RangePicker, preset, rangeWords, type Range } from './RangePicker'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getUnits, inUnits } from './lib/units'
 import { getBirds, setBirds, getInat, getInatFeed, getPeriod, getSightings, getSources, setSources, syncSource, type InatFeed, type Settings } from './farm'
 import type { BirdSource, Birds, InatStats, Period, Sighting, Sightings, Sources, WeatherDay } from './types'
 import { nextDay } from './lib/day'
@@ -28,13 +29,13 @@ function Weather({ days }: { days: WeatherDay[] }) {
     <div className="wx">
       <div className="wx-now">
         <p className="eyebrow">{short(today.day)}</p>
-        <b className="serif">{today.t_min != null && today.t_max != null ? `${Math.round(today.t_min)}–${Math.round(today.t_max)} °C` : '—'}</b>
-        <span>{today.rain_mm ? `${today.rain_mm.toFixed(1)} mm rain` : 'no rain'}{today.humidity != null ? ` · ${Math.round(today.humidity)}% humid` : ''}</span>
+        <b className="serif">{today.t_min != null && today.t_max != null ? inUnits(`${Math.round(today.t_min)}–${Math.round(today.t_max)} °C`, getUnits()) : '—'}</b>
+        <span>{today.rain_mm ? inUnits(`${today.rain_mm.toFixed(1)} mm rain`, getUnits()) : 'no rain'}{today.humidity != null ? ` · ${Math.round(today.humidity)}% humid` : ''}</span>
         <span className={`tag how-${today.how === 'measured' ? 'measured' : 'hunch'}`}>{today.how === 'measured' ? 'Measured on the farm' : 'Estimated'}</span>
       </div>
       <div className="wx-chart" role="img" aria-label={`Rain and temperature for the last ${last.length} days`}>
         {last.map((d) => (
-          <div key={d.day} className={`wx-day ${d.how}`} title={`${short(d.day)}: ${d.t_min ?? '?'}–${d.t_max ?? '?'} °C, ${d.rain_mm ?? 0} mm${d.how === 'estimated' ? ' (estimated)' : ''}`}>
+          <div key={d.day} className={`wx-day ${d.how}`} title={`${short(d.day)}: ${inUnits(`${d.t_min ?? '?'}–${d.t_max ?? '?'} °C, ${d.rain_mm ?? 0} mm`, getUnits())}${d.how === 'estimated' ? ' (estimated)' : ''}`}>
             <i className="t" style={{
               bottom: `${44 + ((d.t_min ?? lo) - lo) / span * 50}%`,
               height: `${Math.max(2, ((d.t_max ?? lo) - (d.t_min ?? lo)) / span * 50)}%`,
@@ -119,7 +120,8 @@ function Connections({ settings, onSynced }: { settings: Settings; onSynced: () 
   const run = async (which: 'inaturalist' | 'hearthewild') => {
     setBusy(which); setMsg('')
     try {
-      const saved = await setSources(settings, form)
+      // only what this form shows: the Hear The Wild link is changed in another card, and ours may be an old one
+      const saved = await setSources(settings, { inat_user: form.inat_user, inat_project: form.inat_project })
       setS(saved)
       const r = await syncSource(settings, which)
       const left = (r.threatened ? ` ${r.threatened} threatened ${r.threatened === 1 ? 'species was' : 'species were'} counted but not named.` : '')
@@ -169,6 +171,8 @@ export function Nature({ settings, live }: { settings: Settings; live: boolean }
   }, [settings, live, range])
   useEffect(load, [load])
 
+  // birds not yet checked as not protected: named here, on the farm's own screen, and nowhere that leaves the farm
+  const species = useMemo(() => p ? [...p.species, ...(p.unchecked ?? [])].sort((a, b) => b.times - a.times) : [], [p])
   const recent = useMemo(() => (all?.sightings ?? []).slice(0, 12), [all])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to see who shares it.</p></div>
 
@@ -176,7 +180,7 @@ export function Nature({ settings, live }: { settings: Settings; live: boolean }
     <div className="page nature">
       <section className="nature-head">
         <p className="eyebrow">Who shares the farm</p>
-        <h1 className="hand">{p && (p.kinds ?? p.species.length) ? `${p.kinds ?? p.species.length} kinds of life, ${rangeWords(range)}.` : 'Nothing recorded yet.'}</h1>
+        <h1 className="hand">{p && (p.kinds ?? species.length) ? `${p.kinds ?? species.length} kinds of life, ${rangeWords(range)}.` : 'Nothing recorded yet.'}</h1>
         <RangePicker value={range} onChange={setRange} />
         {err && <p className="err">{err}</p>}
       </section>
@@ -200,9 +204,9 @@ export function Nature({ settings, live }: { settings: Settings; live: boolean }
               })}
             </div>
           )}
-          {p && p.species.length === 0 && <p className="hint">Connect Hear The Wild or iNaturalist, or write what you see in the journal.</p>}
+          {p && species.length === 0 && <p className="hint">Connect Hear The Wild or iNaturalist, or write what you see in the journal.</p>}
           <ul className="kinds">
-            {p?.species.filter((k) => !job || k.job?.job === job).slice(0, job ? 200 : 40).map((k) => (
+            {species.filter((k) => !job || k.job?.job === job).slice(0, job ? 200 : 40).map((k) => (
               <li key={k.what} className="kind-row" onClick={() => openKind(k.what)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') openKind(k.what) }}>
                 <SpeciesPic src={k.photo} credit={k.photo_credit} />
                 <div>

@@ -3,8 +3,8 @@
 // (WhatsApp, email, Drive, Files). Headings are in the phone's language; numbers stay numbers so Excel can add them.
 import { File, Paths } from 'expo-file-system'
 import { xlsx, type Sheet } from '../lib/xlsx'
-import { t } from '../i18n/index.ts'
-import { catName, taskName } from '../i18n/names'
+import { moneyIn, moneyOf, t } from '../i18n/index.ts'
+import { catName, lineName, taskName } from '../i18n/names'
 import { monthSpan } from './bits'
 import { lots, moneyLines, plantsOf, workDays } from './data'
 import { shareFile } from './shareFile'
@@ -21,7 +21,9 @@ export function farmSheets(period: string): Sheet[] {
   return [
     { name: t('tab_money'), rows: [
       [t('day'), t('money_in'), t('money_out'), t('xl_kind'), t('xl_what'), t('xl_who')],
-      ...money.map((l) => [l.day, l.kind === 'sale' ? l.amount : null, l.kind === 'sale' ? null : l.amount, catName(l.category ?? 'Other'), l.what, l.supplier]),
+      // in the farm's currency, so Excel can add them; a line paid in another says what was paid beside it
+      ...money.map((l) => [l.day, l.kind === 'sale' ? l.base : null, l.kind === 'sale' ? null : l.base, catName(l.category ?? 'Other'),
+        (l.what ? lineName(l) : '') + (l.currency === moneyIn() ? '' : ` (${moneyOf(l.amount, l.currency)})`) || null, l.supplier]),
     ] },
     { name: t('tab_work'), rows: [
       [t('day'), t('xl_person'), t('xl_work'), t('days_worked'), t('wages'), t('paid')],

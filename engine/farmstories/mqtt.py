@@ -15,6 +15,10 @@ the map, the rules, timers, log and schedules work exactly as with Home Assistan
 instead of Home Assistant's REST API. Tasmota relays also get an off-timer on the board itself (PulseTime), so a valve
 closes on time even if the farm's computer goes down; the ESPHome guide in docs/SWITCHES.md does the same on the board.
 
+A device that says it is offline (its last-will message: `tele/<device>/LWT`, `<node>/status`, or the availability topic
+in its discovery message) is "unavailable", as in Home Assistant, until it says it is online. A sensor with no such
+message is "unavailable" after SILENT_S without a value: long, as many sensors only send when something changes.
+
 A linked sensor's readings are kept every READING_EVERY_S seconds in the table sensor_readings (not a record the
 farmer edits, so it is not in the undo history).
 
@@ -36,17 +40,23 @@ from urllib.parse import unquote, urlsplit
 
 KEEPALIVE = 60
 READING_EVERY_S = 300
+SILENT_S = 24 * 3600                   # a sensor that never says whether it is online: not heard for this long is unknown
+LOST_S = 120                           # without the broker this long, nothing is known (a short drop doesn't show)
 DISCOVERY = "homeassistant"
 SWITCHY = ("switch", "light", "fan", "valve")
 KINDS = SWITCHY + ("sensor", "binary_sensor")
 _ABBR = {"stat_t": "state_topic", "cmd_t": "command_topic", "unit_of_meas": "unit_of_measurement", "pl_on": "payload_on",
          "pl_off": "payload_off", "stat_on": "state_on", "stat_off": "state_off", "val_tpl": "value_template",
          "uniq_id": "unique_id", "obj_id": "object_id", "pl_open": "payload_open", "pl_cls": "payload_close",
-         "stat_open": "state_open", "stat_clsd": "state_closed", "schema": "schema"}
+         "stat_open": "state_open", "stat_clsd": "state_closed", "schema": "schema", "avty_t": "availability_topic", "avty": "availability"}
 
 
 class MqttError(Exception):
     """The broker couldn't be reached or refused: the words say what to do."""
+
+
+class NotSent(MqttError):
+    """Nothing was sent, so no switch can have moved."""
 
 
 # ------------------------------------------------------------------ the wire (MQTT 3.1.1)
@@ -113,7 +123,7 @@ class Client:
         self.sock: Optional[socket.socket] = None
         self.buf = b""
         self.pid = 0
-        self.sent = time.monotonic()
+        self.sent = self.heard = time.monotonic()
         self.lock = threading.Lock()
 
     def connect(self) -> None:
@@ -124,6 +134,7 @@ class Client:
         except (OSError, ssl.SSLError) as ex:
             raise MqttError("the MQTT broker can't be reached at %s:%d (%s)" % (self.host, self.port, getattr(ex, "strerror", None) or ex)) from ex
         self.sock = s
+        self.heard = time.monotonic()
         self._send(connect_packet(self.client_id, self.user, self.password))
         kind, body = self._next(self.timeout)
         if kind != 0x20 or len(body) < 2:
@@ -166,6 +177,7 @@ class Client:
             if not got:
                 raise MqttError("the broker closed the connection")
             self.buf += got
+            self.heard = time.monotonic()
         return True
 
     def _next(self, wait: float) -> Tuple[Optional[int], bytes]:
@@ -191,6 +203,8 @@ class Client:
         return kind, body
 
     def read(self) -> Optional[Tuple[str, bytes]]:
+        if time.monotonic() - self.heard > KEEPALIVE * 1.5:              # not even our pings are answered: a dead line
+            raise MqttError("the broker stopped answering")
         if time.monotonic() - self.sent > KEEPALIVE / 2:
             self._send(b"\xc0\x00")                                     # PINGREQ
         kind, body = self._next(1.0)
@@ -235,6 +249,7 @@ class Devices:
         self.lock = threading.Lock()
         self.ents: Dict[str, Dict[str, Any]] = {}
         self.by_topic: Dict[str, List[str]] = {}         # state topic -> entities (discovery)
+        self.online: Dict[str, bool] = {}                # last-will topic -> is that board online
 
     def _ent(self, eid: str, name: str, **kw: Any) -> Dict[str, Any]:
         e = self.ents.get(eid)
@@ -250,7 +265,10 @@ class Devices:
 
     def _set(self, eid: str, state: Optional[str]) -> None:
         e = self.ents.get(eid)
-        if e is not None and state is not None and state != e["state"]:
+        if e is None or state is None:
+            return
+        e["heard"] = time.time()
+        if state != e["state"]:
             e["state"], e["last_changed"] = state, _now_iso()
 
     def take(self, topic: str, payload: bytes) -> None:
@@ -259,6 +277,11 @@ class Devices:
             if topic.startswith(DISCOVERY + "/") and topic.endswith("/config"):
                 self._discovery(topic, text)
                 return
+            if (re.fullmatch(r"tele/[^/]+/LWT|[^/]+/status", topic)
+                    or any(topic in e.get("will", ()) for e in self.ents.values())):
+                on = _online(text)
+                if on is not None:
+                    self.online[topic] = on
             for eid in self.by_topic.get(topic, []):
                 if eid in self.ents:
                     self._set(eid, self._value(eid, self.ents[eid], text))
@@ -267,7 +290,8 @@ class Devices:
                 node, kind, name = m.groups()
                 eid = "%s.%s_%s" % (kind, _slug(node), _slug(name))
                 e = self._ent(eid, "%s %s" % (node, name.replace("_", " ")),
-                              command="%s/%s/%s/command" % (node, kind, name) if kind in SWITCHY else None)
+                              command="%s/%s/%s/command" % (node, kind, name) if kind in SWITCHY else None,
+                              will=[node + "/status"])
                 self._set(eid, self._value(eid, e, text))
                 return
             m = re.fullmatch(r"stat/([^/]+)/POWER(\d*)", topic)
@@ -275,7 +299,7 @@ class Devices:
                 dev, n = m.groups()
                 eid = "switch.%s_power%s" % (_slug(dev), n or "1")
                 self._ent(eid, "%s relay %s" % (dev, n or "1"), command="cmnd/%s/POWER%s" % (dev, n), tasmota=dev,
-                          relay=int(n or 1))
+                          relay=int(n or 1), will=["tele/%s/LWT" % dev])
                 self._set(eid, "on" if text.upper() == "ON" else "off" if text.upper() == "OFF" else None)
                 return
             m = re.fullmatch(r"(?:tele|stat)/([^/]+)/(SENSOR|STATUS10)", topic)
@@ -287,7 +311,7 @@ class Devices:
                 data = data.get("StatusSNS", data)
                 for path, v in _numbers(data):
                     eid = "sensor.%s_%s" % (_slug(m.group(1)), _slug("_".join(path)))
-                    self._ent(eid, "%s %s" % (m.group(1), " ".join(path)))
+                    self._ent(eid, "%s %s" % (m.group(1), " ".join(path)), will=["tele/%s/LWT" % m.group(1)])
                     self._set(eid, _num_text(v))
 
     def _discovery(self, topic: str, text: str) -> None:
@@ -303,16 +327,23 @@ class Devices:
             return
         c = {_ABBR.get(k, k): v for k, v in c.items()}
         base = c.get("~", "")
+        full_topic = lambda t: t.replace("~", base) if base and (t.startswith("~") or t.endswith("~")) else t   # noqa: E731
         for k in ("state_topic", "command_topic"):
-            if isinstance(c.get(k), str) and base:
-                c[k] = c[k].replace("~", base) if c[k].startswith("~") or c[k].endswith("~") else c[k]
+            if isinstance(c.get(k), str):
+                c[k] = full_topic(c[k])
         dev = c.get("device") or c.get("dev") or {}
         dev_name = (dev.get("name") if isinstance(dev, dict) else None) or (parts[2] if len(parts) > 3 else "")
         name = c.get("name") or c.get("object_id") or parts[-2]
         full = name if not dev_name or str(name).lower().startswith(dev_name.lower()) else "%s %s" % (dev_name, name)
         eid = "%s.%s" % (kind, _slug(c.get("object_id") or full))
         st = c.get("state_topic")
-        e = self._ent(eid, str(full), unit=c.get("unit_of_measurement"), command=c.get("command_topic"),
+        wills = [c.get("availability_topic")] + [x.get("topic") or x.get("t") for x in c.get("availability") or []
+                                                 if isinstance(x, dict)]
+        will = [full_topic(t) for t in wills if isinstance(t, str) and t]
+        if not will and isinstance(st, str) and st:     # it doesn't say: ESPHome's or Tasmota's own
+            top = st.split("/")
+            will = ["tele/%s/LWT" % top[1]] if top[0] in ("stat", "tele") and len(top) > 2 else [top[0] + "/status"]
+        e = self._ent(eid, str(full), will=will, unit=c.get("unit_of_measurement"), command=c.get("command_topic"),
                       on=c.get("payload_on") or c.get("payload_open"), off=c.get("payload_off") or c.get("payload_close"),
                       on_state=c.get("state_on") or c.get("state_open"), off_state=c.get("state_off") or c.get("state_closed"),
                       template=c.get("value_template"), json_schema=c.get("schema") == "json")
@@ -354,9 +385,24 @@ class Devices:
             return "closed" if dom == "valve" else "off"
         return s.lower()
 
+    def _now(self, eid: str, e: Dict[str, Any]) -> str:
+        """The state as it can be trusted now: "unavailable" while its board is offline or a sensor has gone silent."""
+        known = [self.online[t] for t in e.get("will", ()) if t in self.online]
+        if not all(known):
+            return "unavailable"
+        if not known and eid.startswith("sensor.") and time.time() - e.get("heard", 0) > SILENT_S:
+            return "unavailable"
+        return e["state"]
+
+    def speaks_on(self) -> set:
+        """The topics found devices say their state and whether they are online on, that TOPICS may not cover."""
+        with self.lock:
+            ts = set(self.by_topic) | {t for e in self.ents.values() for t in e.get("will", ())}
+        return {t for t in ts if not re.search(r"[+#]", t)}
+
     def states(self) -> List[Dict[str, Any]]:
         with self.lock:
-            return [{"entity_id": k, "state": v["state"], "attributes": dict(v["attributes"]),
+            return [{"entity_id": k, "state": self._now(k, v), "attributes": dict(v["attributes"]),
                      "last_changed": v["last_changed"]} for k, v in sorted(self.ents.items()) if v["state"] is not None]
 
     def command(self, eid: str, on: bool, minutes: Optional[float] = None) -> List[Tuple[str, str]]:
@@ -364,18 +410,29 @@ class Devices:
         with self.lock:
             e = self.ents.get(eid)
             if not e or not e.get("command"):
-                raise MqttError("the broker hasn't heard of %s, or it can't be switched" % eid)
+                raise NotSent("the broker hasn't heard of %s, or it can't be switched" % eid)
             out = []
             if e.get("tasmota") and on and minutes:
                 # Tasmota keeps its own off-timer: PulseTime above 111 is seconds + 100 (up to 64900)
                 out.append(("cmnd/%s/PulseTime%d" % (e["tasmota"], e["relay"]), str(min(64900, int(minutes * 60) + 100))))
             elif e.get("tasmota") and on:
                 out.append(("cmnd/%s/PulseTime%d" % (e["tasmota"], e["relay"]), "0"))
-            pay = (e.get("on") or ("ON" if not e.get("json_schema") else None)) if on else (e.get("off") or "OFF")
+            words = ("OPEN", "CLOSE") if eid.startswith("valve.") else ("ON", "OFF")      # what a valve listens to
+            pay = (e.get("on") or words[0]) if on else (e.get("off") or words[1])
             if e.get("json_schema"):
                 pay = json.dumps({"state": "ON" if on else "OFF"})
             out.append((e["command"], str(pay)))
             return out
+
+
+def _online(text: str) -> Optional[bool]:
+    """A last-will message: online, offline, or None for anything else."""
+    if text.startswith("{"):
+        try:
+            text = str(json.loads(text).get("state") or "")
+        except (ValueError, AttributeError):
+            return None
+    return {"online": True, "offline": False}.get(text.lower())
 
 
 def _numbers(d: Any, path: Tuple[str, ...] = ()) -> List[Tuple[Tuple[str, ...], float]]:
@@ -409,6 +466,7 @@ class Hub:
         self.key: Optional[Tuple[str, str, str]] = None
         self.error: Optional[str] = None
         self.connected = False
+        self.lost = 0.0                                  # when the broker was last there (monotonic)
         self.thread: Optional[threading.Thread] = None
         self.done = threading.Event()
         self.saved: Dict[str, float] = {}
@@ -421,6 +479,7 @@ class Hub:
             try:
                 c.connect()
                 c.subscribe(TOPICS)
+                asked: set = set()               # topics of their own that found devices speak on (Zigbee2MQTT and others)
                 self.client, self.connected, self.error = c, True, None
                 while not stopping.is_set() and not done.is_set():
                     got = c.read()
@@ -429,9 +488,15 @@ class Hub:
                             self.devices.take(*got)
                         except Exception as ex:  # noqa: BLE001 - one odd message never drops the connection
                             print("mqtt: %s on %s" % (ex, got[0]))
+                        new = self.devices.speaks_on() - asked if got[0].startswith(DISCOVERY + "/") else None
+                        if new:
+                            c.subscribe(sorted(new))
+                            asked |= new
             except MqttError as ex:
                 self.error = str(ex)
             finally:
+                if self.connected:
+                    self.lost = time.monotonic()
                 self.connected = False
                 self.client = None
                 c.close()
@@ -465,7 +530,7 @@ class Hub:
     def publish(self, msgs: List[Tuple[str, str]]) -> None:
         c = self.client
         if not c or not self.connected:
-            raise MqttError(self.error or "not connected to the MQTT broker yet: try again in a moment")
+            raise NotSent(self.error or "not connected to the MQTT broker yet: try again in a moment")
         for t, p in msgs:
             c.publish(t, p)
 
@@ -488,10 +553,12 @@ def call(method: str, path: str, body: Any, hub: Optional[Hub] = None) -> Any:
     if method == "GET" and path == "/api/":
         return {"message": "API running."}
     if method == "GET" and path == "/api/states":
-        if not hub.connected and not hub.devices.ents:
+        if not hub.connected and (not hub.devices.ents or time.monotonic() - hub.lost > LOST_S):
             raise MqttError(hub.error or "not connected to the MQTT broker yet: try again in a moment")
         return hub.devices.states()
     if method == "GET" and path.startswith("/api/states/"):
+        if not hub.connected:      # asked to be sure of one switch: an old state is no answer
+            raise MqttError(hub.error or "not connected to the MQTT broker yet: try again in a moment")
         eid = path[len("/api/states/"):]
         for s in hub.devices.states():
             if s["entity_id"] == eid:
@@ -512,7 +579,7 @@ def save_readings(con: sqlite3.Connection, links: Dict[str, str], hub: Optional[
     hub = hub or HUB
     now = now or time.time()
     by_e = {e: spot for spot, e in links.items() if e.split(".", 1)[0] in ("sensor", "binary_sensor")}
-    if not by_e:
+    if not by_e or not hub.connected:      # without the broker there is nothing new to keep
         return 0
     con.execute("CREATE TABLE IF NOT EXISTS sensor_readings (spot TEXT NOT NULL, entity TEXT NOT NULL, at TEXT NOT NULL, "
                 "value REAL, unit TEXT)")

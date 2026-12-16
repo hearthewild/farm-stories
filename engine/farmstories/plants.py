@@ -384,6 +384,11 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
     rest = {k: v for k, v in changes.items() if not (died and k in ("status", "ended_on", "end_reason"))}
     if died:
         moment("died", ended or now[:10], new.get("end_reason", old["end_reason"]), {})
+    elif new.get("ended_on") and old["status"] == "dead" and new.get("status", "dead") == "dead":
+        # the day it died was put right: its "died" moment moves there, and the change below keeps the day it had
+        con.execute("UPDATE events SET at=?, updated_at=? WHERE uid=(SELECT uid FROM events WHERE subject_type='planting' "
+                    "AND subject_uid=? AND kind='died' AND deleted_at IS NULL ORDER BY created_at DESC, fid DESC LIMIT 1)",
+                    (new["ended_on"], now, uid))
     if check is not None:
         moment("observation", now, "Checked on the ground: still there" if check == "here"
                else "Checked on the ground: not there", {"checked": check})
@@ -444,6 +449,8 @@ def merge_kinds(con: sqlite3.Connection, keep: str, drop: str, name: Optional[st
     for col in ("scientific_name", "growth_form", "canopy_layer", "lifecycle", "native_status"):
         if k[col] is None and d[col] is not None:
             sets[col] = d[col]
+    if d["sensitive"] and not k["sensitive"]:     # a threatened kind stays off the maps and reports under its new name
+        sets["sensitive"] = d["sensitive"]
     con.execute("UPDATE species SET %s, updated_at=?, device_uid=? WHERE uid=?" % ", ".join("%s=?" % c for c in sets),
                 (*sets.values(), now, device or None, k["uid"]))
     # The kept kind's own plants take its new name; their numbers stay.
@@ -605,7 +612,7 @@ def delete(con: sqlite3.Connection, uid: str, device: str = "") -> Dict[str, Any
     """Takes a plant added by mistake off the farm (marked deleted, with its spot if nothing else grows there; an undo
     brings it back). A plant that was really there and is gone is "removed" or "dead" instead: that keeps its story.
     A tree other plants climb can't be deleted until they are moved."""
-    r = con.execute("SELECT label, number, nickname, spot_uid FROM plantings WHERE uid=? AND deleted_at IS NULL",
+    r = con.execute("SELECT label, number, nickname, spot_uid, count, attrs FROM plantings WHERE uid=? AND deleted_at IS NULL",
                     (uid,)).fetchone()
     if not r:
         raise KeyError(uid)
@@ -622,5 +629,10 @@ def delete(con: sqlite3.Connection, uid: str, device: str = "") -> Dict[str, Any
                 "AND subject_uid=? AND deleted_at IS NULL", (now, now, device or None, uid))
     if r[3] and not con.execute("SELECT 1 FROM plantings WHERE spot_uid=? AND deleted_at IS NULL", (r[3],)).fetchone():
         con.execute("UPDATE spots SET deleted_at=?, updated_at=?, device_uid=? WHERE uid=?", (now, now, device or None, r[3]))
+    batch = _attrs(r[5]).get("nursery_uid")
+    if batch:     # planted out of a nursery batch by mistake: its plants are back in the nursery
+        con.execute("UPDATE nursery_batches SET planted_count=max(0, COALESCE(planted_count, 0) - ?), "
+                    "status=CASE WHEN status='planted' THEN 'ready' ELSE status END, updated_at=? WHERE uid=?",
+                    (max(1, int(r[4] or 1)), now, batch))
     con.commit()
     return {"deleted": uid, "name": r[2] or name_of(r[0], r[1])}

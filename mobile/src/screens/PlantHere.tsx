@@ -162,7 +162,7 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
       if (!isFinite(height_m) || height_m <= 0 || height_m > 80) return Alert.alert(u.unit === 'ft' ? 'Give its height in feet, like 2 (262 at most)' : 'Give its height in metres, like 0.6 (80 at most)')
     }
     const many = d.count.trim() ? readNumber(d.count) : 1
-    if (many == null || !Number.isInteger(many) || many < 1) return Alert.alert('How many?', 'A whole number, 1 or more.')
+    if (!placing && (many == null || !Number.isInteger(many) || many < 1)) return Alert.alert('How many?', 'A whole number, 1 or more.')
     const source = d.from === 'other' ? d.fromText.trim() : sourceText(d.from, d.fromWho ?? '')
     const extra: PlantExtra = {
       how: d.where === 'map' ? 'tapped' : 'gps', source: source || undefined,
@@ -173,14 +173,16 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
     if (placing && d.place) {   // the farm's own plant, put on the map: only the spot travels
       savePlant({ planting_uid: d.place, spot_uid: uid(), species: what, variety: null, count: 1, planted_on: placing.planted_on ?? d.day,
         lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, notes: null, extra: { place: true, how: d.where === 'map' ? 'tapped' : 'gps' } })
-      if (d.photo)
-        saveEntry({ uid: uid(), at: new Date().toISOString(), kind: 'observation', subject_label: plantName(placing), subject_uid: d.place,
-          notes: 'Put on the map', lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, media: [{ uid: d.photo.uid, kind: 'photo', path: d.photo.path }] })
+      const told = [d.notes.trim(), d.look === 'Stressed' ? 'Looks stressed' : d.look ? 'Looks healthy' : ''].filter(Boolean).join('. ')
+      if (d.photo || told || height_m != null)   // what was told about it here is a moment in its story
+        saveEntry({ uid: uid(), at: new Date().toISOString(), kind: height_m != null ? 'measured' : 'observation', subject_label: plantName(placing), subject_uid: d.place,
+          notes: told || 'Put on the map', lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, height_m,
+          media: d.photo ? [{ uid: d.photo.uid, kind: 'photo', path: d.photo.path }] : [] })
       ended.current = true; dropDraft()
       return onSave(plantName(placing), [d.at.lon, d.at.lat])
     }
     const planting_uid = uid()
-    savePlant({ planting_uid, spot_uid: uid(), species: what, variety: d.variety.trim() || null, count: many,
+    savePlant({ planting_uid, spot_uid: uid(), species: what, variety: d.variety.trim() || null, count: many ?? 1,
       planted_on: d.day, lat: d.at.lat, lon: d.at.lon, accuracy_m: d.at.acc, notes: d.notes.trim() || null, extra })
     if (d.photo)   // its first moment, sent after the plant at sync
       saveEntry({ uid: uid(), at: new Date().toISOString(), kind: 'observation', subject_label: d.name.trim() || what, subject_uid: planting_uid,
@@ -224,11 +226,11 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
             {unplaced.map(([u, p]) => <Chip key={u} c={c} on={d.place === u} label={`📍 ${plantName(p)}`} onPress={() => set({ place: d.place === u ? undefined : u })} />)}
             <Chip c={c} on={!d.place} label="No, a new plant" onPress={() => set({ place: undefined })} />
           </View>
-          {placing && <Text style={{ color: c.muted, fontSize: 13 }}>Saving puts {plantName(placing)} on the map here. Its day, where it came from and its story stay as the farm has them.</Text>}
+          {placing && <Text style={{ color: c.muted, fontSize: 13 }}>Saving puts {plantName(placing)} on the map here. Its day, where it came from and its story stay as the farm has them. A photo, height or note you add goes into its story.</Text>}
         </View>)}
       {d.what.trim() !== '' && !known && hints.length === 0 && <Text style={{ color: c.muted, fontSize: 13, marginTop: -4 }}>New to the farm: the computer adds it to the plant list.</Text>}
 
-      {climber && (
+      {climber && !placing && (
         <View style={{ gap: 6 }}>
           <Text style={label}>Climbs on</Text>
           {!d.at ? <Text style={{ color: c.muted }}>Once the spot is known, the trees near it show here.</Text> : (
@@ -256,6 +258,8 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
           </View>)}
       </View>
 
+      {/* a plant the farm has already keeps these as they are: only a new one is asked */}
+      {!placing && <>
       <Field c={c} label="Variety (if you know)" value={d.variety} onChangeText={(t) => set({ variety: t })} placeholder="Panniyur 1" onFocus={kb.focus} />
       <Field c={c} label="How many" value={d.count} onChangeText={(t) => set({ count: t })} keyboardType="number-pad" onFocus={kb.focus} style={{ width: 110 }} />
 
@@ -292,6 +296,7 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
             </View>
           </View>) : <Text style={{ color: c.muted, fontSize: 13 }}>{known ? `No living ${known.name} on the farm to cut from.` : 'Say what it is to choose its mother plant.'}</Text>)}
       </View>
+      </>}
 
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-end' }}>
         <View style={{ gap: 6 }}>
@@ -307,7 +312,7 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
           </View>
         </View>
       </View>
-      <Field c={c} label="Its own name (optional)" value={d.name} onChangeText={(t) => set({ name: t })} placeholder="You can name it later" maxLength={60} onFocus={kb.focus} />
+      {!placing && <Field c={c} label="Its own name (optional)" value={d.name} onChangeText={(t) => set({ name: t })} placeholder="You can name it later" maxLength={60} onFocus={kb.focus} />}
       <Field c={c} label="Note" value={d.notes} onChangeText={(t) => set({ notes: t })} multiline placeholder="With compost, mulched…" onFocus={kb.focus} />
       <Modal visible={measuring} animationType="slide" onRequestClose={() => setMeasuring(false)}>
         <HeightMeasure c={c} name={d.name.trim() || undefined} onCancel={() => setMeasuring(false)} onDone={(m) => { set({ height: u.box(m) }); setMeasuring(false) }} />

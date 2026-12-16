@@ -1,7 +1,7 @@
 // Rainwater harvesting calculator: a roof (or yard), a tank and a daily use, replayed over the farm's own daily rain.
 import { useEffect, useState } from 'react'
 import { harvestCalc, type HarvestCalc, type Settings } from './farm'
-import { getUnits } from './lib/units'
+import { getUnits, inUnits } from './lib/units'
 import type { RoofInfo } from './waterTypes'
 
 const L = (l: number | null | undefined) => l == null ? '–' : getUnits().volume === 'gal' ? `${Math.round(l / 3.785).toLocaleString()} gal`
@@ -63,7 +63,7 @@ export default function RainHarvest({ settings, roofs }: { settings: Settings; r
       {r && (
         <>
           <div className="rh-tiles">
-            <div><b>{L(r.could_catch_year_l)}</b><span>the roof can catch in a usual year ({r.normal_year_mm} mm)</span></div>
+            <div><b>{L(r.could_catch_year_l)}</b><span>the roof can catch in a usual year ({inUnits(`${r.normal_year_mm} mm`, getUnits())})</span></div>
             <div><b>{L(r.steady_l_day)}</b><span>a day, all year, if a big enough tank carried the rains into the dry months</span></div>
             <div><b>{r.covered_pct}%</b><span>of days this tank covered {Number(use).toLocaleString()} L</span></div>
             <div><b>{L(r.use_year_l)}</b><span>used in a year at this rate</span></div>
@@ -80,7 +80,7 @@ export default function RainHarvest({ settings, roofs }: { settings: Settings; r
                 {r.monthly.map((m, i) => {
                   const x = 6 + i * 19.5, h1 = 90 * m.shed_l / peak, h2 = 90 * m.used_l / peak, h3 = 90 * m.short_l / peak
                   return (<g key={m.month}>
-                    <title>{`${m.month}: ${m.rain_mm} mm rain, roof shed ${L(m.shed_l)}, used ${L(m.used_l)}, short ${L(m.short_l)}`}</title>
+                    <title>{`${m.month}: ${inUnits(`${m.rain_mm} mm rain`, getUnits())}, roof shed ${L(m.shed_l)}, used ${L(m.used_l)}, short ${L(m.short_l)}`}</title>
                     <rect x={x} y={95 - h1} width={8} height={h1} className="rh-shed" />
                     <rect x={x + 9} y={95 - h2} width={8} height={h2} className="rh-used" />
                     <rect x={x + 9} y={95 - h2 - h3} width={8} height={h3} className="rh-short" />
@@ -104,7 +104,7 @@ export default function RainHarvest({ settings, roofs }: { settings: Settings; r
             <table className="w-roof-years">
               <thead><tr><th>Year</th><th>Rain</th><th>Roof shed</th><th>Into the tank</th><th>Overflowed</th><th>Short</th><th>Days covered</th></tr></thead>
               <tbody>{r.years.map((y) => (
-                <tr key={y.year}><td>{y.year}{y.partial ? '*' : ''}</td><td>{y.rain_mm} mm</td><td>{L(y.could_catch_l)}</td><td>{L(y.caught_l)}</td><td>{L(y.overflow_l)}</td><td>{L(y.short_l)}</td><td>{y.covered_pct}%</td></tr>
+                <tr key={y.year}><td>{y.year}{y.partial ? '*' : ''}</td><td>{inUnits(`${y.rain_mm} mm`, getUnits())}</td><td>{L(y.could_catch_l)}</td><td>{L(y.caught_l)}</td><td>{L(y.overflow_l)}</td><td>{L(y.short_l)}</td><td>{y.covered_pct}%</td></tr>
               ))}</tbody>
             </table>
           )}

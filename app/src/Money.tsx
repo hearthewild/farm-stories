@@ -5,8 +5,9 @@ import { printPage, Ring } from './Certs'
 import type { Money, MoneyLine } from './types'
 import { inr, plainMoney, reloadFarmCosts, useMoney } from './lib/money'
 import { FarmFactsCard } from './Invoice'
-import { usePlaces } from './Register'
+import { said, usePlaces } from './Register'
 import { localDay } from './lib/day'
+import { MORE } from './lib/currency'
 import { findBills } from './lib/billSearch'
 
 /** Money and bills: what the farm spent and sold, with the bills that prove it. Organic certifiers (PGS-India, NPOP)
@@ -30,6 +31,8 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
   const [err, setErr] = useState('')
   const set = (p: Draft) => setD((x) => ({ ...x, ...p }))
   const kind = d.kind ?? 'expense'
+  // a saved bill still waiting for a published rate: the farmer can give one
+  const noRate = !!start.uid && start.amount_base == null && d.currency === start.currency && m.money.currencies.includes(d.currency ?? '')
   const formEl = useRef<HTMLFormElement>(null)
   useEffect(() => { formEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, [])   // Edit is far down the list
   const input = kind === 'expense' && ['Seeds and plants', 'Manure and compost', 'Organic sprays', 'Fertiliser', 'Pest control', 'Animal feed'].includes(d.category ?? '')
@@ -38,23 +41,24 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
       e.preventDefault(); setBusy(true); setErr('')
       onSave(d, file).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
     }}>
-      <div className="seg" role="radiogroup" aria-label="Money out or in">
+      {start.made_by && <p className="hint">This bill comes from <b>{start.made_by}</b>: its day, amount and category are changed there.</p>}
+      {!start.made_by && <div className="seg" role="radiogroup" aria-label="Money out or in">
         <button type="button" role="radio" aria-checked={kind === 'expense'} className={kind === 'expense' ? 'on' : ''} onClick={() => set({ kind: 'expense', category: '', organic: 'unsure' })}>Spent</button>
         <button type="button" role="radio" aria-checked={kind === 'sale'} className={kind === 'sale' ? 'on' : ''} onClick={() => set({ kind: 'sale', category: '', organic: null })}>Sold</button>
-      </div>
+      </div>}
       <div className="mf-grid">
-        <label>Date<input type="date" required value={d.day ?? ''} onChange={(e) => set({ day: e.target.value })} /></label>
+        <label>Date<input type="date" required disabled={!!start.made_by} value={d.day ?? ''} onChange={(e) => set({ day: e.target.value })} /></label>
         <label>Amount<span className="amt-cur">
-          <input type="number" required min={0} step="0.01" value={d.amount ?? ''} onChange={(e) => set({ amount: e.target.value === '' ? undefined : +e.target.value })} />
-          <select aria-label="Currency" value={d.currency ?? m.money.base} onChange={(e) => set({ currency: e.target.value })}>
-            {[...new Set([m.money.base, d.currency ?? m.money.base, ...m.money.currencies, 'LKR', 'NPR', 'BDT', 'KES', 'AED'])].map((c) => <option key={c}>{c}</option>)}
+          <input type="number" required min={0} step="0.01" disabled={!!start.made_by} value={d.amount ?? ''} onChange={(e) => set({ amount: e.target.value === '' ? undefined : +e.target.value })} />
+          <select aria-label="Currency" value={d.currency ?? m.money.base} disabled={!!start.made_by} onChange={(e) => set({ currency: e.target.value, rate: null })}>
+            {[...new Set([m.money.base, d.currency ?? m.money.base, ...m.money.currencies, ...MORE])].map((c) => <option key={c}>{c}</option>)}
           </select></span>
           {(d.currency ?? m.money.base) !== m.money.base && <small>Turned into {m.money.base} at the rate of the bill's day.</small>}</label>
-        {(d.currency ?? m.money.base) !== m.money.base && !m.money.currencies.includes(d.currency ?? '') && (
-          <label>1 {d.currency} = how many {m.money.base}?<input type="number" min={0} step="any" required value={d.rate ?? ''} onChange={(e) => set({ rate: e.target.value === '' ? null : +e.target.value })} />
-            <small>The bank doesn't publish this one, so give the rate from the bill or your bank.</small></label>
+        {(d.currency ?? m.money.base) !== m.money.base && (noRate || !m.money.currencies.includes(d.currency ?? '')) && (
+          <label>1 {d.currency} = how many {m.money.base}?<input type="number" min={0} step="any" required={!noRate} value={d.rate ?? ''} onChange={(e) => set({ rate: e.target.value === '' ? null : +e.target.value })} />
+            <small>{noRate ? 'No rate is known for this day yet. You can' : 'The bank doesn\'t publish this one, so'} give the rate from the bill or your bank.</small></label>
         )}
-        <label>Category<select required value={d.category ?? ''} onChange={(e) => set({ category: e.target.value })}><option value="" disabled>Choose…</option>{m.categories[kind].map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>Category<select required disabled={!!start.made_by} value={d.category ?? ''} onChange={(e) => set({ category: e.target.value })}><option value="" disabled>Choose…</option>{m.categories[kind].map((c) => <option key={c}>{c}</option>)}</select></label>
         <label className="wide">What{kind === 'expense' ? ' was bought' : ' was sold'}<input value={d.what ?? ''} placeholder={kind === 'expense' ? 'Neem cake, 2 bags of 50 kg' : 'Dry black pepper'} onChange={(e) => set({ what: e.target.value })} /></label>
         <label>Quantity<input type="number" min={0} step="any" value={d.quantity ?? ''} onChange={(e) => set({ quantity: e.target.value === '' ? null : +e.target.value })} /></label>
         <label>Unit<input value={d.unit ?? ''} placeholder="kg, bags, litres" onChange={(e) => set({ unit: e.target.value })} /></label>
@@ -183,11 +187,13 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const t = m.totals
   const save = async (d: Draft, file: File | null) => {
     const line = d.uid ? await changeMoney(settings, d.uid, d) : await addMoney(settings, d)
-    if (file) await addReceipt(settings, line.uid, file)
+    // the line is in the books whatever happens to its photo: an error here would leave the form open to add it twice
+    const lost = file ? await addReceipt(settings, line.uid, file).then(() => '', (e: Error) => e.message) : ''
     setForm(null); await load(); reloadFarmCosts(settings)
     // a bill of another year isn't on this page: say where it went, or it looks lost
     const y = Number(String(d.day).slice(0, 4))
     setTold(year !== 'all' && y !== year ? `Saved. It is dated ${nice(String(d.day))} ${y}, so it is in the books for ${y}.` : '')
+    if (lost) void said(`Saved, but the photo of the bill did not go with it: ${lost}\n\nPress Add bill on its line to try again.`)
   }
   const isOn = (by: Pick['by'], value = '') => pick?.by === by && pick.value === value
   const choose = (by: Pick['by'], label: string, value = '') => {
@@ -301,14 +307,14 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
                   </span>
                 </div>
                 <div className="ml-rcpts">
-                  {l.receipts.map((r) => <Receipt key={r.uid} settings={settings} live={live} r={r} onDrop={async () => { if (await ask('Remove this bill? It stays in the farm file, marked removed.')) dropReceipt(settings, r.uid).then(load) }} />)}
+                  {l.receipts.map((r) => <Receipt key={r.uid} settings={settings} live={live} r={r} onDrop={async () => { if (await ask('Remove this bill? It stays in the farm file, marked removed.')) dropReceipt(settings, r.uid).then(load).catch((e: Error) => said(`Not removed: ${e.message}`)) }} />)}
                   <button type="button" className={`rcpt-add no-print ${l.receipts.length ? '' : 'need'}`} onClick={() => { attachFor.current = l.uid; fileEl.current?.click() }}>{l.receipts.length ? '+' : 'Add bill'}</button>
                 </div>
-                <span className={`ml-amt ${l.kind}`}>{l.kind === 'sale' ? '+' : '−'}{plainMoney(l.amount, l.currency)}
+                <span className={`ml-amt ${l.kind}`}>{l.kind === 'sale' ? '+' : '−'}{plainMoney(l.amount, l.currency, true)}
                   {l.currency !== mo.shownIn && <small>{l.amount_base == null ? 'rate not known yet' : `= ${inr(l.amount_base)}`}</small>}</span>
                 <span className="ml-act no-print">
                   <button className="ghost small" onClick={() => setForm({ ...l })}>Edit</button>
-                  <button className="ghost small" onClick={async () => { if (await ask(`Delete "${l.what || l.category}"? It stays in the farm file, marked deleted.`)) dropMoney(settings, l.uid).then(load).then(() => reloadFarmCosts(settings)) }}>Delete</button>
+                  {!l.made_by && <button className="ghost small" onClick={async () => { if (await ask(`Delete "${l.what || l.category}"? It stays in the farm file, marked deleted.`)) dropMoney(settings, l.uid).then(load).then(() => reloadFarmCosts(settings)).catch((e: Error) => said(`Not deleted: ${e.message}`)) }}>Delete</button>}
                 </span>
               </li>
             ))}
@@ -325,7 +331,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
             <table><thead><tr><th>Date</th><th>What</th><th>Quantity</th><th>{k === 'expense' ? 'Supplier' : 'Buyer'}</th><th>Bill no.</th>{k === 'expense' && <th>Organic status</th>}<th>Amount</th><th>Bill kept</th></tr></thead>
               <tbody>{[...m.lines].reverse().filter((l) => l.kind === k).map((l) => (
                 <tr key={l.uid}><td>{l.day}</td><td>{l.what || l.category}{l.flag ? ` (check: ${l.flag.word})` : ''}</td><td>{l.quantity != null ? `${l.quantity} ${l.unit ?? ''}` : ''}</td><td>{l.supplier}</td><td>{l.invoice_no}</td>
-                  {k === 'expense' && <td>{l.organic ? ORGANIC[l.organic] : ''}</td>}<td>{plainMoney(l.amount, l.currency)}{l.currency !== m.money.base && l.amount_base != null ? ` (${plainMoney(l.amount_base, m.money.base)})` : ''}</td><td>{l.receipts.length ? 'yes' : 'no'}</td></tr>))}</tbody></table>
+                  {k === 'expense' && <td>{l.organic ? ORGANIC[l.organic] : ''}</td>}<td>{plainMoney(l.amount, l.currency, true)}{l.currency !== m.money.base && l.amount_base != null ? ` (${plainMoney(l.amount_base, m.money.base)})` : ''}</td><td>{l.receipts.length ? 'yes' : 'no'}</td></tr>))}</tbody></table>
           </section>
         ))}
       </article>

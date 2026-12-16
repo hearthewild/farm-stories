@@ -6,6 +6,7 @@
 // work, sightings); that can be switched off too, and then nothing reads the journal at all.
 import { KEY } from './lib/paths'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent as RKey } from 'react'
+import { getUnits, inUnits, useUnits } from './lib/units'
 import { addEntryMedia, answerItem, changeEntry, dropBookMedia, dropEntry, entryVersions, fillFarmDays, getJournal, localStamp, logMoment, readEntryNow, readWaiting, saveEntry, setFarmDays, setReaderModel, type JournalQuery, type Settings } from './farm'
 import type { Journal as JournalData, JournalDay, JournalEntry, JournalItem, JournalMedia } from './types'
 import { Markdown, titleAndRest } from './lib/markdown'
@@ -85,8 +86,9 @@ function readState(e: JournalEntry, ai: boolean, problem: string | null): string
 }
 
 function FarmDay({ e, onTag }: { e: JournalEntry; onTag?: (t: string) => void }) {
+  const u = useUnits()
   if (e.edited) return <Markdown text={e.text} onTag={onTag} />
-  const lines = e.text.split(/\n\s*\n/).map((l) => l.trim()).filter(Boolean)
+  const lines = inUnits(e.text, u).split(/\n\s*\n/).map((l) => l.trim()).filter(Boolean)
   return (
     <ul className="fday">
       {lines.map((l, i) => {
@@ -609,6 +611,16 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
     getJournal(settings, query).then((r) => { setJ(r); setMore([]); setEnd(r.entries.length < (query.limit ?? 40)); setErr('') }).catch((e: Error) => setErr(e.message))
   }, [settings, live, query])
   useEffect(load, [load])
+  // After a change (a star, an answer): as many entries as are shown now, so the one being read stays open and the
+  // list stays as long as it was. The engine gives 500 at most.
+  const shown = useRef(0)
+  const again = () => {
+    const limit = Math.min(500, Math.max(query.limit ?? 40, shown.current))
+    return getJournal(settings, { ...query, limit }).then((r) => {
+      setJ(r); setMore((m) => m.filter((x) => !r.entries.some((y) => y.uid === x.uid) && shown.current > 500)); setErr('')
+      if (shown.current <= 500) setEnd(r.entries.length < limit)
+    })
+  }
   // The farm's day for any day missed while the app was closed: written now, not in a minute and a half.
   useEffect(() => { if (live) fillFarmDays(settings).then((r) => { if (r.made || r.changed) load() }).catch(() => {}) }, [live, settings]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -617,7 +629,8 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
   useEffect(() => {
     if (!reading) return
     const t = setInterval(() => {
-      getJournal(settings, query).then((r) => {
+      getJournal(settings, { ...query, limit: Math.min(500, Math.max(query.limit ?? 40, shown.current)) }).then((r) => {
+        setMore((m) => m.filter((x) => !r.entries.some((y) => y.uid === x.uid)))
         setJ((old) => {
           const filed = (x: JournalData | null) => x?.entries.filter((e) => e.status === 'read').length ?? 0
           if (filed(r) > filed(old)) onFiled()
@@ -629,9 +642,10 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
   }, [reading, settings, query, onFiled])
 
   const entries = useMemo(() => [...(j?.entries ?? []), ...more], [j, more])
+  useEffect(() => { shown.current = entries.length }, [entries])
   const opened = entries.find((e) => e.uid === open) ?? j?.on_this_day.find((e) => e.uid === open) ?? null
   const problem = j && !j.reader.busy ? j.reader.last_problem : null
-  const act = (p: Promise<unknown>, filed = false) => { setBusy(true); return p.then(() => { load(); if (filed) onFiled() }).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false)) }
+  const act = (p: Promise<unknown>, filed = false) => { setBusy(true); return p.then(() => { if (filed) onFiled(); return again() }).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false)) }
   const star = (e: JournalEntry) => act(changeEntry(settings, e.uid, { starred: !e.starred }))
   const answer = (item: string, option: string) => act(answerItem(settings, item, option), true)
   const tag = (t: string) => { setQLive('#' + t); setDay(null); setView('timeline'); setOpen(null) }
@@ -754,7 +768,7 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
               <p className="eyebrow">On this day</p>
               {j.on_this_day.slice(0, 4).map((e) => (
                 <button key={e.uid} className="jotd" onClick={() => setOpen(e.uid)}>
-                  <b>{e.day.slice(0, 4)}</b><span>{e.kind === 'farm' ? '🌿 ' : ''}{titleAndRest(e.text)[0] || 'Photos'}</span>
+                  <b>{e.day.slice(0, 4)}</b><span>{e.kind === 'farm' ? '🌿 ' : ''}{(e.kind === 'farm' ? inUnits(titleAndRest(e.text)[0] ?? '', getUnits()) : titleAndRest(e.text)[0]) || 'Photos'}</span>
                 </button>
               ))}
             </section>

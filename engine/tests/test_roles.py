@@ -118,6 +118,37 @@ class RolesTest(unittest.TestCase):
             with urllib.request.urlopen(req, timeout=20) as r:
                 self.assertEqual(r.status, 200)
 
+    def test_a_worker_changes_only_its_own_journal_entries(self):
+        def write(uid, device):
+            self.assertEqual(self.ask("/journal", device=device, body={"uid": uid, "text": "Mulched the beds", "at": "2026-12-13T09:00:00Z"})[0], 200)
+        write("entry-own-0001", PHONE)
+        write("entry-boss-0001", BOSS)
+        self.make_worker()
+        st, body = self.ask("/journal/entry-boss-0001", body={"text": "Not mine"}, method="PUT")
+        self.assertEqual((st, "home" in body), (409, False))     # a phone takes 409 as an answer; 403 would stop its sync
+        self.assertEqual(self.ask("/journal/entry-boss-0001", method="DELETE")[0], 409)
+        self.assertEqual(self.ask("/journal/entry-boss-0001/media?name=a.jpg", body={}, method="PUT")[0], 409)
+        for method, path in (("PUT", "/journal/auto"), ("PUT", "/journal/model"), ("POST", "/journal/fill"), ("POST", "/journal/read"),
+                             ("POST", "/journal/answer"), ("POST", "/journal/entry-own-0001/read")):
+            self.assertEqual(self.ask(path, body={"on": False}, method=method)[0], 403, path)
+        self.assertEqual([e["text"] for e in self.ask("/journal")[1]["entries"]], ["Mulched the beds"] * 2)
+        write("entry-own-0002", PHONE)
+        self.assertEqual(self.ask("/journal/entry-own-0001", body={"text": "Mulched all beds"}, method="PUT")[1]["text"], "Mulched all beds")
+        self.assertEqual(self.ask("/journal/entry-own-0001", method="DELETE")[0], 200)
+        self.assertEqual(self.ask("/journal/entry-none-0001", method="DELETE")[0], 404)
+        # the owner's phone may change anyone's
+        self.assertEqual(self.ask("/journal/entry-own-0002", device=BOSS, body={"text": "Put right"}, method="PUT")[0], 200)
+        self.assertEqual(self.ask("/journal/entry-own-0002", device=BOSS, method="DELETE")[0], 200)
+
+    def test_a_journal_change_sent_again_is_not_a_clash(self):
+        e = self.ask("/journal", body={"uid": "entry-own-0001", "text": "Rain", "at": "2026-12-13T09:00:00Z"})[1]
+        change = {"text": " Rain, 12 mm ", "at": "2026-12-13T10:00:00Z", "starred": True, "base": e["rev"]}
+        first = self.ask("/journal/entry-own-0001", body=change, method="PUT")
+        again = self.ask("/journal/entry-own-0001", body=change, method="PUT")    # its answer was lost
+        self.assertEqual((first[0], again[0], again[1]["rev"], again[1]["versions"]), (200, 200, first[1]["rev"], 1))
+        self.assertEqual(self.ask("/journal/entry-own-0001", body=dict(change, text="Dry"), method="PUT")[0], 409)
+        self.assertEqual(self.ask("/journal/entry-own-0001", body=dict(change, starred=False), method="PUT")[0], 409)
+
     def test_worker_allow_list(self):
         self.assertTrue(roles.worker_may("POST", "/sync/events"))
         self.assertTrue(roles.worker_may("GET", "/farm/media/abc.jpg"))

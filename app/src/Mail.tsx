@@ -37,7 +37,8 @@ export function MailSettingsBox({ settings }: { settings: Settings }) {
       </div>
       <div className="cp-btns">
         <button type="button" className="ghost" disabled={busy} onClick={() => save()}>Save email settings</button>
-        <button type="button" className="ghost" disabled={busy || !m.has_password} onClick={async () => { setBusy(true); setMsg(''); try { await testMail(settings); setMsg(`Test sent to ${m.to.join(', ')}.`) } catch (e) { setMsg((e as Error).message) } setBusy(false) }}>Send a test</button>
+        <button type="button" className="ghost" disabled={busy || !(m.has_password || pw)} onClick={async () => { setBusy(true); setMsg(''); try { setM(await saveMail(settings, { ...m, ...(pw ? { password: pw } : {}) })); setPw(''); await testMail(settings);  // what is on the screen, not what was saved before
+          setMsg(`Test sent to ${m.to.join(', ')}.`) } catch (e) { setMsg((e as Error).message) } setBusy(false) }}>Send a test</button>
         {m.has_password && <button type="button" className="link" onClick={() => save({ forget_password: true })}>Forget the password</button>}
       </div>
       {msg && <p className="hint">{msg}</p>}

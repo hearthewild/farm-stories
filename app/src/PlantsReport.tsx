@@ -56,7 +56,10 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
   const [area, setArea] = useState('')
   const [saved, setSaved] = useState('')
   const [showName, setShowName] = useState(false)
-  useEffect(() => { plantRegister(settings, year).then((r) => { setReg(r); setErr('') }).catch((e: Error) => setErr(e.message)) }, [settings, year])
+  useEffect(() => { plantRegister(settings, year).then((r) => {
+    setReg(r); setErr('')
+    setKind((k) => (k && !r.plants.some((p) => p.kind === k) ? '' : k))     // kept from before, but not on this farm (or renamed)
+  }).catch((e: Error) => setErr(e.message)) }, [settings, year])
   useEffect(() => { localStorage.setItem('farmstories.plantsReport.kind', kind) }, [kind])
 
   const all = reg?.plants ?? []
@@ -218,7 +221,7 @@ function WhereMap({ data, plants }: { data: FarmData; plants: RegisterPlant[] })
     const dots: [number, number, string][] = []
     for (const f of data['spots.geojson'].features) {
       const pr = f.properties as Record<string, unknown>
-      const st = want.get(String(pr.planting_uid ?? ''))
+      const st = want.get(String(pr.planting_uid ?? pr.last_planting_uid ?? ''))     // a gone plant is only its spot's last one
       if (!st || f.geometry?.type !== 'Point') continue
       const [x, y] = (f.geometry as GeoJSON.Point).coordinates
       dots.push([x, y, st])

@@ -123,6 +123,18 @@ class RecordsTest(Farm):
         self.assertIsNone(self.q(series=[{"key": "money.spent"}], period="this_month")["series"][0]["total"])
 
 
+class HoursTest(Farm):
+    def test_solar_and_sensors_by_the_hour(self):
+        from farmstories import solar
+        solar._table(self.con)
+        self.con.execute("CREATE TABLE sensor_readings (spot TEXT NOT NULL, entity TEXT NOT NULL, at TEXT NOT NULL, value REAL, unit TEXT)")
+        self.con.execute("INSERT INTO solar_readings (inverter, at, pv_w) VALUES ('i', '2026-12-12T10:05:00', 500)")
+        self.con.execute("INSERT INTO sensor_readings VALUES ('s', 'sensor.tank', '2026-12-12T04:35:00Z', 45, '%')")   # 10:05 in India
+        for key, v in (("solar.pv_w", 500), ("sensor:s:sensor.tank", 45)):
+            d = self.q(series=[{"key": key}], **{"from": "2026-12-12", "to": "2026-12-12"}, step="hour")
+            self.assertEqual([p for p in d["series"][0]["points"] if p[1] is not None], [["2026-12-12T10:00", v]], key)
+
+
 class PeriodsAndErrorsTest(Farm):
     def test_periods(self):
         r = lambda p: series.period_range(self.con, p, TODAY)  # noqa: E731
@@ -133,6 +145,9 @@ class PeriodsAndErrorsTest(Farm):
         self.assertEqual(r("last_year"), (dt.date(2025, 1, 1), dt.date(2025, 12, 31)))
         with self.assertRaises(ValueError):
             r("forever")
+
+    def test_years_back_from_the_29th_of_february(self):
+        self.assertEqual(series.period_range(self.con, "5y", dt.date(2028, 2, 29)), (dt.date(2023, 3, 1), dt.date(2028, 2, 29)))
 
     def test_auto_steps(self):
         self.assertEqual(series.auto_step(TODAY, TODAY), "hour")

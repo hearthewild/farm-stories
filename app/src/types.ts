@@ -189,6 +189,8 @@ export type Period = {
   kinds?: number
   /** threatened kinds counted in `kinds` but left out of `species` */
   unnamed?: number
+  /** birds not yet looked up as protected or not: shown on the farm's own screens, only counted in what is printed */
+  unchecked?: Period['species']
   /** calls the microphones heard in the period, every kind's */
   calls?: number
   /** the period's first and last day (`until` is the day after the last) */
@@ -390,6 +392,7 @@ export type MoneyLine = { group?: 'place' | 'setup' | 'running';
   crop?: string | null
   asset_uid?: string | null
   work_uid?: string | null
+  made_by?: string | null          // the page whose record keeps this bill: its day and amount are changed there
 }
 export type MoneyGroup = { key: 'place' | 'setup' | 'running'; label: string; spent: number; lines: number }
 export type Money = {
@@ -404,7 +407,7 @@ export type Money = {
   categories: { expense: string[]; sale: string[] }
   suppliers: string[]
 }
-export type MoneySettings = { base: string; display: string; rate: number | null; rate_day: string | null; currencies: string[]; credit: string | null }
+export type MoneySettings = { base: string; display: string; rate: number | null; rate_day: string | null; currencies: string[]; credit: string | null; fresh?: boolean }
 export type KindPage = {
   what: string; scientific: string | null; group: string | null
   job: { job: JobId; label: string; text: string; by: 'traits' | 'group' } | null
@@ -464,19 +467,19 @@ export type RainYear = { year: number; nasa_mm: number; nasa_days: number; stati
 export type RainHistory = {
   online: boolean; years: RainYear[]; nasa_mean_mm: number | null; wettest: number | null; driest: number | null
   both: { month: string; station_mm: number; nasa_mm: number }[]; station_vs_nasa_pct: number | null
-  onset: { year: number; on: string; doy: number; from: 'station' | 'nasa' }[]; note: string; source: string
+  onset: { year: number; on: string; doy: number; from: 'station' | 'nasa' }[]; south?: boolean; note: string; source: string
 }
 
 export type SeasonInsight = {
   onset: { year: number; on: string; doy: number; from: string }[]; usual_onset: string | null; usual_onset_label: string | null
   planting: { year: number; count: number; doy: number; on: string; after_rains_days: number | null }[]
   usual_planting_label: string | null; best_from_label: string | null; season_end_label: string | null
-  best_from_doy: number | null; season_end_doy: number | null; usual_onset_doy: number | null; usual_planting_doy: number | null
+  south?: boolean; best_from_doy: number | null; season_end_doy: number | null; usual_onset_doy: number | null; usual_planting_doy: number | null
   curve: { doy: number; full_pct: number }[]; findings: string[]; years: number; station_years: number[]; online: boolean; how: string
 }
 
 export type AssistantProposal = { action: 'add' | 'move' | 'done'; task: string | null; title: string; due: string | null; why: string; state: 'proposed' | 'accepted' | 'declined' }
-export type AssistantMessage = { role: 'farmer' | 'assistant'; text: string; at: string; proposals?: AssistantProposal[]; model?: string }
+export type AssistantMessage = { id?: number; role: 'farmer' | 'assistant'; text: string; at: string; proposals?: AssistantProposal[]; model?: string }
 
 /** Offline AI setup (GET /journal/offline-ai): Ollama, its models, and what this computer can run. */
 export type OfflineModel = {

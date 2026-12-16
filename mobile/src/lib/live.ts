@@ -5,6 +5,8 @@ import { useFocusEffect } from 'expo-router'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
 import { diaryPending, getSetting, mapPending, onKept, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
+import { farmPending } from '../farm/phone'
+import { since } from './day.ts'
 import { clean, keptFile, syncNow, syncedWhere, type SyncResult } from '../sync'
 
 export type Pairing = { base: string; code: string }
@@ -23,7 +25,7 @@ const tell = (v: boolean) => { if (v !== live) { live = v; listeners.forEach((f)
 export async function checkLive(force = false): Promise<boolean> {
   const p = pairing()
   if (!p) { tell(false); return false }
-  if (!force && Date.now() - checkedAt < 20000) return live
+  if (!force && since(checkedAt) < 20000) return live
   checkedAt = Date.now()
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), 1500)
@@ -118,7 +120,7 @@ export async function syncFromHeader(): Promise<void> {
 const synced = new Set<() => void>()
 export function onSynced(f: () => void): () => void { synced.add(f); return () => { synced.delete(f) } }
 
-export const waiting = () => { const p = pendingCount(); return p.events + p.media + mapPending() + diaryPending() + recordsPending() + unsentTicks().length }
+export const waiting = () => { const p = pendingCount(); return p.events + p.media + mapPending() + diaryPending() + recordsPending() + farmPending() + unsentTicks().length }
 
 let lastAuto = 0
 const SEND_AFTER = 10000      // something kept on the phone goes to the farm about this long after, by itself
@@ -129,8 +131,7 @@ const LOOK_EVERY = 2 * 60000  // and the farm's news comes in this often (only w
 async function quietSync() {
   const p = pairing()
   if (!p || syncing) return
-  const since = Date.now() - lastAuto
-  if (since < (lastError ? AGAIN_AFTER : waiting() > 0 ? SEND_AFTER : LOOK_EVERY)) return
+  if (since(lastAuto) < (lastError ? AGAIN_AFTER : waiting() > 0 ? SEND_AFTER : LOOK_EVERY)) return
   lastAuto = Date.now()
   try {
     const r = await runSync(getSetting('laptop_address')!, p.code, () => {})
@@ -145,7 +146,7 @@ export function startLiveWatch(): () => void {
   knock()
   const t = setInterval(() => { if (AppState.currentState === 'active') knock() }, 60000)
   const soon = setInterval(() => {
-    if (AppState.currentState === 'active' && !syncing && (lastError ? Date.now() - lastAuto >= AGAIN_AFTER : waiting() > 0 && Date.now() - lastAuto >= SEND_AFTER)) knock()
+    if (AppState.currentState === 'active' && !syncing && (lastError ? since(lastAuto) >= AGAIN_AFTER : waiting() > 0 && since(lastAuto) >= SEND_AFTER)) knock()
   }, 5000)
   const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { lastAuto = 0; knock() } })
   return () => { clearInterval(t); clearInterval(soon); sub.remove() }
