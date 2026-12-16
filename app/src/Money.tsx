@@ -107,7 +107,7 @@ function Receipt({ settings, live, r, onDrop }: { settings: Settings; live: bool
   )
 }
 
-function Bars({ m }: { m: Money }) {
+function Bars({ m, on, onPick }: { m: Money; on: string; onPick: (month: string) => void }) {
   // Over many years a month each is too thin to read: then a bar a year.
   const byYear = m.by_month.length > 24
   const rows = byYear
@@ -115,23 +115,40 @@ function Bars({ m }: { m: Money }) {
     : m.by_month
   const max = Math.max(1, ...rows.flatMap((x) => [x.expense, x.sale]))
   return (
-    <div className="mb-months" role="img" aria-label={byYear ? 'Spent and sold, year by year' : 'Spent and sold, month by month'}>
+    <div className={`mb-months${on ? ' has-on' : ''}`} role="group" aria-label={byYear ? 'Spent and sold, year by year' : 'Spent and sold, month by month'}>
       {rows.map((x) => (
-        <div key={x.month} className="mb-month" title={`${byYear ? x.month : monthName(x.month)}: spent ${inr(x.expense)}, sold ${inr(x.sale)}`}>
+        <button type="button" key={x.month} className={`mb-month${on === x.month ? ' on' : ''}`} aria-pressed={on === x.month} onClick={() => onPick(x.month)}
+          aria-label={`${byYear ? x.month : monthName(x.month)}: spent ${inr(x.expense)}, sold ${inr(x.sale)}`} title={`${byYear ? x.month : monthName(x.month)}: spent ${inr(x.expense)}, sold ${inr(x.sale)}`}>
           <div className="mb-pair">
             <span className="out" style={{ height: `${(x.expense / max) * 100}%` }} />
             <span className="in" style={{ height: `${(x.sale / max) * 100}%` }} />
           </div>
           <small>{byYear ? x.month : new Date(x.month + '-01T12:00:00').toLocaleDateString(undefined, { month: 'short' })}</small>
-        </div>
+        </button>
       ))}
     </div>
   )
 }
 
+/** The card, bar or month clicked: the list below then holds only its lines. One at a time; a second click lets go. */
+type Pick = { by: 'spent' | 'sold' | 'need' | 'inputs' | 'questions' | 'group' | 'category' | 'month'; value: string; label: string }
+const picked = (p: Pick, l: MoneyLine) => {
+  switch (p.by) {
+    case 'spent': return l.kind === 'expense'
+    case 'sold': return l.kind === 'sale'
+    case 'need': return l.input && l.receipts.length === 0
+    case 'inputs': return l.input
+    case 'questions': return !!l.flag || (l.input && (l.organic ?? 'unsure') === 'unsure')
+    case 'group': return l.kind === 'expense' && l.group === p.value
+    case 'category': return l.kind === 'expense' && (l.category || 'Other') === p.value
+    case 'month': return l.day.startsWith(p.value)   // a year when the bars are years
+  }
+}
+
 export function MoneyPage({ settings, live }: { settings: Settings; live: boolean }) {
   const [year, setYear] = useState<number | 'all'>(new Date().getFullYear())
-  const [group, setGroup] = useState<'' | 'place' | 'setup' | 'running'>('')
+  const [pick, setPick] = useState<Pick | null>(null)
+  const listEl = useRef<HTMLDivElement>(null)
   const [m, setM] = useState<Money | null>(null)
   const [err, setErr] = useState('')
   const [form, setForm] = useState<Draft | null>(null)
@@ -150,8 +167,8 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   useEffect(() => { if (live) void load() }, [live, load])
   useEffect(() => { if (live && searching) getMoney(settings, '', '').then((x) => setEvery(x.lines)).catch((e: Error) => setErr(e.message)) }, [live, searching, settings, m])   // m: again after a change
   const found = useMemo(() => findBills(every ?? [], q), [every, q])
-  const shown = useMemo(() => (searching ? found : m?.lines ?? []).filter((l) => (searching || !group || (l.kind === 'expense' && l.group === group)) && (
-    show === 'all' ? true : show === 'inputs' ? l.input : show === 'missing' ? l.receipts.length === 0 : l.kind === show)), [m, show, group, searching, found])
+  const shown = useMemo(() => (searching ? found : m?.lines ?? []).filter((l) => (searching || !pick || picked(pick, l)) && (
+    show === 'all' ? true : show === 'inputs' ? l.input : show === 'missing' ? l.receipts.length === 0 : l.kind === show)), [m, show, pick, searching, found])
   const months = useMemo(() => {
     const g = new Map<string, MoneyLine[]>()
     for (const l of shown) g.set(l.day.slice(0, 7), [...(g.get(l.day.slice(0, 7)) ?? []), l])
@@ -166,6 +183,18 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
     if (file) await addReceipt(settings, line.uid, file)
     setForm(null); await load(); reloadFarmCosts(settings)
   }
+  const isOn = (by: Pick['by'], value = '') => pick?.by === by && pick.value === value
+  const choose = (by: Pick['by'], label: string, value = '') => {
+    if (isOn(by, value)) return setPick(null)
+    setPick({ by, value, label }); setShow('all')
+    requestAnimationFrame(() => listEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  const tile = (by: Pick['by'], label: string) => ({ type: 'button' as const, 'aria-pressed': isOn(by), onClick: () => choose(by, label) })
+  const on = (by: Pick['by']) => (isOn(by) ? ' on' : '')
+  const sums = (['expense', 'sale'] as const).map((k) => [k, shown.filter((l) => l.kind === k)] as const).filter(([, ls]) => ls.length > 0)
+    .map(([k, ls]) => <span key={k}> · <b>{inr(ls.reduce((n, l) => n + (l.amount_base ?? 0), 0))}</b> {k === 'expense' ? 'spent' : 'sold'}</span>)
+  const noRate = shown.some((l) => l.amount_base == null) && ' (bills with no exchange rate yet are not counted)'
+  const allProved = t.inputs_with_receipt === t.inputs
   const catMax = Math.max(1, ...m.by_category.map((c) => c.amount))
   return (
     <div className="page money">
@@ -176,7 +205,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
           <p className="hint">What the farm bought and sold, with the bills. Organic certifiers ask for every input bought and every sale, so each one is kept here with its proof. Totals are in {mo.shownIn}.</p>
         </div>
         <div className="row no-print">
-          <label className="year-pick">Show <select value={String(year)} onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
+          <label className="year-pick">Show <select value={String(year)} onChange={(e) => { setYear(e.target.value === 'all' ? 'all' : Number(e.target.value)); setPick(null) }}>
             <option value="all">All time</option>
             {[...new Set([new Date().getFullYear(), ...(m.years ?? []), ...(year === 'all' ? [] : [year])])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
           </select></label>
@@ -192,37 +221,35 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
       <input type="search" className="money-search no-print" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }}
         placeholder="Search every year: a shop, what was bought, a bill number, an amount" aria-label="Search money and bills" />
       {searching && every && <p className="money-found" role="status">{shown.length === 0 ? `No bill matches “${q.trim()}”.` : <>
-        <b>{shown.length} {shown.length === 1 ? 'line' : 'lines'}</b>{(['expense', 'sale'] as const).map((k) => [k, shown.filter((l) => l.kind === k)] as const).filter(([, ls]) => ls.length > 0)
-          .map(([k, ls]) => <span key={k}> · <b>{inr(ls.reduce((n, l) => n + (l.amount_base ?? 0), 0))}</b> {k === 'expense' ? 'spent' : 'sold'}</span>)}
-        {shown.some((l) => l.amount_base == null) && ' (bills with no exchange rate yet are not counted)'}</>}</p>}
+        <b>{shown.length} {shown.length === 1 ? 'line' : 'lines'}</b>{sums}{noRate}</>}</p>}
 
       {!searching && <><section className="money-top no-print">
-        <div className="fcard mt-tile out"><span className="eyebrow">Spent</span><b>{inr(t.spent)}</b><small>{m.by_category[0] ? `most on ${m.by_category[0].category.toLowerCase()}` : 'nothing yet'}</small></div>
-        <div className="fcard mt-tile in"><span className="eyebrow">Sold</span><b>{inr(t.sold)}</b><small>{t.net >= 0 ? `${inr(t.net)} more than spent` : `${inr(-t.net)} less than spent`}</small></div>
-        <div className="fcard mt-tile ring"><Ring done={t.inputs_with_receipt} total={t.inputs} /><div><span className="eyebrow">Inputs with a bill</span>
-          <small>{t.inputs ? (t.inputs_with_receipt === t.inputs ? 'Every input has its proof.' : `${t.inputs - t.inputs_with_receipt} still need a bill or photo.`) : 'Add the seed, manure and sprays you buy.'}</small></div></div>
-        <div className={`fcard mt-tile ${t.flags ? 'warn' : 'ok'}`}><span className="eyebrow">Questions</span><b>{t.flags + t.inputs_unsure}</b>
-          <small>{t.flags ? `${t.flags} bill${t.flags === 1 ? '' : 's'} name something organic standards don't allow` : t.inputs_unsure ? `${t.inputs_unsure} input${t.inputs_unsure === 1 ? '' : 's'}: organic or not?` : 'Nothing to check.'}</small></div>
+        <button {...tile('spent', 'Spent')} className={`fcard mt-tile out${on('spent')}`}><span className="eyebrow">Spent</span><b>{inr(t.spent)}</b><small>{m.by_category[0] ? `most on ${m.by_category[0].category.toLowerCase()}` : 'nothing yet'}</small></button>
+        <button {...tile('sold', 'Sold')} className={`fcard mt-tile in${on('sold')}`}><span className="eyebrow">Sold</span><b>{inr(t.sold)}</b><small>{t.net >= 0 ? `${inr(t.net)} more than spent` : `${inr(-t.net)} less than spent`}</small></button>
+        <button {...(allProved ? tile('inputs', 'Inputs') : tile('need', 'Inputs that still need a bill'))} className={`fcard mt-tile ring${on('need')}${on('inputs')}`}><Ring done={t.inputs_with_receipt} total={t.inputs} /><div><span className="eyebrow">Inputs with a bill</span>
+          <small>{t.inputs ? (t.inputs_with_receipt === t.inputs ? 'Every input has its proof.' : `${t.inputs - t.inputs_with_receipt} still need a bill or photo.`) : 'Add the seed, manure and sprays you buy.'}</small></div></button>
+        <button {...tile('questions', 'Questions to check')} className={`fcard mt-tile ${t.flags ? 'warn' : 'ok'}${on('questions')}`}><span className="eyebrow">Questions</span><b>{t.flags + t.inputs_unsure}</b>
+          <small>{t.flags ? `${t.flags} bill${t.flags === 1 ? '' : 's'} name something organic standards don't allow` : t.inputs_unsure ? `${t.inputs_unsure} input${t.inputs_unsure === 1 ? '' : 's'}: organic or not?` : 'Nothing to check.'}</small></button>
       </section>
 
       {t.lines > 0 && m.groups && (
         <section className="money-split no-print">
           {m.groups.map((g) => (
-            <button key={g.key} className={`fcard ms-tile ms-${g.key}${group === g.key ? ' on' : ''}`} onClick={() => setGroup(group === g.key ? '' : g.key)} aria-pressed={group === g.key}>
+            <button key={g.key} className={`fcard ms-tile ms-${g.key}${isOn('group', g.key) ? ' on' : ''}`} onClick={() => choose('group', g.label, g.key)} aria-pressed={isOn('group', g.key)}>
               <span className="eyebrow">{g.label}</span><b>{inr(g.spent)}</b>
               <small>{t.spent ? `${g.spent > 0 && (100 * g.spent) / t.spent < 1 ? 'under 1' : Math.round((100 * g.spent) / t.spent)}% of spending · ${g.lines} bill${g.lines === 1 ? '' : 's'}` : 'nothing'}</small>
               {g.key === 'running' && <small className={m.farming.net >= 0 ? 'up' : 'down'}>Farming {m.farming.net >= 0 ? 'profit' : 'loss'}: {inr(Math.abs(m.farming.net))} <span className="hint">(sold {inr(m.farming.sold)} − running costs)</span></small>}
             </button>
           ))}
-          <p className="hint ms-how">{m.farming.how} Click a box to see only its bills.</p>
+          <p className="hint ms-how">{m.farming.how} Click any box, month or kind of cost to see only its bills.</p>
         </section>
       )}
 
       {m.by_month.length > 0 && (
         <section className="frow two-col no-print">
-          <div className="fcard"><div className="cardhead"><h2 className="serif">{m.by_month.length > 24 ? 'Year by year' : 'Month by month'}</h2><span className="legend"><i className="out" /> spent <i className="in" /> sold</span></div><Bars m={m} /></div>
+          <div className="fcard"><div className="cardhead"><h2 className="serif">{m.by_month.length > 24 ? 'Year by year' : 'Month by month'}</h2><span className="legend"><i className="out" /> spent <i className="in" /> sold</span></div><Bars m={m} on={pick?.by === 'month' ? pick.value : ''} onPick={(x) => choose('month', x.length === 4 ? x : monthName(x), x)} /></div>
           <div className="fcard"><div className="cardhead"><h2 className="serif">Where the money went</h2></div>
-            <ul className="mb-cats">{m.by_category.map((c) => <li key={c.category}><span>{c.category}</span><span className="bar"><span style={{ width: `${(c.amount / catMax) * 100}%` }} /></span><b>{inr(c.amount)}</b></li>)}</ul></div>
+            <ul className={`mb-cats picks${pick?.by === 'category' ? ' has-on' : ''}`}>{m.by_category.map((c) => <li key={c.category} className={isOn('category', c.category) ? 'on' : ''}><button type="button" aria-pressed={isOn('category', c.category)} onClick={() => choose('category', c.category, c.category)}><span>{c.category}</span><span className="bar"><span style={{ width: `${(c.amount / catMax) * 100}%` }} /></span><b>{inr(c.amount)}</b></button></li>)}</ul></div>
         </section>
       )}
 
@@ -233,6 +260,9 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
 
       {form && <LineForm m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} />}
 
+      <div ref={listEl} className="money-list-top" />
+      {pick && !searching && <p className="money-found picked" role="status"><b>{pick.label}</b> · {shown.length} {shown.length === 1 ? 'line' : 'lines'}{sums}{noRate}
+        <button type="button" className="ghost small no-print" onClick={() => setPick(null)}>Show everything</button></p>}
       <div className="row no-print money-filter">
         <div className="seg" role="radiogroup" aria-label="Show">
           {([['all', 'Everything'], ['expense', 'Spent'], ['sale', 'Sold'], ['inputs', 'Inputs for the certifier'], ['missing', 'Missing a bill']] as const).map(([k, l]) =>
@@ -245,7 +275,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
         if (f && attachFor.current) addReceipt(settings, attachFor.current, f).then(load).catch((x: Error) => setErr(x.message))
       }} />
 
-      {shown.length === 0 && !searching && <section className="fcard empty-state"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
+      {shown.length === 0 && !searching && !pick && <section className="fcard empty-state"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
       {months.map(([month, ls]) => (
         <section key={month} className="fcard money-month">
           <div className="cardhead"><h2 className="serif">{monthName(month)}</h2>

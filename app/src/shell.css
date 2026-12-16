@@ -625,6 +625,9 @@ a.wb-go:hover { color: var(--brand); }
 /* Money and bills */
 .money-top { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .mt-tile { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; position: relative; overflow: hidden; }
+.mt-tile:is(button) { align-items: flex-start; } .mt-tile.ring:is(button) { align-items: center; }
+.mt-tile.on { outline: 2px solid var(--brand); }
+.mt-tile .eyebrow { display: block; }
 .mt-tile b { font: 700 1.75rem/1.1 var(--title); color: var(--ink); }
 .mt-tile small { color: var(--muted); font-size: .875rem; }
 .mt-tile.out { background: linear-gradient(160deg, var(--card), var(--warn-wash)); }
@@ -641,6 +644,10 @@ a.wb-go:hover { color: var(--brand); }
 .legend i.in, .mb-pair .in { background: var(--brand); }
 .mb-months { display: flex; align-items: flex-end; gap: 8px; height: 150px; padding-top: 6px; }
 .mb-month { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; min-width: 0; }
+button.mb-month { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 8px; }
+button.mb-month:hover { background: var(--paper); } .mb-months.has-on .mb-month:not(.on) { opacity: .45; }
+button.mb-month:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.money-list-top { scroll-margin-top: 12px; } .money-found.picked { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; } .money-found.picked button { margin-left: 8px; }
 .mb-pair { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
 .mb-pair span { width: min(14px, 40%); border-radius: 4px 4px 0 0; min-height: 2px; transition: height .8s var(--spring); }
 .mb-month small { font-size: .7812rem; color: var(--faint); }
@@ -1403,7 +1410,7 @@ td.fill { display: table-cell; border-bottom: 1px solid #ddd8c6; }
 .mf-actions { display: flex; gap: 8px; margin-top: 14px; }
 .fcard + .fcard, .money-top + .fcard, .frow + .fcard, .fcard + .frow { margin-top: 16px; }
 /* in a grid the gap does the spacing: the stacked-card margin would push every card after the first down */
-.stock-grid > .fcard, [class*="-grid"] > .fcard, :is(.frow, .w-cards, .certs-top, .money-top) > .fcard { margin-top: 0; }
+.stock-grid > .fcard, [class*="-grid"] > .fcard, :is(.frow, .w-cards, .certs-top, .money-top, .money-split) > .fcard { margin-top: 0; }
 .banner.warn { background: var(--warn-wash); color: var(--warn-ink); padding: 10px 14px; border-radius: 12px; }
 .year-pick { min-height: 36px; border: 1px solid var(--rule); border-radius: 10px; padding: 0 10px; background: var(--card); color: var(--ink); }
 .asset-list { list-style: none; margin: 0; padding: 0; }

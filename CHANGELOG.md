@@ -8,6 +8,7 @@
 - Dead and removed plants are hidden on the map. **Died (stumps)** on the computer, or **Dead or gone** under ☰ on the phone, shows them. A plant opened from the search still shows.
 - A plant whose planted day is put right (an old nursery bill turns up) shows that day in its story too. The story kept the old one.
 - **Money and bills** has a search: a shop, what was bought, a bill number, a note or an amount, in every year, with the total of what it finds.
+- **Money and bills**: click any box, month or kind of cost to see only its lines and their total. Before, only three boxes did this.
 - Computer app: **Find a plant** finds plants that died or were taken out too, after the living ones, and says so ("Breadfruit #1 · died 2024"). It listed only living plants. The map panel's search does the same, and says when nothing matches. The map's scale bar follows Settings › Units.
 - Lengths and heights in **feet**: the phone has the choice under Settings, for tree heights (shown, typed and measured with the camera), distances, GPS accuracy and the map's scale. A phone starts with what the farm's computer uses (Settings › Units there) and can choose its own. The records stay in metres.
 - Computer map: an approved plant shows at once, and a kind the farm gets after you ticked only some kinds is shown instead of staying hidden. A line above the list says when only some kinds are ticked.
