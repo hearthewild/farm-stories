@@ -49,6 +49,7 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | O12 | The worker changes a waiting plant just before you tap Approve | Nothing is approved; the new version opens with a note to read it again | Pass (round 3) |
 | O13 | Open the waiting entries with no connection | They can be read; the buttons are off, with a note why | Pass (round 3) |
 | O14 | A worker's phone | No card, and the page stays empty | Pass (round 3) |
+| O15 | Animals: Fed, Count, Record what happened. Compost: Turned, Stirred, Other work | Each is saved under the right animals or batch | Pass (fixed, round 3) |
 
 ## Phone-only farmer in India (Lite)
 

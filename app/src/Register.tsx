@@ -5,6 +5,7 @@ import { saveAndSay } from './lib/PictureMenu'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ask, choose } from './lib/ask'
 import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
+import { formBody } from './lib/formBody'
 import { localDay } from './lib/day'
 
 export type FieldType = 'text' | 'date' | 'time' | 'number' | 'select' | 'bool' | 'area' | 'areas' | 'crop' | 'plants' | 'worker' | 'pump' | 'zone' | 'line' | 'stock' | 'species' | 'mother' | 'notes' | 'group' | 'water'
@@ -168,19 +169,7 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (p: Record<string, unknown>) => setD((x) => ({ ...x, ...p }))
-  const bodyOf = (v: Record<string, unknown>) => {
-    const body: Record<string, unknown> = {}
-    const at: Record<string, unknown> = {}
-    for (const f of fields) {
-      let x = v[f.key]
-      if (f.type === 'bool') x = !!x
-      if (f.attr) at[f.key] = x
-      else body[f.key] = x
-    }
-    if (Object.keys(at).length) body.attrs = at
-    for (const k of Object.keys(v)) if (!(k in body) && !fields.some((f) => f.key === k) && ['spend', 'earn'].includes(k)) body[k] = v[k]
-    return body
-  }
+  const bodyOf = (v: Record<string, unknown>) => formBody(fields, v)
   const saveOf = (row: Record<string, unknown>, v: Record<string, unknown>) => {
     const uid = row.uid as string | undefined
     return uid ? changeBook(settings, kind, uid, bodyOf(v)) : addBook(settings, kind, bodyOf(v))

@@ -2,23 +2,30 @@
 // farmer's language, free. On the phone itself when its language pack is there; otherwise the phone's own service may
 // use the internet, as its keyboard mic does. What is heard fills the form (parse.ts); nothing is saved until the
 // farmer taps Save.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Alert, Pressable, Text, View } from 'react-native'
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition'
 import { getLang, LANGS, moneyIn, useT } from '../i18n/index.ts'
+import { firstTry, secondTry } from '../lib/speech'
 import type { Palette } from '../theme'
 
 export function VoiceButton({ c, onHeard }: { c: Palette; onHeard: (text: string) => void }) {
   const t = useT()
   const [on, setOn] = useState(false)
   const [said, setSaid] = useState('')
+  const next = useRef<{ lang: string; onPhone: boolean } | null>(null)   // what to try if the first way fails
   useSpeechRecognitionEvent('result', (e) => {
     const text = e.results?.[0]?.transcript ?? ''
     setSaid(text)
     if (e.isFinal && text) onHeard(text)
   })
-  useSpeechRecognitionEvent('end', () => setOn(false))
+  const again = useRef(false)
+  useSpeechRecognitionEvent('end', () => {
+    if (again.current && next.current) { again.current = false; const n = next.current; next.current = null; listen(n); return }
+    setOn(false)
+  })
   useSpeechRecognitionEvent('error', (e) => {
+    if (on && next.current && ['language-not-supported', 'network', 'service-not-allowed'].includes(e.error)) { again.current = true; return }   // 'end' follows
     setOn(false)
     if (e.error === 'no-speech' || e.error === 'aborted') return
     Alert.alert(t('voice_failed'), e.error === 'language-not-supported' ? t('voice_no_language') : e.message || e.error)
@@ -29,11 +36,11 @@ export function VoiceButton({ c, onHeard }: { c: Palette; onHeard: (text: string
     if (!ok.granted) { Alert.alert(t('voice_failed'), t('voice_permission')); return }
     if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) { Alert.alert(t('voice_failed'), t('voice_none')); return }
     const lang = speechLang()
+    const here = ExpoSpeechRecognitionModule.supportsOnDeviceRecognition() ? await installed() : []
+    next.current = secondTry(lang, here); again.current = false
     setSaid('')
     setOn(true)
-    ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: false, addsPunctuation: false,
-      // offline where the phone can: never paid, never our server
-      requiresOnDeviceRecognition: ExpoSpeechRecognitionModule.supportsOnDeviceRecognition() && await onDevice(lang) })
+    listen(firstTry(lang, here))
   }
   return (
     <View style={{ gap: 6 }}>
@@ -55,9 +62,10 @@ function speechLang(): string {
   return LANGS.find((l) => l.code === getLang())?.speech ?? 'en-IN'
 }
 
-async function onDevice(lang: string): Promise<boolean> {
-  try {
-    const l = await ExpoSpeechRecognitionModule.getSupportedLocales({})
-    return (l.installedLocales ?? []).some((x) => x.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()))
-  } catch { return false }
+// offline where the phone can: never paid, never our server
+const listen = (w: { lang: string; onPhone: boolean }) =>
+  ExpoSpeechRecognitionModule.start({ lang: w.lang, interimResults: true, continuous: false, addsPunctuation: false, requiresOnDeviceRecognition: w.onPhone })
+
+async function installed(): Promise<string[]> {
+  try { return (await ExpoSpeechRecognitionModule.getSupportedLocales({})).installedLocales ?? [] } catch { return [] }
 }
