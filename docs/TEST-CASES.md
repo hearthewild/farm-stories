@@ -47,7 +47,7 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 |---|---|---|---|
 | I1 | Start a farm in Kannada | Every word in Kannada, the passphrase easy to copy onto paper | Pass on the first pages and Money |
 | I2 | Spend 1,25,000 | ₹1,25,000 everywhere, right month total | Pass |
-| I3 | Harvest, work day and wages in Kannada | Right totals | **Not run** in Kannada; run in English, see A3 |
+| I3 | Harvest, work day and wages in Kannada | Right totals, wages owed shown | Pass |
 | I4 | The same in Tamil and Hindi | No English left over | **Not run**; wants a native speaker |
 
 ## Farmer outside India (Lite)
