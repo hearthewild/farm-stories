@@ -2,6 +2,8 @@
 
 ## Next
 
+- Computer app: right-click a photo, a bill or a video for **Copy picture** and **Save to Downloads**. The window's own Copy Image and Download Image did nothing. Saving a Word, Excel or other paper from Farm papers goes to Downloads the same way, with a button that shows the file.
+
 ## 0.9.9 (beta)
 
 - Phone: a plant's page has **Change its details** (what it is, its name, variety, how many, planted on, came from, how it is doing, a note). It works with no signal and goes at the next sync; a worker's change waits for the owner's OK, showing what it was and what it becomes.

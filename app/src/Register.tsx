@@ -1,6 +1,7 @@
 // The working registers' shared pieces: a form for any record kind, a hook that loads a register, the choices the
 // forms offer (blocks, crops, people, pumps), a year picker and a paper viewer. The pages (machines, harvests, work,
 // stock, nursery, watering, budget) are built from these.
+import { saveAndSay } from './lib/PictureMenu'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ask, choose } from './lib/ask'
 import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
@@ -306,7 +307,7 @@ export function DocChips({ settings, docs: all_ }: { settings: Settings; docs: {
       const b = await docBlob(settings, uid)
       const url = URL.createObjectURL(b)
       if (b.type === 'application/pdf' || b.type.startsWith('image/')) setView({ url, type: b.type, title })
-      else { const a = document.createElement('a'); a.href = url; a.download = title; a.click() }
+      else { URL.revokeObjectURL(url); await saveAndSay(b, title) }
     } catch (e) { setErr((e as Error).message) }
   }
   if (!docs.length && !locked) return null

@@ -3727,3 +3727,10 @@ body.bd-dragging, body.bd-dragging * { cursor: grabbing !important; user-select:
 .farm-news { position: fixed; top: 10px; left: calc(50% + var(--side) / 2); transform: translateX(-50%); z-index: 30; padding: 9px 18px; border-radius: 999px; border: 1px solid var(--rule);
   background: var(--card); color: inherit; box-shadow: 0 6px 22px rgba(0, 0, 0, .22); cursor: pointer; }
 @media print { .farm-news { display: none; } }
+
+/* ---- right-click a photo or a bill: copy, save (lib/PictureMenu.tsx, 16 Dec 2026); above every sheet and viewer */
+.pic-menu { position: fixed; z-index: 10000; }
+.pic-said { position: fixed; z-index: 10000; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 999px;
+  background: var(--card); color: var(--ink); border: 1px solid var(--rule); box-shadow: 0 16px 40px rgba(10, 30, 20, .25); }
+.pic-said button { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--brand); cursor: pointer; }
+@media print { .pic-menu, .pic-said { display: none; } }

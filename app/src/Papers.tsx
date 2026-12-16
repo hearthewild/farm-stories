@@ -1,3 +1,4 @@
+import { saveAndSay } from './lib/PictureMenu'
 import { ask } from './lib/ask'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { acceptDoc, changeDoc, docBlob, dropDoc, getDocs, getLand, getSoil, getToCheck, getVault, readDoc, throwDoc, uploadDoc, vaultDo, type Settings } from './farm'
@@ -262,7 +263,7 @@ export function useDocViewer(settings: Settings) {
       const b = await docBlob(settings, d.uid)
       const url = URL.createObjectURL(b)
       if (b.type === 'application/pdf' || b.type.startsWith('image/')) setView({ d, url, type: b.type })
-      else { const a = document.createElement('a'); a.href = url; a.download = d.name || d.title; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000) }
+      else { URL.revokeObjectURL(url); await saveAndSay(b, d.name || d.title) }
     } catch (e) { setErr((e as Error).message) }
   }, [settings])
   const close = () => { if (view) URL.revokeObjectURL(view.url); setView(null) }
