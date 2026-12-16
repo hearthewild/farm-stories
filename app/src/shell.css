@@ -649,6 +649,8 @@ a.wb-go:hover { color: var(--brand); }
 .mb-cats .bar { height: 10px; border-radius: 99px; background: var(--paper); overflow: hidden; }
 .mb-cats .bar span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--ochre), var(--vermilion)); }
 .mb-cats b { font-variant-numeric: tabular-nums; }
+.money-search { width: 100%; border: 1px solid var(--rule); border-radius: 10px; padding: 9px 12px; background: var(--paper); color: var(--ink); font: .95rem var(--ui); margin: 4px 0 12px; }
+.money-found { margin: 0 0 10px; color: var(--ink); }
 .money-filter { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 12px; }
 .money-form { margin-bottom: 16px; display: grid; gap: 12px; }
 .mf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 14px; }

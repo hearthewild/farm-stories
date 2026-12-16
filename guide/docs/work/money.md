@@ -29,6 +29,8 @@ for every input bought and every sale, so each one is kept with its proof.
 - **Land and house**, **Setting up the farm** and **Running the farm** are kept apart, so the running cost isn't
   mixed with buying land or building.
 - **Month by month** and **Where the money went**. Click a box to see only its bills.
+- **Search every year**: type a shop's name, what was bought, a bill number or an amount. It lists the lines that match, from
+  every year, with their total.
 - **Save as spreadsheet** and **Print** for your accountant.
 
 !!! note "Workers don't see this page"

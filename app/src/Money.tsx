@@ -7,6 +7,7 @@ import { inr, plainMoney, reloadFarmCosts, useMoney } from './lib/money'
 import { FarmFactsCard } from './Invoice'
 import { usePlaces } from './Register'
 import { localDay } from './lib/day'
+import { findBills } from './lib/billSearch'
 
 /** Money and bills: what the farm spent and sold, with the bills that prove it. Organic certifiers (PGS-India, NPOP)
  *  ask for the input purchase record and the sales record, so every input bought is a line here, its bill attached,
@@ -136,6 +137,10 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const [form, setForm] = useState<Draft | null>(null)
   const [show, setShow] = useState<'all' | 'expense' | 'sale' | 'inputs' | 'missing'>('all')
   const [saved, setSaved] = useState('')
+  // searching looks through every year, whichever one the page shows
+  const [q, setQ] = useState('')
+  const [every, setEvery] = useState<MoneyLine[] | null>(null)
+  const searching = q.trim().length > 0
   const mo = useMoney(settings)
   const attachFor = useRef<string>('')
   const fileEl = useRef<HTMLInputElement>(null)
@@ -143,8 +148,10 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const when = year === 'all' ? 'in all' : `in ${year}`
   const load = useCallback(() => getMoney(settings, from, to).then((x) => { setM(x); setErr('') }).catch((e: Error) => setErr(e.message)), [settings, from, to])
   useEffect(() => { if (live) void load() }, [live, load])
-  const shown = useMemo(() => (m?.lines ?? []).filter((l) => (!group || (l.kind === 'expense' && l.group === group)) && (
-    show === 'all' ? true : show === 'inputs' ? l.input : show === 'missing' ? l.receipts.length === 0 : l.kind === show)), [m, show, group])
+  useEffect(() => { if (live && searching) getMoney(settings, '', '').then((x) => setEvery(x.lines)).catch((e: Error) => setErr(e.message)) }, [live, searching, settings, m])   // m: again after a change
+  const found = useMemo(() => findBills(every ?? [], q), [every, q])
+  const shown = useMemo(() => (searching ? found : m?.lines ?? []).filter((l) => (searching || !group || (l.kind === 'expense' && l.group === group)) && (
+    show === 'all' ? true : show === 'inputs' ? l.input : show === 'missing' ? l.receipts.length === 0 : l.kind === show)), [m, show, group, searching, found])
   const months = useMemo(() => {
     const g = new Map<string, MoneyLine[]>()
     for (const l of shown) g.set(l.day.slice(0, 7), [...(g.get(l.day.slice(0, 7)) ?? []), l])
@@ -182,7 +189,14 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
       {saved && <p className="hint no-print">Saved: <code>{saved}</code></p>}
       {err && <p className="err">{err}</p>}
 
-      <section className="money-top no-print">
+      <input type="search" className="money-search no-print" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }}
+        placeholder="Search every year: a shop, what was bought, a bill number, an amount" aria-label="Search money and bills" />
+      {searching && every && <p className="money-found" role="status">{shown.length === 0 ? `No bill matches “${q.trim()}”.` : <>
+        <b>{shown.length} {shown.length === 1 ? 'line' : 'lines'}</b>{(['expense', 'sale'] as const).map((k) => [k, shown.filter((l) => l.kind === k)] as const).filter(([, ls]) => ls.length > 0)
+          .map(([k, ls]) => <span key={k}> · <b>{inr(ls.reduce((n, l) => n + (l.amount_base ?? 0), 0))}</b> {k === 'expense' ? 'spent' : 'sold'}</span>)}
+        {shown.some((l) => l.amount_base == null) && ' (bills with no exchange rate yet are not counted)'}</>}</p>}
+
+      {!searching && <><section className="money-top no-print">
         <div className="fcard mt-tile out"><span className="eyebrow">Spent</span><b>{inr(t.spent)}</b><small>{m.by_category[0] ? `most on ${m.by_category[0].category.toLowerCase()}` : 'nothing yet'}</small></div>
         <div className="fcard mt-tile in"><span className="eyebrow">Sold</span><b>{inr(t.sold)}</b><small>{t.net >= 0 ? `${inr(t.net)} more than spent` : `${inr(-t.net)} less than spent`}</small></div>
         <div className="fcard mt-tile ring"><Ring done={t.inputs_with_receipt} total={t.inputs} /><div><span className="eyebrow">Inputs with a bill</span>
@@ -215,7 +229,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
       <details className="no-print facts-fold">
         <summary>Farm facts for Nature's invoice: acres, sprays, crop, and the costs your bills give</summary>
         <FarmFactsCard settings={settings} />
-      </details>
+      </details></>}
 
       {form && <LineForm m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} />}
 
@@ -231,7 +245,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
         if (f && attachFor.current) addReceipt(settings, attachFor.current, f).then(load).catch((x: Error) => setErr(x.message))
       }} />
 
-      {shown.length === 0 && <section className="fcard empty-state"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
+      {shown.length === 0 && !searching && <section className="fcard empty-state"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
       {months.map(([month, ls]) => (
         <section key={month} className="fcard money-month">
           <div className="cardhead"><h2 className="serif">{monthName(month)}</h2>
