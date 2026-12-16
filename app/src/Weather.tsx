@@ -173,7 +173,7 @@ export function WeatherPage({ settings, live }: { settings: Settings; live: bool
     <div className="page weather">
       <header className="wx-top">
         <div><p className="eyebrow">Weather on the farm</p>
-          <h1 className="hand">{b?.advice[0]?.what ?? 'Reading the sky…'}</h1></div>
+          <h1 className="hand">{b ? b.advice[0]?.what ?? 'No forecast just now' : err ? 'The weather could not be read' : 'Reading the sky…'}</h1></div>
         <div className="wx-top-bar">
           {st?.site && <button className="ghost" onClick={() => setSite(!site)}>{site ? 'Close the station’s page' : 'Open the station’s own page'}</button>}
           <button className="ghost" onClick={() => setSetup(!setup)}>{setup ? 'Done' : 'Station and forecast'}</button>

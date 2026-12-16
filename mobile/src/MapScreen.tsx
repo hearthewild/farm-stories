@@ -23,7 +23,7 @@ import { farmMap, getSetting, localPlants, localShapes, movePlant, saveShape, se
 import { LAYER_COLOURS, TITLE, usePalette, type Palette } from './theme'
 import { useKeyboardHeight, useKeyboardScroll } from './ui/keyboard'
 import { useBack } from './ui/useBack'
-import { useRefresh } from './lib/live'
+import { useRefresh, useSyncStatus } from './lib/live'
 import { recent, useFix } from './lib/fix'
 import { FORMS, OTHER_POINT, POINTS, formOf } from './ui/mapKinds'
 import { useLength } from './ui/useLength'
@@ -122,6 +122,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   // read the phone's farm map again on coming into view and after any sync (the quiet one at home too); saving bumps it
   const [saves, setTick] = useState(0)
   const tick = useRefresh() + saves + farmTick
+  const st = useSyncStatus()
 
   // Where the phone is. On Android the map's own location engine updates slowly and jumps, so the dot is drawn here
   // from the phone's fused GPS, once a second while the map is open; iOS keeps the map's own dot, which is smooth.
@@ -527,7 +528,7 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
           <Text style={s.foundText}>{t('map_read_story')}</Text>
         </Pressable>
       )}
-      {!bounds && !tool && !q && <View style={s.banner}><Text style={s.bannerText}>{t(lite ? 'map_draw_first' : 'map_sync_first')}</Text></View>}
+      {!bounds && !tool && !q && <View style={s.banner}><Text style={s.bannerText}>{t(lite || (farmMap('areas') && !st.syncing) ? 'map_draw_first' : st.syncing ? 'map_getting' : 'map_sync_first')}</Text></View>}
       </View>
 
       {bounds && (

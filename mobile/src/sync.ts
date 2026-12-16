@@ -1,4 +1,5 @@
 import Constants from 'expo-constants'
+import { t } from './i18n/index.ts'
 import { farmLength } from './ui/useLength'
 import { farmDb, farmPending, hasFarm, startFarm } from './farm/phone'
 import { exchange, farmSize, isBare, joinOf, type Batch } from './farm/both.ts'
@@ -30,7 +31,7 @@ export function keptFile(path: string): File {
   return f
 }
 
-/** Where the farm was reached, for people: "Vrishabs-Mac-Studio" from http://Vrishabs-Mac-Studio.local:8787. */
+/** Where the farm was reached, for people: "farm-office" from http://farm-office.local:8787. */
 export function syncedWhere(address: string): string {
   const h = address.trim().replace(/^https?:\/\//i, '').split(/[/:]/)[0] ?? ''
   return h.replace(/\.local$/i, '')
@@ -77,6 +78,10 @@ function farmClock(date: string | null, asked: number): void {
   if (!isNaN(t) && here >= asked && here - asked < 10000) ahead = Math.round((asked + here) / 2 - (t + 500))
 }
 
+/** No answer at all (the computer is off, another Wi-Fi, a wrong address). A browser and React Native throw a TypeError for
+ * it; Expo's own fetch throws an Error that starts with "fetch failed" and goes on in Java's or Apple's words. */
+export const noAnswer = (e: unknown): boolean => e instanceof TypeError || /^fetch failed/.test((e as Error)?.message ?? '')
+
 /** `wait` is how long to give the computer, in ms: the whole farm map takes longer from a small server far away. */
 export async function call<T>(base: string, path: string, code: string | null, init: RequestInit = {}, wait = 15000): Promise<T> {
   const ctrl = new AbortController()
@@ -91,14 +96,14 @@ export async function call<T>(base: string, path: string, code: string | null, i
     let body: any = {}
     try { body = text ? JSON.parse(text) : {} } catch {
       // an answer cut short (a dropped connection) must never be taken for an empty one
-      if (r.ok) throw new Error('The answer from the computer was cut short. Try Sync again.')
+      if (r.ok) throw new Error(t('sync_err_cut'))
     }
-    if (r.status === 401) throw new Error('The pairing code is not right. Check it on the computer.')
+    if (r.status === 401) throw Object.assign(new Error(t('sync_err_code')), { status: 401 })
     if (!r.ok) throw Object.assign(new Error(body.error || `Computer said ${r.status}`), { status: r.status, home: body.home })
     return body as T
   } catch (e) {
-    if (ctrl.signal.aborted || (e as Error).name === 'AbortError') throw new Error(`The computer took too long to answer (over ${Math.round(wait / 1000)} s). Check it is on and try again.`)
-    if (e instanceof TypeError) throw new Error('Could not reach the computer. Check the address and that sync is running.')
+    if (ctrl.signal.aborted || (e as Error).name === 'AbortError') throw new Error(t('sync_err_slow', { s: Math.round(wait / 1000) }))
+    if (noAnswer(e)) throw new Error(t('sync_err_reach'))
     throw e
   } finally {
     clearTimeout(timer)
@@ -109,11 +114,12 @@ export async function call<T>(base: string, path: string, code: string | null, i
  * through `refuse` and the rest goes on; no connection, a busy farm or a wrong code stops the sync, to try again. */
 async function putFile(file: File, url: string, code: string, refuse: (why: string) => void): Promise<boolean> {
   const r = await file.upload(url, { httpMethod: 'PUT', headers: { 'X-Farm-Code': code, ...who() } })
+    .catch(() => { throw new Error(t('sync_err_reach')) })      // what went wrong underneath is in the phone's own words, not the farmer's
   if (r.status < 300) return true
   let body: { error?: string; home?: unknown } = {}
   try { body = JSON.parse(r.body || '{}') } catch { /* no words came with it */ }
-  if (r.status === 401) throw new Error('The pairing code is not right. Check it on the computer.')
-  if (later({ status: r.status, home: body.home })) throw new Error(`A photo could not be sent (computer said ${r.status}).`)
+  if (r.status === 401) throw new Error(t('sync_err_code'))
+  if (later({ status: r.status, home: body.home })) throw new Error(t('sync_err_photo', { n: r.status }))
   refuse(body.error || `the computer said ${r.status}`)
   return false
 }
@@ -130,10 +136,10 @@ export async function callKept<T>(base: string, path: string, code: string, wait
   try {
     const r = await fetch(base + path, { headers: { 'X-Farm-Code': code, ...who(), ...(tag ? { 'If-None-Match': tag } : {}) }, signal: ctrl.signal })
     if (r.status === 304) return null
-    if (r.status === 401) throw new Error('The pairing code is not right. Check it on the computer.')
+    if (r.status === 401) throw new Error(t('sync_err_code'))
     const text = await r.text()
     let body: any
-    try { body = JSON.parse(text) } catch { throw new Error('The answer from the computer was cut short. Try Sync again.') }
+    try { body = JSON.parse(text) } catch { throw new Error(t('sync_err_cut')) }
     if (!r.ok) throw Object.assign(new Error(body.error || `Computer said ${r.status}`), { status: r.status, home: body.home })
     const et = r.headers.get('ETag')
     setSetting(key, '')
@@ -141,8 +147,8 @@ export async function callKept<T>(base: string, path: string, code: string, wait
     setSetting(key, et ?? '')
     return body as T
   } catch (e) {
-    if (ctrl.signal.aborted || (e as Error).name === 'AbortError') throw new Error(`The computer took too long to answer (over ${Math.round(wait / 1000)} s). Check it is on and try again.`)
-    if (e instanceof TypeError) throw new Error('Could not reach the computer. Check the address and that sync is running.')
+    if (ctrl.signal.aborted || (e as Error).name === 'AbortError') throw new Error(t('sync_err_slow', { s: Math.round(wait / 1000) }))
+    if (noAnswer(e)) throw new Error(t('sync_err_reach'))
     throw e
   } finally {
     clearTimeout(timer)
@@ -167,17 +173,17 @@ async function ask(base: string, path: string, code: string, method: string, bod
       headers: { 'X-Farm-Code': code, ...who(), ...extra, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     })
-    if (r.status === 401) throw new Error('The pairing code is not right. Check it on the computer.')
+    if (r.status === 401) throw new Error(t('sync_err_code'))
     if (!r.ok) {
       const b = await r.json().catch(() => ({}))
       // 404/409 on a change or delete is the computer's own answer (deleted there, changed there); on a new entry, or
       // from a farm that moved to or from its server (`home`), it is not taken, and the entry stays to send.
       if (b.home || method === 'POST' || (r.status !== 404 && r.status !== 409))
-        throw new Error(`A journal entry could not be sent: ${b.error || `computer said ${r.status}`}`)
+        throw new Error(t('sync_err_journal', { why: b.error || String(r.status) }))
     }
     return r.status
   } catch (e) {
-    if ((e as Error).name === 'AbortError' || e instanceof TypeError) throw new Error('Could not reach the computer. Check the address and that sync is running.')
+    if ((e as Error).name === 'AbortError' || noAnswer(e)) throw new Error(t('sync_err_reach'))
     throw e
   } finally {
     clearTimeout(timer)
@@ -188,7 +194,7 @@ async function ask(base: string, path: string, code: string, method: string, bod
  * (the farm's own days included) so the diary can be read offline. Returns how many were sent. */
 async function syncDiary(base: string, code: string, onStep: (s: string) => void): Promise<number> {
   const out = unsentDiary()
-  if (out.length) onStep(`Sending ${out.length} journal ${out.length === 1 ? 'entry' : 'entries'}…`)
+  if (out.length) onStep(t('step_send_journal', { n: out.length }))
   for (const e of out) {
     const hasPhotos = e.photos.length > 0
     if (e.pending === 'new') {
@@ -209,7 +215,7 @@ async function syncDiary(base: string, code: string, onStep: (s: string) => void
       diarySent(e.uid, st !== 409)
     }
   }
-  onStep('Getting the journal…')
+  onStep(t('step_get_journal'))
   const since = new Date()
   since.setDate(since.getDate() - 120)
   const first = dayString(since)
@@ -224,7 +230,7 @@ async function syncDiary(base: string, code: string, onStep: (s: string) => void
 async function syncDiaryPhotos(base: string, code: string, onStep: (s: string) => void, refused: string[]): Promise<void> {
   const photos = unsentDiaryPhotos()
   for (const [i, m] of photos.entries()) {
-    onStep(`Sending journal photos (${i + 1} of ${photos.length})…`)
+    onStep(t('step_journal_photos', { i: i + 1, n: photos.length }))
     const file = keptFile(m.path)
     if (!file.exists) { refused.push(`A journal photo: ${LOST}`); diaryPhotoSent(m.uid); continue }
     const taken = m.taken && /^[0-9T:+-]{10,25}$/.test(m.taken) ? `&taken=${m.taken}` : ''
@@ -235,7 +241,7 @@ async function syncDiaryPhotos(base: string, code: string, onStep: (s: string) =
 
 export async function syncNow(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
   const base = clean(address)
-  onStep('Finding the computer…')
+  onStep(t('step_find'))
   const hello = await call<{ farm: string }>(base, '/sync/hello', null)
 
   // New plants go first: a photo or note logged about a plant made on this phone then finds it on the computer.
@@ -245,7 +251,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   let mapped = 0
   const refused: string[] = []
   if (shapes.length || newPlants.length) {
-    onStep(`Sending ${shapes.length + newPlants.length} map change${shapes.length + newPlants.length > 1 ? 's' : ''}…`)
+    onStep(t('step_map', { n: shapes.length + newPlants.length }))
     const r = await call<{ accepted: string[]; refused: Record<string, string> }>(base, '/sync/shapes', code, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -262,7 +268,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   const entries = unsyncedEntries()
   let sent = 0
   if (entries.length) {
-    onStep(`Sending ${entries.length} record${entries.length > 1 ? 's' : ''}…`)
+    onStep(t('step_moments', { n: entries.length }))
     const payload = {
       device_uid: deviceUid(), each: true,   // one the farm can't take comes back in `refused`; the rest are kept
       events: entries.map((e) => ({
@@ -286,13 +292,13 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   // What waits is asked before the map and kept with it: a plant approved in between is in one or the other, never gone.
   const mine = await askApprovals(base, code)
   await askOwners(base, code).catch(() => null)   // an owner's or manager's phone: what waits for their OK
-  onStep('Getting the plant list and the farm map…')
+  onStep(t('step_get_map'))
   // another farm than last time: never keep its tags (the copies on the phone are of the old one)
   if (getSetting('synced_farm') && getSetting('synced_farm') !== hello.farm) { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }
   const plants = await callKept<{ plants: Plant[] }>(base, '/sync/plants', code, 90000, (b) => cachePlants(b.plants))
   const keepMine = () => { if (mine) { setSetting('approvals_mine', mine.said); setSetting('approvals_at', mine.at) } }
   const all = await callKept<Record<string, unknown>>(base, '/farm/all.json', code, 120000, (b) => {
-    if (!b['spots.geojson'] || !b['areas.geojson']) throw new Error('The farm map came back empty. Try Sync again.')
+    if (!b['spots.geojson'] || !b['areas.geojson']) throw new Error(t('sync_err_map'))
     // the map, and every plant's story, to read in the field with no signal
     cacheFarmMap({ areas: b['areas.geojson'], lines: b['lines.geojson'], spots: b['spots.geojson'], plantings: b['plantings.json'] ?? {}, farm: b.farm ?? hello.farm })
     keepMine()
@@ -303,16 +309,16 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   // the lists the phone's forms pick from: people, crops, blocks, plants, money kinds
   const places = await call<Record<string, unknown>>(base, '/work/places', code).catch(() => null)
   if (places) cacheFarmMap({ places })
-  onStep('Getting the farm at a glance…')
+  onStep(t('step_glance'))
   const asked = new Date().toISOString()
-  keepGlance(await fetchGlance((path) => call(base, path, code)))
-  forgetTicks(asked)
+  const glance = await fetchGlance((path) => call(base, path, code)).catch(() => null)
+  if (glance) { keepGlance(glance); if (glance.tasks) forgetTicks(asked) }       // with the old list kept, its ticks stay too, or done tasks would come back
   // Photos and videos last: a long video on a weak network holds back nothing else, and neither does one the farm refuses
   await syncDiaryPhotos(base, code, onStep, refused)
   const media = unsyncedMedia()
   let uploaded = 0
   for (const [i, m] of media.entries()) {
-    onStep(`Sending photos and videos (${i + 1} of ${media.length})…`)
+    onStep(t('step_media', { i: i + 1, n: media.length }))
     const file = keptFile(m.path)
     const no = (why: string) => { mediaRefused(m.uid, why); refused.push(`A photo: ${why}`) }
     if (!file.exists) { no(LOST); continue }
@@ -353,7 +359,7 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
   const list = unsentRecords()
   let n = 0
   for (const [i, r] of list.entries()) {
-    onStep(`Sending harvests, work and money (${i + 1} of ${list.length})…`)
+    onStep(t('step_books', { i: i + 1, n: list.length }))
     if (!r.synced) {
       try {
         if (r.kind === 'plant_edit') {
@@ -424,7 +430,7 @@ async function takeMoney(base: string, code: string, db: ReturnType<typeof farmD
  * here. The phone keeps every one of them, so it carries on with the farm if the computer is switched off for good.
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
 async function syncFarm(base: string, code: string, farmName: string, onStep: (s: string) => void): Promise<void> {
-  onStep('Sharing money, work, harvests and plants…')
+  onStep(t('step_share'))
   const pull = (since: string) => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(since)}`, code, {}, 60000)
   try {
     // Two farms (a farm made in Lite, then a computer with another): nothing moves until the owner chooses.

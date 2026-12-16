@@ -69,8 +69,9 @@ export function Reports({ data, settings, live }: { data: FarmData; settings: Se
   useEffect(() => { localStorage.setItem('farmstories.report', kind === 'story' || kind === 'plants' || kind === 'survival' || kind === 'nature' || kind === 'harvest' || kind === 'invoice' || kind === 'wages' ? kind : `${kind}:${year}`) }, [kind, year])
   // reports you build: kept in the farm, so every computer sees them
   const [boards, setBoards] = useState<Boards | null>(null)
+  const [noBoards, setNoBoards] = useState(false)
   const [mine, setMine] = useState<FarmReport | null>(null)
-  useEffect(() => { if (live) getBoards(settings).then(setBoards).catch(() => setBoards(null)) }, [settings, live])
+  useEffect(() => { if (live) getBoards(settings).then((b) => { setBoards(b); setNoBoards(false) }).catch(() => setNoBoards(true)) }, [settings, live])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to make a report.</p></div>
   const whole = (k: string, y: number): ReactNode => {
     const yy = y, sy = () => {}
@@ -92,6 +93,7 @@ export function Reports({ data, settings, live }: { data: FarmData; settings: Se
         <div className="rp-mine">
           <p className="eyebrow">Your reports</p>
           <div className="row">
+            {!boards && <span className="hint">{noBoards ? 'They could not be read just now.' : 'Reading them…'}</span>}
             {(boards?.reports ?? []).map((r) => (
               <button key={r.uid} className={`chip${mine?.uid === r.uid ? ' on' : ''}`} aria-pressed={mine?.uid === r.uid} onClick={() => { setMine(r); toReport() }}>📑 {r.title}</button>
             ))}

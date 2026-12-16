@@ -20,14 +20,18 @@ export function SurvivalReport({ data, settings }: { data: FarmData; settings: S
   const [kind, setKind] = useState(() => localStorage.getItem('farmstories.survival.kind') ?? '')
   const [area, setArea] = useState('')
   const [rep, setRep] = useState<Survival | null>(null)
+  const [saysFor, setSaysFor] = useState({ kind: '', area: '' })       // what `rep` is about: another may be picked already
   const [err, setErr] = useState('')
   const [saved, setSaved] = useState('')
   const [showName, setShowName] = useState(false)
   useEffect(() => {
+    let on = true
     plantSurvival(settings, kind, area).then((r) => {
-      setRep(r); setErr('')
+      if (!on) return
+      setRep(r); setSaysFor({ kind, area }); setErr('')
       if (kind && !r.kinds.includes(kind)) setKind('')     // the kind kept from before isn't on this farm (or was renamed)
-    }).catch((e: Error) => setErr(e.message))
+    }).catch((e: Error) => on && setErr(e.message))
+    return () => { on = false }
   }, [settings, kind, area])
   useEffect(() => { localStorage.setItem('farmstories.survival.kind', kind) }, [kind])
 
@@ -44,7 +48,7 @@ export function SurvivalReport({ data, settings }: { data: FarmData; settings: S
       ['How it was lost', 'Why', 'Plants'], ...rep.reasons.map((r) => [HOW[r.how], r.reason, r.count]),
     ]
     try {
-      const r = await exportMap(settings, `survival-${(kind || 'all').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${localDay(new Date())}`, 'csv', csv(rows))
+      const r = await exportMap(settings, `survival-${(saysFor.kind || 'all').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${localDay(new Date())}`, 'csv', csv(rows))
       setSaved(r.saved.replace(/^\/Users\/[^/]+/, '~'))
     } catch (e) { setSaved((e as Error).message) }
   }
@@ -84,7 +88,7 @@ export function SurvivalReport({ data, settings }: { data: FarmData; settings: S
             <span className="mark" aria-hidden>❦</span>
             <div>
               <p className="eyebrow">{showName && data.farm ? data.farm : 'Our farm'} · Farm Stories · survival</p>
-              <h1 className="serif">{kind || 'Every plant'}{area ? ` in ${area}` : ''}: how they've fared</h1>
+              <h1 className="serif">{saysFor.kind || 'Every plant'}{saysFor.area ? ` in ${saysFor.area}` : ''}: how they've fared</h1>
               <p className="pr-sub">Since {rep.years[0]?.year ?? '—'} · {nice(rep.today)}</p>
             </div>
           </header>
@@ -124,8 +128,8 @@ export function SurvivalReport({ data, settings }: { data: FarmData; settings: S
             </table>
           </>}
 
-          {!kind && rep.by_kind.length > 1 && <Groups title="Each kind" rows={rep.by_kind} onPick={setKind} />}
-          {!area && rep.by_area.length > 1 && <Groups title="Where they grow" rows={rep.by_area} onPick={(a) => setArea(rep.areas.includes(a) ? a : '')} />}
+          {!saysFor.kind && rep.by_kind.length > 1 && <Groups title="Each kind" rows={rep.by_kind} onPick={setKind} />}
+          {!saysFor.area && rep.by_area.length > 1 && <Groups title="Where they grow" rows={rep.by_area} onPick={(a) => setArea(rep.areas.includes(a) ? a : '')} />}
           {rep.by_source.length > 1 && <Groups title="Where they came from" rows={rep.by_source} />}
           {rep.by_layer.length > 1 && <Groups title="By layer" rows={rep.by_layer} />}
 
@@ -135,7 +139,7 @@ export function SurvivalReport({ data, settings }: { data: FarmData; settings: S
               <thead><tr><th>How</th><th>Why</th><th className="num">Plants</th></tr></thead>
               <tbody>{rep.reasons.map((r, i) => <tr key={i}><td><span className={`pr-st ${r.how === 'died' ? 'dead' : 'removed'}`}>{HOW[r.how]}</span></td><td>{r.reason}</td><td className="num">{r.count}</td></tr>)}</tbody>
             </table>
-          ) : <p className="sv-note">No plant has died or been taken out{kind ? ` among the ${kind}` : ''}{area ? ` in ${area}` : ''} yet. When one does, mark it on its card (“Died” or “Taken out”, with why): it stays in the farm file and shows here, by year, kind and reason.</p>}
+          ) : <p className="sv-note">No plant has died or been taken out{saysFor.kind ? ` among the ${saysFor.kind}` : ''}{saysFor.area ? ` in ${saysFor.area}` : ''} yet. When one does, mark it on its card (“Died” or “Taken out”, with why): it stays in the farm file and shows here, by year, kind and reason.</p>}
 
           {rep.died_by_month.some(Boolean) && <>
             <h2 className="serif pr-h">The months plants died in</h2>

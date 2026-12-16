@@ -26,7 +26,7 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
   const el = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<maplibregl.Map | null>(null)
   const [bm, setBm] = useState<Basemap>(() => (localStorage.getItem('farmstories.basemap') as Basemap) || 'plain')
-  const { picture } = useSatellite(settings)
+  const { picture, wait } = useSatellite(settings)
   const fc = useMemo(() => ({
     type: 'FeatureCollection' as const,
     features: (plan?.items ?? []).flatMap((it, n) => it.status === 'declined' ? [] : (it.map ?? []).map((ll) => ({
@@ -96,7 +96,7 @@ function PlanMap({ data, settings, plan, focus, setFocus, onMap }: { data: FarmD
   return (
     <div className="plan-mapbox">
       <div ref={el} className="planmap-gl" />
-      <BasemapPicker value={bm} onChange={setBm} picture={picture} />
+      <BasemapPicker value={bm} onChange={setBm} picture={picture} wait={wait} />
       {!data && <p className="hint plan-nomap">The farm map is still loading.</p>}
     </div>
   )

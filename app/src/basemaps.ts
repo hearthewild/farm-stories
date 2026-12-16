@@ -72,22 +72,38 @@ export function baseStyle(b: Basemap, sat?: SatPicture | null, drone?: SatPictur
   return PLAIN
 }
 
+const waitWords = (lost: boolean, asking: boolean) => lost ? 'The pictures could not be read just now.' : asking ? 'Getting the pictures…' : ''
+
 export type SatPictures = { list: { date: string; picture: string; cloud: number }[]; corners: [number, number][] | null; attribution: string }
+
+/** Goes up every 15 seconds while `lost`: what could not be read is asked for again by itself. */
+export function useAgain(lost: boolean): number {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (!lost) return
+    const t = window.setTimeout(() => setN((x) => x + 1), 15_000)
+    return () => window.clearTimeout(t)
+  }, [lost, n])
+  return n
+}
 
 /** The farm's kept satellite pictures (newest last), and the one to show: the newest clear one (5% cloud or less) on or
  * before `on`, else of all; when none is clear, the newest. Null while loading or when none have been fetched yet (Land over time fetches them). */
-export function useSatellite(settings: Settings, on?: string | null): { pics: SatPictures | null; picture: SatPicture | null } {
+export function useSatellite(settings: Settings, on?: string | null): { pics: SatPictures | null; picture: SatPicture | null; wait: string } {
+  const [lost, setLost] = useState(false)
   const [pics, setPics] = useState<SatPictures | null>(null)
   const [picture, setPicture] = useState<SatPicture | null>(null)
+  const again = useAgain(lost)
+  useEffect(() => { setPics(null); setPicture(null); setLost(false) }, [settings.address, settings.code])      // eslint-disable-line react-hooks/set-state-in-effect -- another farm: never the one before's land
   useEffect(() => {
     let live = true
     getSatellite(settings).then((s) => {
       if (!live) return
       const list = s.scenes.filter((x) => x.picture).map((x) => ({ date: x.date, picture: x.picture, cloud: Number(x.cloud ?? 0) }))
-      setPics({ list, corners: s.corners ?? null, attribution: s.attribution })
-    }).catch(() => live && setPics({ list: [], corners: null, attribution: '' }))
+      setPics({ list, corners: s.corners ?? null, attribution: s.attribution }); setLost(false)
+    }).catch(() => live && setLost(true))
     return () => { live = false }
-  }, [settings])
+  }, [settings, again])
   const pick = (() => {
     if (!pics?.list.length || !pics.corners) return null
     const before = on ? pics.list.filter((x) => x.date <= on) : []
@@ -98,11 +114,11 @@ export function useSatellite(settings: Settings, on?: string | null): { pics: Sa
     if (!pick || !pics?.corners) { setPicture(null); return }
     let live = true
     satelliteImage(settings, pick.picture).then((url) => {
-      if (live) setPicture({ url, date: pick.date, corners: pics.corners!, attribution: 'Satellite: ' + pics.attribution })
-    }).catch(() => live && setPicture(null))
+      if (live) { setPicture({ url, date: pick.date, corners: pics.corners!, attribution: 'Satellite: ' + pics.attribution }); setLost(false) }
+    }).catch(() => { if (live) { setPicture(null); setLost(true) } })
     return () => { live = false }
   }, [settings, pick?.picture, pics]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { pics, picture }
+  return { pics, picture, wait: waitWords(lost, !pics || (!!pick && !picture)) }
 }
 
 const FLIGHT_KEY = 'farmstories.droneflight'
@@ -121,17 +137,20 @@ export function useDroneTick(): number {
 }
 
 export function useDrone(settings: Settings, on?: string | null): {
-  flights: Flight[]; flight: Flight | null; picture: SatPicture | null; choose: (id: string) => void
+  flights: Flight[]; flight: Flight | null; picture: SatPicture | null; choose: (id: string) => void; wait: string
 } {
   const rev = useDroneTick()
   const [flights, setFlights] = useState<Flight[]>([])
+  const [state, setState] = useState<'asking' | 'here' | 'lost'>('asking')
   const [chosen, setChosen] = useState<string | null>(() => { try { return localStorage.getItem(FLIGHT_KEY) } catch { return null } })
   const [picture, setPicture] = useState<SatPicture | null>(null)
+  const again = useAgain(state === 'lost')
+  useEffect(() => { setFlights([]); setPicture(null); setState('asking') }, [settings.address, settings.code])      // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => {
     let live = true
-    getDrone(settings).then((d) => live && setFlights(d.flights)).catch(() => live && setFlights([]))
+    getDrone(settings).then((d) => { if (live) { setFlights(d.flights); setState('here') } }).catch(() => live && setState('lost'))
     return () => { live = false }
-  }, [settings, rev])
+  }, [settings, rev, again])
   const flight = (() => {
     if (!flights.length) return null
     if (on) return [...flights].reverse().find((f) => f.date <= on) ?? flights[0]
@@ -141,10 +160,10 @@ export function useDrone(settings: Settings, on?: string | null): {
     if (!flight) { setPicture(null); return }
     let live = true
     flightImage(settings, flight).then((url) => {
-      if (live) setPicture({ url, date: flight.date, corners: flight.corners, attribution: `Drone photo: your flight, ${niceDay(flight.date)}` })
-    }).catch(() => live && setPicture(null))
+      if (live) { setPicture({ url, date: flight.date, corners: flight.corners, attribution: `Drone photo: your flight, ${niceDay(flight.date)}` }); setState('here') }
+    }).catch(() => { if (live) { setPicture(null); setState('lost') } })
     return () => { live = false }
-  }, [settings, flight?.id, flight?.imported]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings, flight?.id, flight?.imported, flights]) // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (id: string) => { setChosen(id); try { localStorage.setItem(FLIGHT_KEY, id) } catch { /* private window */ } }
-  return { flights, flight, picture, choose }
+  return { flights, flight, picture, choose, wait: waitWords(state === 'lost', state === 'asking' || (!!flight && !picture)) }
 }

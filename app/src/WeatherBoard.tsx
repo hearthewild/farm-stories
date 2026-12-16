@@ -207,7 +207,7 @@ function usualT(normal: number[], date: string) {
 function TempChart({ b }: { b: WxBoard }) {
   const days = b.days.filter((d) => d.t_mean != null && d.t_max != null && d.t_min != null)
   const n = b.normal
-  if (days.length < 3 || !n) return <section className="wb-tile wb-temp-c"><div className="tile-title">Temperature</div><p className="hint">Not enough days recorded yet.</p></section>
+  if (days.length < 3 || !n) return <section className="wb-tile wb-temp-c"><div className="tile-title">Temperature</div><p className="hint">{days.length < 3 ? 'Not enough days recorded yet.' : 'The usual weather for your area could not be read just now.'}</p></section>
   const W = 640, H = 230, L = 36, R = 14, T = 16, B = 28
   const lo = Math.floor(Math.min(...days.map((d) => d.t_min!)) - 1), hi = Math.ceil(Math.max(...days.map((d) => d.t_max!)) + 1)
   const x = (i: number) => L + (i / (days.length - 1)) * (W - L - R), y = (v: number) => T + (H - T - B) * (1 - (v - lo) / (hi - lo))

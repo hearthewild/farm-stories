@@ -11,7 +11,7 @@ import { fetchGlance, keepGlance, keptGlance, type Glance, type PhoneCard } from
 import { readingAge, STILL_NOW } from '../lib/weatherNow.ts'
 import { today } from '../ui/formBits'
 import { BoardCard } from './BoardCard'
-import { isLive, pairing, useLive, useRefresh } from '../lib/live'
+import { isLive, pairing, useLive, useRefresh, useSyncStatus } from '../lib/live'
 import { call } from '../sync'
 import { tickTask, tickedTasks, unsentTicks, untickTask } from '../db'
 import { plantings } from '../lib/story'
@@ -48,8 +48,12 @@ export function FarmScreen() {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const live = useLive()
-  const [g, setG] = useState<Glance | null>(keptGlance())
+  const synced = useRefresh()
+  const [got, setG] = useState<Glance | null>(keptGlance())
+  const kept = useMemo(() => keptGlance(), [synced])       // eslint-disable-line react-hooks/exhaustive-deps -- a quiet sync may bring it while this page is open
+  const g = got ?? kept
   const [fresh, setFresh] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [ticked, setTicked] = useState<string[]>(tickedTasks())
   // arranging this phone's Farm screen: the order being made, cards hidden while arranging, and the save in progress
   const [arr, setArr] = useState<PhoneCard[] | null>(null)
@@ -61,23 +65,24 @@ export function FarmScreen() {
     const p = pairing()
     if (!p) return
     let on = true
-    fetchGlance((path) => call(p.base, path, p.code)).then((x) => { if (on) { keepGlance(x); setG(x); setFresh(true) } }).catch(() => {})
+    fetchGlance((path) => call(p.base, path, p.code)).then((x) => { if (on) { keepGlance(x); setG(x); setFresh(true); setFailed(false) } }).catch(() => { if (on) setFailed(true) })
     return () => { on = false }
   }, [live])
 
   // shown done at once, and sent by itself some seconds later (or at the next sync): until then it can be undone
   const tick = (uid: string) => { tickTask(uid); setTicked((x) => [...x, uid]) }
   const untick = (uid: string) => { untickTask(uid); setTicked((x) => x.filter((y) => y !== uid)) }
-  const synced = useRefresh()
+  const st = useSyncStatus()
   const undo = useMemo(() => new Set(unsentTicks()), [ticked, synced])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!g) {
     return (
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Hero eyebrow="Your farm" title="Sync once to see your farm here">
+        {st.syncing || (live && pairing() && !failed && !st.error) ? <Hero eyebrow="Your farm" title="Getting your farm from the computer…" /> : <Hero eyebrow="Your farm" title={st.error ? 'Your farm did not come yet' : 'Sync once to see your farm here'}>
           <Text style={{ color: '#e8efe0', fontSize: 15 }}>The nature score, the weather, harvests, work, money and water come from your computer, and stay on the phone for the field.</Text>
+          {st.error ? <Text style={{ color: '#e8efe0', fontSize: 15 }}>{st.error}</Text> : null}
           <HeroButton main label="Sync now" onPress={() => router.push('/sync')} />
-        </Hero>
+        </Hero>}
       </ScrollView>
     )
   }
@@ -142,7 +147,7 @@ export function FarmScreen() {
       <Rise i={3} style={s.card}>
         <Badge icon="✅" c={c} />
         <Text style={s.cardTitle}>Due this week</Text>
-        {g.tasks == null && <Text style={s.hint}>The task list wasn’t on the computer at the last sync.</Text>}
+        {g.tasks == null && <Text style={s.hint}>The task list could not be read when the farm was last asked.</Text>}
         {g.tasks != null && tasks.length === 0 && <Text style={s.hint}>Nothing due. Well done.</Text>}
         {tasks.map((t) => (
           <Pressable key={t.uid} onPress={() => tick(t.uid)} accessibilityRole="checkbox" accessibilityState={{ checked: false }}

@@ -175,11 +175,14 @@ export function ApprovalsScreen() {
   const [err, setErr] = useState<{ uid: string; line: string; text: string } | null>(null)
   const [still, setStill] = useState(false)      // just after a decision the list moves up under the finger
   const [pulling, setPulling] = useState(false)
+  const [asked, setAsked] = useState<'' | 'yes' | 'no'>('')     // whether the farm has answered since this page opened
   const going = useRef(false), decided = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const load = useCallback(async (force = false) => {
     const p = pairing()
-    if (p && (await checkLive(force)) && !going.current) await askOwners(p.base, p.code).catch(() => null)
+    if (!p || going.current) return
+    const got = (await checkLive(force)) && !going.current ? await askOwners(p.base, p.code).catch(() => null) : null
+    if (!going.current) setAsked(got ? 'yes' : 'no')
   }, [])
   useEffect(() => {
     void load()
@@ -196,7 +199,7 @@ export function ApprovalsScreen() {
     try {
       const r = await decide(e, as, reason)
       if (r.ok) {
-        decided.current = true
+        decided.current = true; setAsked('yes')
         setNo(null); setOpen(null); setStill(true)
         if (timer.current) clearTimeout(timer.current)
         timer.current = setTimeout(() => setStill(false), 900)
@@ -223,7 +226,7 @@ export function ApprovalsScreen() {
         refreshControl={<RefreshControl refreshing={pulling} tintColor={c.brand} onRefresh={() => { setPulling(true); void load(true).finally(() => setPulling(false)) }} />}>
         {!live && <Card c={c} tint={c.wash}><Text style={{ color: c.ink, fontSize: 16, lineHeight: 22 }}>{t('ok_offline')}</Text></Card>}
         {err && !waiting.some((e) => e.uid === err.uid) && <Card c={c}><Text style={{ color: c.ink, fontSize: 16, lineHeight: 22 }}>{u.said(err.line)}</Text>{problem(err.text)}</Card>}
-        {waiting.length === 0 ? <Card c={c}><Text style={{ color: c.ink, fontSize: 17 }}>✓ {t('ok_none')}</Text></Card>
+        {waiting.length === 0 ? <Card c={c}><Text style={{ color: c.ink, fontSize: 17, lineHeight: 24 }}>{asked === 'yes' ? `✓ ${t('ok_none')}` : t(asked === 'no' ? 'ok_unanswered' : 'ok_asking')}</Text></Card>
           : <Text style={{ color: c.muted, fontSize: 15, lineHeight: 21 }}>{t('ok_hint')}</Text>}
         {waiting.map((e, i) => (
           <Rise key={e.uid} i={Math.min(i, 5)}>

@@ -32,6 +32,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
   const [mother, setMother] = useState('')
   const [support, setSupport] = useState('')
   const [near, setNear] = useState<NearPlant[] | null>(null)
+  const [nearLost, setNearLost] = useState(false)
   const [height, setHeight] = useState('')
   const [look, setLook] = useState<'' | 'Healthy' | 'Stressed'>('')
   const [name, setName] = useState('')
@@ -61,10 +62,10 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
   useEffect(() => {
     if (!climber) return
     plantsNear(settings, at.lon, at.lat).then((r) => {
-      setNear(r.plants)
+      setNear(r.plants); setNearLost(false)
       const pick = r.plants.find((x) => !x.climbers && x.metres <= 3) ?? r.plants.find((x) => x.metres <= 3)
       setSupport(pick ? pick.uid : '')
-    }).catch(() => setNear([]))
+    }).catch(() => setNearLost(true))
   }, [climber, at.lon, at.lat, settings])
   // A cutting comes from a plant of the same kind.
   const mothers = useMemo(() => Object.entries(plantings ?? {})
@@ -91,7 +92,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
       const body = {
         planting_uid: uid.current, lon: at.lon, lat: at.lat, species, planted_on: day, count: n, how: 'tapped', notes: notes.trim() || undefined,
         source: source || undefined, mother_uid: from === 'cutting' && mother ? mother : undefined,
-        ...(climber ? (support ? { support_uid: support } : { support: 'none' as const }) : {}),
+        ...(climber ? (support ? { support_uid: support } : near ? { support: 'none' as const } : {}) : {}),
         height_m, health: look || undefined, nickname: name.trim() || undefined,
       }
       const r = await plantHere(settings, body)
@@ -132,7 +133,7 @@ export function NewPlant({ settings, at, plantings, onCancel, onSaved, onMove }:
             <option value="">No tree</option>
             {(near ?? []).map((x) => <option key={x.uid} value={x.uid}>{x.nickname ? `${x.nickname} (${x.name})` : x.name} · {fmt(u).len(x.metres)}{x.climbers ? ` · ${x.climbers} on it` : ''}</option>)}
           </select>
-          <small className="np-note">{near === null ? 'Looking for trees nearby…' : near.length ? 'The nearest free tree is chosen: change it if it went up another.' : `No tree within ${fmt(u).len(15)}: put it next to the tree it climbs.`}</small>
+          <small className="np-note">{nearLost ? 'The trees nearby could not be read. You can set its tree later.' : near === null ? 'Looking for trees nearby…' : near.length ? 'The nearest free tree is chosen: change it if it went up another.' : `No tree within ${fmt(u).len(15)}: put it next to the tree it climbs.`}</small>
         </label>
       )}
 

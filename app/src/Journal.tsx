@@ -428,6 +428,7 @@ function Reader({ e, settings, live, ai, busy, problem, onClose, onEdit, onDelet
   onAnswer: (item: string, o: string) => void; onPick: (it: JournalItem) => void; onReadNow: () => void
 }) {
   const [light, setLight] = useState<number | null>(null)
+  const [noOld, setNoOld] = useState(false)
   const [old, setOld] = useState<{ text: string; at: string; until: string }[] | null>(null)
   useEffect(() => {
     const k = (x: KeyboardEvent) => { if (x.key === 'Escape' && light === null) onClose() }
@@ -474,7 +475,7 @@ function Reader({ e, settings, live, ai, busy, problem, onClose, onEdit, onDelet
         {e.versions > 0 && (
           <section className="jr-old">
             {old === null
-              ? <button className="link" onClick={() => entryVersions(settings, e.uid).then((r) => setOld(r.versions)).catch(() => setOld([]))}>Earlier words ({e.versions})</button>
+              ? <button className="link" onClick={() => entryVersions(settings, e.uid).then((r) => setOld(r.versions)).catch(() => setNoOld(true))}>Earlier words ({e.versions}){noOld ? ': could not be read, try again' : ''}</button>
               : <>
                 <p className="eyebrow">Earlier words, kept</p>
                 {old.slice().reverse().map((v, i) => (
@@ -606,23 +607,32 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
     return f
   }, [month, q, starred, kind, day, view])
 
+  const [jFor, setJFor] = useState<JournalQuery | null>(null)      // what `j` answers: another day or search may be asked already
+  const want = useRef<JournalQuery | null>(null)
+  // the month is only the small calendar's: turning it must not hide the entries
+  const asking = !jFor || (['from', 'to', 'q', 'starred', 'kind', 'limit'] as const).some((k) => jFor[k] !== query[k])
   const load = useCallback(() => {
     if (!live) return
-    getJournal(settings, query).then((r) => { setJ(r); setMore([]); setEnd(r.entries.length < (query.limit ?? 40)); setErr('') }).catch((e: Error) => setErr(e.message))
+    want.current = query
+    getJournal(settings, query).then((r) => { if (want.current === query) { setJ(r); setJFor(query); setMore([]); setEnd(r.entries.length < (query.limit ?? 40)); setErr('') } })
+      .catch((e: Error) => { if (want.current === query) setErr(e.message) })
   }, [settings, live, query])
   useEffect(load, [load])
+  const loadNow = useRef(load)            // for what ends later: by then another day or search may be open
+  useEffect(() => { loadNow.current = load }, [load])
   // After a change (a star, an answer): as many entries as are shown now, so the one being read stays open and the
   // list stays as long as it was. The engine gives 500 at most.
   const shown = useRef(0)
   const again = () => {
     const limit = Math.min(500, Math.max(query.limit ?? 40, shown.current))
     return getJournal(settings, { ...query, limit }).then((r) => {
-      setJ(r); setMore((m) => m.filter((x) => !r.entries.some((y) => y.uid === x.uid) && shown.current > 500)); setErr('')
+      if (want.current !== query) return           // another day was opened meanwhile
+      setJ(r); setJFor(query); setMore((m) => m.filter((x) => !r.entries.some((y) => y.uid === x.uid) && shown.current > 500)); setErr('')
       if (shown.current <= 500) setEnd(r.entries.length < limit)
     })
   }
   // The farm's day for any day missed while the app was closed: written now, not in a minute and a half.
-  useEffect(() => { if (live) fillFarmDays(settings).then((r) => { if (r.made || r.changed) load() }).catch(() => {}) }, [live, settings]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (live) fillFarmDays(settings).then((r) => { if (r.made || r.changed) loadNow.current() }).catch(() => {}) }, [live, settings.address, settings.code]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // While something is being read, look again every two seconds.
   const reading = !!j && j.ai && (j.reader.busy || j.entries.some((e) => e.status === 'waiting'))
@@ -630,7 +640,8 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
     if (!reading) return
     const t = setInterval(() => {
       getJournal(settings, { ...query, limit: Math.min(500, Math.max(query.limit ?? 40, shown.current)) }).then((r) => {
-        setMore((m) => m.filter((x) => !r.entries.some((y) => y.uid === x.uid)))
+        if (want.current !== query) return
+        setMore((m) => m.filter((x) => !r.entries.some((y) => y.uid === x.uid))); setJFor(query)
         setJ((old) => {
           const filed = (x: JournalData | null) => x?.entries.filter((e) => e.status === 'read').length ?? 0
           if (filed(r) > filed(old)) onFiled()
@@ -654,7 +665,7 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
   const older = () => {
     const last = entries[entries.length - 1]
     if (!last) return
-    getJournal(settings, { ...query, before: last.at }).then((r) => { setMore((m) => [...m, ...r.entries.filter((x) => !entries.some((y) => y.uid === x.uid))]); setEnd(r.entries.length < (query.limit ?? 40)) }).catch((e: Error) => setErr(e.message))
+    getJournal(settings, { ...query, before: last.at }).then((r) => { if (want.current !== query) return; setMore((m) => [...m, ...r.entries.filter((x) => !entries.some((y) => y.uid === x.uid))]); setEnd(r.entries.length < (query.limit ?? 40)) }).catch((e: Error) => setErr(e.message))
   }
 
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to write in the journal.</p></div>
@@ -708,7 +719,7 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
         <div className="jwait jnote"><p><b>No computer model yet</b>, so entries are kept and wait{j.waiting ? ` (${j.waiting} so far)` : ''}. They are read once one is set up, or if you choose Claude.</p><button className="ghost" onClick={() => setGear(true)}>Set up offline AI</button></div>
       )}
       {j && j.ai && j.ai_state !== 'not_set_up' && problem && j.waiting > 0 && (
-        <div className="jwait"><p><b>{j.waiting} {j.waiting === 1 ? 'entry is' : 'entries are'} waiting to be read.</b> {problem}.</p><button className="ghost" onClick={() => readWaiting(settings).then(load)}>Try again</button></div>
+        <div className="jwait"><p><b>{j.waiting} {j.waiting === 1 ? 'entry is' : 'entries are'} waiting to be read.</b> {problem}.</p><button className="ghost" onClick={() => readWaiting(settings).then(() => loadNow.current())}>Try again</button></div>
       )}
       {(day || q || starred || kind) && (
         <p className="jfilter">
@@ -723,7 +734,7 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
             <MonthGrid big month={month} cal={j.calendar ?? {}} selected={day} today={today} onPick={(d) => { setDay(d) }} onMonth={(m) => { setMonth(m); setDay(null) }} entries={entries} settings={settings} live={live} />
           )}
           {view === 'photos' && (
-            photos.length ? (
+            photos.length && !asking ? (
               <div className="jgallery">
                 {photos.map(({ m, e }, i) => (
                   <button key={m.uid} className="jg-ph" onClick={() => setLight({ media: photos.map((x) => x.m), i })} title={`${longDay(e.day)}${m.caption ? ` · ${m.caption}` : ''}`}>
@@ -732,12 +743,12 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
                   </button>
                 ))}
               </div>
-            ) : j && <p className="quote">No photos yet. Add some to an entry: drop them on the page while you write.</p>
+            ) : asking ? !err && <p className="hint">Looking…</p> : j && <p className="quote">No photos yet. Add some to an entry: drop them on the page while you write.</p>
           )}
           {(view === 'timeline' || (view === 'calendar' && day)) && (
             <div className="jtimeline">
               {day && view === 'calendar' && <button className="link" onClick={() => setDay(null)}>‹ Back to {dayDate(`${month}-01`).toLocaleDateString(undefined, { month: 'long' })}</button>}
-              {entries.map((e) => {
+              {!asking && entries.map((e) => {
                 const first = e.day !== lastDay
                 const showMonth = first && e.day.slice(0, 7) !== lastDay.slice(0, 7)
                 lastDay = e.day
@@ -750,11 +761,11 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
                   </Fragment>
                 )
               })}
-              {j && !entries.length && (
+              {j && (asking || !entries.length) && (asking ? !err && <p className="hint">Looking…</p> :
                 day ? <div className="jempty"><p className="quote">Nothing written for {longDay(day)} yet.</p>{day <= today && <button className="solid" onClick={() => write(day)}>Write for this day</button>}</div>
-                  : <p className="quote">{q || starred ? 'Nothing matches.' : 'The first page is empty. Whatever you write becomes part of the farm’s story.'}</p>
+                  : <p className="quote">{q || starred || kind ? 'Nothing matches.' : 'The first page is empty. Whatever you write becomes part of the farm’s story.'}</p>
               )}
-              {j && entries.length > 0 && !end && !day && view === 'timeline' && <button className="ghost jolder" onClick={older}>Show older entries</button>}
+              {j && !asking && entries.length > 0 && !end && !day && view === 'timeline' && <button className="ghost jolder" onClick={older}>Show older entries</button>}
             </div>
           )}
         </main>
@@ -800,9 +811,9 @@ export function JournalView({ settings, live, labels, onFiled, onPick }: {
           onDelete={() => { setOpen(null); act(dropEntry(settings, opened.uid), true) }}
           onReadNow={() => act(readEntryNow(settings, opened.uid))} />
       )}
-      {draft && <Editor settings={settings} live={live} init={draft} ai={!!j?.ai} onClose={() => setDraft(null)} onSaved={(d) => { setDraft(null); setMonth(monthOf(d)); load(); onFiled() }} />}
+      {draft && <Editor settings={settings} live={live} init={draft} ai={!!j?.ai} onClose={() => setDraft(null)} onSaved={(d) => { setDraft(null); setMonth(monthOf(d)); loadNow.current(); onFiled() }} />}
       {light && <Lightbox media={light.media} start={light.i} settings={settings} live={live} onClose={() => setLight(null)} />}
-      {gear && j && <SettingsPanel j={j} settings={settings} onChange={load} onClose={() => setGear(false)} />}
+      {gear && j && <SettingsPanel j={j} settings={settings} onChange={() => loadNow.current()} onClose={() => setGear(false)} />}
     </div>
   )
 }

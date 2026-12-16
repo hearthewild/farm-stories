@@ -52,6 +52,9 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | O15 | Animals: Fed, Count, Record what happened. Compost: Turned, Stirred, Other work | Each is saved under the right animals or batch | Pass (fixed, round 3) |
 | O16 | Save a paid work day while a bill in foreign money has no exchange rate yet (no internet) | Saved, and in the books | Pass (fixed, round 4) |
 | O17 | A page gets an answer it can't show | Only that page says so, with **Try again**; the menu works | Pass (fixed, round 4) |
+| O18 | Open every page while the farm answers slowly, then while it can't answer | Each page says it is still reading, or that it could not; none says there is nothing | Pass (fixed, round 5) |
+| O19 | Choose another year, list or kind | The old numbers go at once, never under the new name | Pass (fixed, round 5) |
+| O20 | Watch Home while a phone sends an entry | The numbers stay; nothing blinks | Pass (fixed, round 5) |
 
 ## Phone-only farmer in India (Lite)
 
@@ -60,7 +63,7 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | I1 | Start a farm in Kannada | Every word in Kannada, the passphrase easy to copy onto paper | Pass on the first pages and Money |
 | I2 | Spend 1,25,000 | ₹1,25,000 everywhere, right month total | Pass |
 | I3 | Harvest, work day and wages in Kannada | Right totals, wages owed shown | Pass |
-| I4 | The same in Tamil and Hindi | No English left over | Round 2: every Lite page opened in both, income saved in Tamil. No English except the Sync page. The wording still wants a native speaker |
+| I4 | The same in Tamil and Hindi | No English left over | Round 2: every Lite page opened in both, income saved in Tamil. The Sync page too, since round 5. The wording still wants a native speaker |
 | I5 | Type Hindi with the phone's own sounding-out keyboard, fast | Every word arrives | Pass (38 keys in 2 seconds, twice) |
 | I6 | Close the app with a half-written diary page | It is still there | Pass |
 | I7 | Paired: save in airplane mode, look at Sync, then turn the signal on | "1 thing is still only on this phone", then on the farm within about ten seconds | Pass, 4 seconds (fixed, round 3: it said "All sent") |
@@ -90,5 +93,4 @@ Worth doing, roughly in this order:
 6. **Weather in Lite.** The farm's place is saved, but a phone without a computer shows no weather.
 7. **A worker's jobs on Today.** "Due this week" is far down the Farm page.
 8. **A new area or the farm's boundary** drawn by a worker is saved without the owner's OK.
-9. **The Sync page** is in English only, also in Lite.
-10. A worker who puts an **existing** plant on the map is not held for the owner's OK; only new plants and changes are.
+9. A worker who puts an **existing** plant on the map is not held for the owner's OK; only new plants and changes are.

@@ -33,7 +33,7 @@ export function BudgetPage({ settings, live }: { settings: Settings; live: boole
   const [year, setYear] = useState(new Date().getFullYear())
   const [spread, setSpread] = useState(true)
   const [by, setBy] = useState<'blocks' | 'crops'>('blocks')
-  const { data: p } = useWork<Profit>(settings, 'profit', { from: `${year}-01-01`, to: `${year}-12-31`, spread: spread ? 1 : 0 })
+  const { data: p, stale, err: pErr } = useWork<Profit>(settings, 'profit', { from: `${year}-01-01`, to: `${year}-12-31`, spread: spread ? 1 : 0 })
   const places = usePlaces(settings)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to plan the season's money.</p></div>
@@ -85,7 +85,7 @@ export function BudgetPage({ settings, live }: { settings: Settings; live: boole
           <div className="row no-print"><YearPick year={year} setYear={setYear} />
             <div className="seg"><button className={by === 'blocks' ? 'on' : ''} onClick={() => setBy('blocks')}>Blocks</button><button className={by === 'crops' ? 'on' : ''} onClick={() => setBy('crops')}>Crops</button></div>
             <label className="check"><input type="checkbox" checked={spread} onChange={(e) => setSpread(e.target.checked)} /> Share out the farm's common costs</label></div></div>
-        {!p ? <p className="hint">Loading…</p> : rows.length === 0 ? <p className="hint">Nothing for {year} yet. Give bills, work days and harvests a block or crop and they add up here.</p> : (
+        {!p || stale ? <p className="hint">{pErr || 'Loading…'}</p> : rows.length === 0 ? <p className="hint">Nothing for {year} yet. Give bills, work days and harvests a block or crop and they add up here.</p> : (
           <table className="reg-table"><thead><tr><th>{by === 'blocks' ? 'Block' : 'Crop'}</th><th className="n">Sold</th><th className="n">Direct costs</th><th className="n">Labour</th><th className="n">Shared</th><th className="n">Profit</th><th className="n">Kg</th><th className="n">Cost / kg</th>{by === 'blocks' && <th className="n">Profit / ha</th>}</tr></thead>
             <tbody>{rows.map((r, i) => <tr key={i}><td>{r.name}</td><td className="n">{inr(r.income)}</td><td className="n">{inr(r.direct)}</td><td className="n">{inr(r.labour)}</td><td className="n">{inr(r.shared)}</td>
               <td className={`n ${r.profit >= 0 ? 'pos' : 'neg'}`}><b>{inr(r.profit)}</b></td><td className="n">{num(r.kg)}</td><td className="n">{r.cost_per_kg != null ? inr(r.cost_per_kg) : ''}</td>

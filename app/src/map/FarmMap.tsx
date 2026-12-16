@@ -3,7 +3,7 @@
 import { KEY } from '../lib/paths'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as maplibregl from 'maplibre-gl'
-import { baseStyle, lookOf, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
+import { baseStyle, lookOf, useAgain, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
 import { localDay } from '../lib/day'
 import { followScale, fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
 import { undoChange, type ChangeNote, mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, saveShape, splitArea, type FileOutline,
@@ -117,10 +117,11 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const [err, setErr] = useState('')
   const [undo, setUndo] = useState<Step[]>([])
   const [redo, setRedo] = useState<Step[]>([])
-  const { pics, picture } = useSatellite(settings, timeOn ? timeAt : null)
-  const { flights, flight, picture: dronePic, choose: chooseFlight } = useDrone(settings, timeOn ? timeAt : null)
+  const { pics, picture, wait } = useSatellite(settings, timeOn ? timeAt : null)
+  const { flights, flight, picture: dronePic, choose: chooseFlight, wait: droneWait } = useDrone(settings, timeOn ? timeAt : null)
   const droneTick = useDroneTick()
   const [contours, setContours] = useState<ContourSet | null>(null)
+  const [noContours, setNoContours] = useState(false)
   const contoursRef = useRef<ContourSet | null>(null)
   contoursRef.current = contours
   const [showContours, setShowContoursRaw] = useState(() => localStorage.getItem('farmstories.contours') !== 'off')
@@ -128,13 +129,15 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const onPhoto = lookOf(basemap) === 'satellite'
 
   useEffect(() => { mapKinds(settings).then(setKinds).catch(() => {}) }, [settings])
+  const contoursAgain = useAgain(noContours)
+  useEffect(() => { setContours(null); setNoContours(false) }, [settings.address, settings.code])      // eslint-disable-line react-hooks/set-state-in-effect -- another farm
   // Contour lines: from the newest drone survey with a surface model, else Copernicus GLO-30 (see engine contours.py).
   useEffect(() => {
     if (!live) return
     let on = true
-    getContours(settings).then((c) => on && setContours(c)).catch(() => on && setContours(null))
+    getContours(settings).then((c) => { if (on) { setContours(c); setNoContours(false) } }).catch(() => on && setNoContours(true))
     return () => { on = false }
-  }, [settings, live, droneTick])
+  }, [settings, live, droneTick, contoursAgain])
   useEffect(() => { if (timeOn) mapTimeline(settings).then((t) => setSpans(t.spans)).catch(() => setSpans([])) }, [timeOn, settings, rev])
 
   const built = useMemo(() => build(data, filters, colourBy, timeOn ? timeAt : null, timeOn ? spans : null, selected), [data, filters, colourBy, timeOn, timeAt, spans, selected])
@@ -860,6 +863,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
               <span>Contour lines</span>
             </label>
             <p className="hint mf-hint mf-contour-note">{contours?.source ? contourSummary(contours)
+              : live && !contours ? (noContours ? 'The contour lines could not be read just now.' : 'Looking for contour lines…')
               : 'None yet. Get rough ones (free) on the Water page, or import a drone survey on Land over time for 1 m lines.'}</p>
           </section>} />
           : <button className="mf-open" onClick={() => { setPanel(true); localStorage.setItem('farmstories.mappanel', 'open') }} title="Choose what the map shows">☰ Show</button>}
@@ -990,7 +994,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
 
         <div className="fm-corner">
           <PlaceSearch map={map} settings={settings} />
-          <BasemapPicker value={basemap} onChange={setBasemap} picture={picture} drone={dronePic} flights={flights} flight={flight} onFlight={chooseFlight} />
+          <BasemapPicker value={basemap} onChange={setBasemap} picture={picture} wait={wait} droneWait={droneWait} drone={dronePic} flights={flights} flight={flight} onFlight={chooseFlight} />
           <div className="fm-units" title="How land sizes are shown">
             <select value={u.area} onChange={(e) => setUnits({ ...u, area: e.target.value as typeof u.area })} aria-label="Land sizes in">
               {LAND_UNITS.map((x) => <option key={x.key} value={x.key}>{x.short}</option>)}

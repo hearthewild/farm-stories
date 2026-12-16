@@ -1,6 +1,6 @@
 import { serveCommand } from './lib/paths'
 import { ask, AskHost } from './lib/ask'
-import { startMoney } from './lib/money'
+import { startMoney, useMoney } from './lib/money'
 import { SettingsPanel } from './Settings'
 import { FarmSwitch } from './FarmSwitch'
 import { WhereFarm } from './WhereFarm'
@@ -320,9 +320,14 @@ export default function App() {
   // News from elsewhere (the copy's, a phone's sync, another computer) reloads the open page only while nobody has used
   // it. One that was clicked, typed in or scrolled stays as it is, with a button to load the news: a reload builds the
   // page afresh, and closed "Arrange" (and would lose a half-filled form or a report's choices) (15 Dec).
+  useMoney(settings, hostUp)       // asked for at once: every page shows its amounts in the farm's own money
   const touched = useRef(false)
   const [news, setNews] = useState(false)
   const reload = useCallback(() => { touched.current = false; setNews(false); setPageTick((t) => t + 1) }, [])
+  // A page nobody has used keeps what it shows while it asks again: its settings are new to it, so every page's own
+  // loading runs once more, and the numbers stay until the new ones are here (16 Dec: Home went blank at each news).
+  const [askAgain, setAskAgain] = useState(0)
+  const pageSettings = useMemo(() => ({ ...settings }), [settings, askAgain])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { touched.current = false; setNews(false) }, [view])   // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => {
     const touch = (e: Event) => { if (e.target instanceof Element && e.target.closest('.content') && !e.target.closest('.farm-news')) touched.current = true }
@@ -335,7 +340,7 @@ export default function App() {
       refresh()
       const d = (e as CustomEvent<{ news?: boolean; asked?: boolean }>).detail
       if (!d?.news || view === 'map') return   // the map redraws from the data
-      if (d.asked || !touched.current) reload(); else setNews(true)
+      if (!touched.current) setAskAgain((n) => n + 1); else if (d.asked) reload(); else setNews(true)
     }
     window.addEventListener('farmstories-copied', on)
     return () => window.removeEventListener('farmstories-copied', on)
@@ -485,7 +490,7 @@ export default function App() {
         ? <NewFarm onClose={() => setServerSheet('')} onDone={(h) => { setServerSheet(''); setShowSettings(false); useHost(h) }} />
         : null
   const settingsSheet = showSettings && (
-    <SettingsPanel settings={settings} host={host} onOpenFarm={openFarm} onNewFarm={() => setServerSheet('new')} onClose={() => { setShowSettings(false); setSettingsAt(undefined) }} start={settingsAt}
+    <SettingsPanel settings={settings} reached={!!data && !loadErr} host={host} onOpenFarm={openFarm} onNewFarm={() => setServerSheet('new')} onClose={() => { setShowSettings(false); setSettingsAt(undefined) }} start={settingsAt}
       onSave={(s) => { saveSettings(s); setSettings(s) }} />
   )
 
@@ -510,7 +515,7 @@ export default function App() {
               title="A made-up farm to look around: nothing in it is real">Try a demo farm</button>
             <button className="ghost big" onClick={() => setShowSettings(true)}>Settings</button>
           </div>
-        </> : <>
+        </> : settings.code && loading ? <p className="hint welcome-wait"><span className="spin" aria-hidden /> Opening your farm…</p> : <>
           <ol>
             <li>Start your farm on this computer:<br /><code>{serveCommand('your-farm.gpkg')}</code></li>
             <li>Open <b>Settings</b> and paste the pairing code it shows.</li>
@@ -585,68 +590,68 @@ export default function App() {
           </div>
         )}
       </Toolbar>
-      <PageGuard key={view}>
+      <PageGuard key={`${view}|${settings.address}|${settings.code}`}>{/* another farm starts every page afresh; news only reads it again */}
       {view === 'home' && (
-        <main className="scroll"><Home data={data} settings={settings} live={live} onOpenPlant={openPlant} go={setView} /></main>
+        <main className="scroll"><Home data={data} settings={pageSettings} live={live} onOpenPlant={openPlant} go={setView} /></main>
       )}
       {view === 'journal' && (
-        <main className="scroll"><JournalView key={journalKey} settings={settings} live={live} labels={Object.keys(byName).sort()} onFiled={refresh} onPick={startPick} /></main>
+        <main className="scroll"><JournalView key={journalKey} settings={pageSettings} live={live} labels={Object.keys(byName).sort()} onFiled={refresh} onPick={startPick} /></main>
       )}
       {view === 'nature' && (
-        <main className="scroll"><Nature settings={settings} live={live} /></main>
+        <main className="scroll"><Nature settings={pageSettings} live={live} /></main>
       )}
       {view === 'farm' && (
-        <main className="scroll"><MyFarm settings={settings} live={live} go={setView} /></main>
+        <main className="scroll"><MyFarm settings={pageSettings} live={live} go={setView} /></main>
       )}
       {view === 'weather' && (
-        <main className="scroll"><WeatherPage settings={settings} live={live} /></main>
+        <main className="scroll"><WeatherPage settings={pageSettings} live={live} /></main>
       )}
       {view === 'talk' && (
-        <main className="scroll"><Talk settings={settings} /></main>
+        <main className="scroll"><Talk settings={pageSettings} /></main>
       )}
       {view === 'switches' && (
-        <main className="scroll"><Switches settings={settings} /></main>
+        <main className="scroll"><Switches settings={pageSettings} /></main>
       )}
       {view === 'solar' && (
-        <main className="scroll"><Solar settings={settings} /></main>
+        <main className="scroll"><Solar settings={pageSettings} /></main>
       )}
       {view === 'land' && (
-        <main className="scroll"><LandOverTime settings={settings} live={live} /></main>
+        <main className="scroll"><LandOverTime settings={pageSettings} live={live} /></main>
       )}
       {view === 'water' && (
-        <main className="scroll"><WaterPage settings={settings} live={live} data={data} /></main>
+        <main className="scroll"><WaterPage settings={pageSettings} live={live} data={data} /></main>
       )}
       {view === 'plan' && (
-        <main className="scroll"><PlanPage settings={settings} live={live} data={data} onChanged={refresh} go={setView} /></main>
+        <main className="scroll"><PlanPage settings={pageSettings} live={live} data={data} onChanged={refresh} go={setView} /></main>
       )}
       {view === 'planner' && (
-        <main className="scroll"><PlannerPage settings={settings} live={live} /></main>
+        <main className="scroll"><PlannerPage settings={pageSettings} live={live} /></main>
       )}
       {view === 'story' && (
-        <main className="scroll"><StoryPage settings={settings} live={live} /></main>
+        <main className="scroll"><StoryPage settings={pageSettings} live={live} /></main>
       )}
       {view === 'certs' && (
-        <main className="scroll"><CertsPage settings={settings} live={live} onDiary={(y) => { localStorage.setItem('farmstories.report', `diary:${y}`); setView('reports') }} /></main>
+        <main className="scroll"><CertsPage settings={pageSettings} live={live} onDiary={(y) => { localStorage.setItem('farmstories.report', `diary:${y}`); setView('reports') }} /></main>
       )}
       {view === 'papers' && (
-        <main className="scroll"><PapersPage settings={settings} live={live} /></main>
+        <main className="scroll"><PapersPage settings={pageSettings} live={live} /></main>
       )}
       {view === 'money' && (
-        <main className="scroll"><MoneyPage settings={settings} live={live} /></main>
+        <main className="scroll"><MoneyPage settings={pageSettings} live={live} /></main>
       )}
-      {view === 'harvest' && <main className="scroll"><HarvestPage settings={settings} live={live} data={data} forPlant={harvestFor} onForPlant={() => setHarvestFor(null)} onChanged={refresh} onOpenPlant={openPlant}
+      {view === 'harvest' && <main className="scroll"><HarvestPage settings={pageSettings} live={live} data={data} forPlant={harvestFor} onForPlant={() => setHarvestFor(null)} onChanged={refresh} onOpenPlant={openPlant}
         onWhy={() => { localStorage.setItem('farmstories.report', 'harvest'); setView('reports') }} /></main>}
-      {view === 'labour' && <main className="scroll"><LabourPage settings={settings} live={live} onWages={() => { localStorage.setItem('farmstories.report', 'wages'); setView('reports') }} /></main>}
-      {view === 'stock' && <main className="scroll"><StockPage settings={settings} live={live} /></main>}
-      {view === 'nursery' && <main className="scroll"><NurseryPage settings={settings} live={live} /></main>}
-      {view === 'irrigation' && <main className="scroll"><IrrigationPage settings={settings} live={live} onChanged={refresh} onShowShape={showShape} /></main>}
-      {view === 'assets' && <main className="scroll"><AssetsPage settings={settings} live={live} /></main>}
-      {view === 'animals' && <main className="scroll"><AnimalsPage settings={settings} live={live} /></main>}
-      {view === 'soil' && <main className="scroll"><SoilPage settings={settings} live={live} /></main>}
-      {view === 'compost' && <main className="scroll"><CompostPage settings={settings} live={live} /></main>}
-      {view === 'budget' && <main className="scroll"><BudgetPage settings={settings} live={live} /></main>}
+      {view === 'labour' && <main className="scroll"><LabourPage settings={pageSettings} live={live} onWages={() => { localStorage.setItem('farmstories.report', 'wages'); setView('reports') }} /></main>}
+      {view === 'stock' && <main className="scroll"><StockPage settings={pageSettings} live={live} /></main>}
+      {view === 'nursery' && <main className="scroll"><NurseryPage settings={pageSettings} live={live} /></main>}
+      {view === 'irrigation' && <main className="scroll"><IrrigationPage settings={pageSettings} live={live} onChanged={refresh} onShowShape={showShape} /></main>}
+      {view === 'assets' && <main className="scroll"><AssetsPage settings={pageSettings} live={live} /></main>}
+      {view === 'animals' && <main className="scroll"><AnimalsPage settings={pageSettings} live={live} /></main>}
+      {view === 'soil' && <main className="scroll"><SoilPage settings={pageSettings} live={live} /></main>}
+      {view === 'compost' && <main className="scroll"><CompostPage settings={pageSettings} live={live} /></main>}
+      {view === 'budget' && <main className="scroll"><BudgetPage settings={pageSettings} live={live} /></main>}
       {view === 'reports' && (
-        <main className="scroll"><Reports data={data} settings={settings} live={live} /></main>
+        <main className="scroll"><Reports data={data} settings={pageSettings} live={live} /></main>
       )}
       </PageGuard>
       <PageGuard key="map" quiet={view !== 'map'}>

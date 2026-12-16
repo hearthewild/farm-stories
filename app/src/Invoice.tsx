@@ -3,7 +3,7 @@ import { SpeciesPic } from './SpeciesPic'
 import type { Settings } from './farm'
 import type { JobId, Period } from './types'
 import type { CostKey, FarmCosts } from './types'
-import { FARM_DEFAULTS, METHODS, POLL_CLASS, POLL_CROPS, cropIndex, inr, sprayBill, spraySaving, treePlanting, useCountUp, useFarmCosts, useFarmNumbers, type FarmNumbers, type MethodId, symbol, useMoney } from './lib/money'
+import { FARM_DEFAULTS, METHODS, POLL_CLASS, POLL_CROPS, cropIndex, inr, sprayBill, spraySaving, treePlanting, useCountUp, useFarmCosts, useFarmNumbers, type FarmNumbers, type MethodId, symbol, useMoney, useNumbersKnown, NUMBERS_LOST } from './lib/money'
 
 /** Who the way of valuing comes from: said wherever the invoice is explained. */
 export const CREDIT = 'Framework and reading list from Sneha Thapliyal, Associate Professor of Economics and Co-Director of the Commons Cell, National Law School of India University (NLSIU), Bengaluru.'
@@ -105,6 +105,8 @@ export function FarmFactsCard({ settings }: { settings: Settings }) {
   const [f, set] = useFarmNumbers(settings)
   const c = useFarmCosts(settings)
   const { sym, base } = useMoney(settings)
+  const known = useNumbersKnown()
+  if (known !== 'yes') return <section className="fcard fnums-card"><p className="hint">{known === 'no' ? NUMBERS_LOST : 'Reading your bills and records…'}</p></section>
   const fromBooks = c ? Object.values(c.costs).filter((x) => x.from === 'books').length : 0
   return (
     <section className="fcard fnums-card">
@@ -156,6 +158,7 @@ export function FarmFactsCard({ settings }: { settings: Settings }) {
 export function FarmInvoice({ p, year, settings }: { p: Period; year: number; settings: Settings }) {
   const [f] = useFarmNumbers(settings)
   const { shownIn } = useMoney(settings)
+  const known = useNumbersKnown()
   const wild = p.species
   const rows = pricedLines(p, f)
   const pests = rows.find((r) => r.id === 'insects')
@@ -163,6 +166,7 @@ export function FarmInvoice({ p, year, settings }: { p: Period; year: number; se
   const bill = sprayBill(f)
   const fill = bill ? spraySaving(f) / bill : 0
   const calls = p.calls ?? wild.reduce((n, k) => n + k.detections, 0)   // every kind's calls, threatened ones too
+  if (known !== 'yes') return <section className="fcard invoice"><p className="hint">{known === 'no' ? NUMBERS_LOST : "Reading your farm's numbers…"}</p></section>
   return (
     <section className="fcard invoice">
       <div className="inv-year">
@@ -272,12 +276,14 @@ export const STORIES = [
 ]
 
 export function LongTermBill({ settings }: { settings: Settings }) {
+  const known = useNumbersKnown()
   const [f] = useFarmNumbers(settings)
   useMoney(settings)
   const [rise, setRise] = useState(10)
   const [fail, setFail] = useState(6)
   const [plant, setPlant] = useState(5000)
   const [tab, setTab] = useState(0)
+  if (known !== 'yes') return <section className="fcard ltb"><h2 className="serif">Cheap now, costly later</h2><p className="hint">{known ? NUMBERS_LOST : "Reading your farm's numbers…"}</p></section>
   const spray = sprayBill(f)
   const handBill = f.acres * f.handDays * f.wage
   const sprayYear = (y: number) => spray * Math.pow(1 + rise / 100, y - 1) + (y >= fail ? handBill : 0)

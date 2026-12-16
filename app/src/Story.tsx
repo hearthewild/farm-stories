@@ -155,6 +155,7 @@ export function StoryPage({ settings, live }: { settings: Settings; live: boolea
     run(writeStory(settings, use))
   }
   if (!live) return <div className="page"><p className="hint">The story needs the farm file open on this computer.</p></div>
+  if (!d && !busy) return <div className="page"><p className={err ? 'err' : 'hint'}>{err || 'Opening the story…'}</p></div>
   const s = d?.story?.story
   const byYear = new Map((d?.facts.years ?? []).map((y) => [y.year, y]))
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })

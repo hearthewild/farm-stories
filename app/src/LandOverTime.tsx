@@ -24,6 +24,7 @@ export function LandOverTime({ settings, live }: { settings: Settings; live: boo
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [urls, setUrls] = useState<Record<string, string>>({})
+  const [lost, setLost] = useState<Record<string, boolean>>({})
   const [starting, setStarting] = useState(false)
   const [zoom, setZoom] = useState<0 | 1 | 2>(1)
 
@@ -50,7 +51,7 @@ export function LandOverTime({ settings, live }: { settings: Settings; live: boo
     for (const s of scenes) {
       const name = s[layer]
       if (urls[name]) continue
-      satelliteImage(settings, name).then((u) => on && setUrls((m) => ({ ...m, [name]: u }))).catch(() => {})
+      satelliteImage(settings, name).then((u) => on && setUrls((m) => ({ ...m, [name]: u }))).catch(() => on && setLost((m) => ({ ...m, [name]: true })))
     }
     return () => { on = false }
   }, [scenes, layer, settings]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -140,7 +141,7 @@ export function LandOverTime({ settings, live }: { settings: Settings; live: boo
 
           <div className="land-stage">
             <div className="land-view" style={{ aspectRatio: `${view.vw} / ${view.vh}` }}>
-              {!(cur && urls[cur[layer]]) && <div className="land-wait"><span className="spin" /></div>}
+              {!(cur && urls[cur[layer]]) && <div className="land-wait">{cur && lost[cur[layer]] ? 'This picture could not be loaded.' : <span className="spin" />}</div>}
               <svg viewBox={`${view.x} ${view.y} ${view.vw} ${view.vh}`} preserveAspectRatio="none" role="img" aria-label={cur ? `The farm on ${nice(cur.date)}` : ''}>
                 {cur && urls[cur[layer]] && <image href={urls[cur[layer]]} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
                 {sat.outline.map((r, k) => <polygon key={k} points={r.map(([x, y]) => `${x},${y}`).join(' ')} />)}

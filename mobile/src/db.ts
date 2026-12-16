@@ -19,6 +19,7 @@ export type LogEntry = {
   height_m?: number | null
   media: { uid: string; kind: 'photo' | 'video'; path: string }[]
   synced: boolean
+  synced_at?: string | null
   refused?: string | null
 }
 
@@ -82,7 +83,7 @@ export function recentEntries(limit = 50): LogEntry[] {
   }>('SELECT * FROM events ORDER BY at DESC LIMIT ?', limit)
   return rows.map((r) => ({
     ...r,
-    synced: !!r.synced_at,
+    synced: !!r.synced_at, synced_at: r.synced_at,
     media: db.getAllSync<{ uid: string; kind: 'photo' | 'video'; path: string }>(
       'SELECT uid, kind, path FROM media WHERE event_uid = ?', r.uid),
   }))
@@ -519,7 +520,7 @@ db.execSync(`
 `)
 
 export type RecordKind = 'harvest_lots' | 'work_days' | 'expenses' | 'plant_edit'
-export type PhoneRecord = { uid: string; kind: RecordKind; body: Record<string, unknown>; photo: string | null; at: string; synced: boolean; photoSent: boolean; refused: string | null }
+export type PhoneRecord = { uid: string; kind: RecordKind; body: Record<string, unknown>; photo: string | null; at: string; synced: boolean; photoSent: boolean; refused: string | null; synced_at?: string | null }
 
 export function saveRecord(kind: RecordKind, body: Record<string, unknown>, photo: string | null): string {
   const id = kind === 'expenses' ? Crypto.randomUUID() : uid()     // the computer's receipt route wants an expense's id in that form
@@ -529,7 +530,7 @@ export function saveRecord(kind: RecordKind, body: Record<string, unknown>, phot
 }
 
 const toRecord = (r: { uid: string; kind: RecordKind; body: string; photo: string | null; at: string; synced_at: string | null; photo_sent: number; refused: string | null }): PhoneRecord =>
-  ({ uid: r.uid, kind: r.kind, body: JSON.parse(r.body), photo: r.photo, at: r.at, synced: !!r.synced_at, photoSent: !!r.photo_sent, refused: r.refused })
+  ({ uid: r.uid, kind: r.kind, body: JSON.parse(r.body), photo: r.photo, at: r.at, synced: !!r.synced_at, photoSent: !!r.photo_sent, refused: r.refused, synced_at: r.synced_at })
 
 export function recentRecords(limit = 30): PhoneRecord[] {
   return db.getAllSync<Parameters<typeof toRecord>[0]>('SELECT * FROM records ORDER BY at DESC LIMIT ?', limit).map(toRecord)

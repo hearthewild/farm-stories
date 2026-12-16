@@ -3,7 +3,7 @@
 import { DONE } from '../ui/DoneBar'
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import { farmMap, saveRecord, type RecordKind } from '../db'
+import { farmMap, getSetting, saveRecord, type RecordKind } from '../db'
 import { usePalette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { chooseShots, dropFile, pendingShot, shoot, type Shot } from '../lib/photos'
@@ -195,7 +195,7 @@ export function WorkForm({ n, onSaved }: Props) {
       <Text style={s.label}>Who</Text>
       {(pl.workers ?? []).length > 0
         ? <Choice s={s} items={(pl.workers ?? []).map((w) => [w.uid, w.name] as [string, string])} on={who} set={(u) => set({ who: u === who ? null : u, person: '' })} />
-        : <Text style={s.hint}>Sync once to bring the people from the computer’s Labour page.</Text>}
+        : <Text style={s.hint}>{farmMap('places') ? 'No people on the computer’s Labour page yet.' : getSetting('last_sync_at') ? 'The list of people didn’t come with the last sync. It is tried again at the next one.' : 'Sync once to bring the people from the computer’s Labour page.'}</Text>}
       <TextInput inputAccessoryViewID={DONE} style={s.input} value={person} onChangeText={(t) => set({ person: t, who: null })} placeholder="Or someone new: their name" placeholderTextColor={c.faint} autoCapitalize="words" />
       <Text style={s.label}>What they did</Text>
       <TextInput inputAccessoryViewID={DONE} style={s.input} value={task} onChangeText={(t) => set({ task: t })} placeholder="Weeding, pepper picking, mulching…" placeholderTextColor={c.faint} />

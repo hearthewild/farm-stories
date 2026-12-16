@@ -34,25 +34,27 @@ export function MyFarm({ settings, live, go }: { settings: Settings; live: boole
     return t === 'biodiversity' || t === 'web' || t === 'invoice' || t === 'scorecard' ? t : 'overview'
   })
   const [web, setWeb] = useState<FarmWeb | null>(null)
+  const [webErr, setWebErr] = useState('')
   const [yr, setYr] = useState<Period | null>(null)
+  const [yrErr, setYrErr] = useState('')
   const [bio, setBio] = useState<BioMeter | null>(null)
   const [range, setRange] = useState<Range>(() => preset('30'))
   const h = useHelpers(settings, live, range)
   const year = new Date().getFullYear()
   useEffect(() => {
-    if (!live || tab !== 'invoice' || yr) return
+    if (!live || tab !== 'invoice') return
     const today = localDay()
-    getPeriod(settings, `${year}-01-01`, nextDay(today)).then(setYr).catch((e: Error) => setErr(e.message))   // today included
-  }, [settings, live, tab, yr, year])
+    getPeriod(settings, `${year}-01-01`, nextDay(today)).then((x) => { setYr(x); setYrErr('') }).catch((e: Error) => setYrErr(e.message))   // today included
+  }, [settings, live, tab, year])
   useEffect(() => {
     if (!live) return
     getNature(settings).then((x) => { setN(x); setErr('') }).catch((e: Error) => setErr(e.message))
     const d = new Date(); d.setDate(d.getDate() - 1)
-    getBiodiversity(settings, localDay(d), localDay()).then((x) => setBio(x.now)).catch(() => setBio(null))
-    getWeb(settings).then(setWeb).catch(() => setWeb(null))
+    getBiodiversity(settings, localDay(d), localDay()).then((x) => setBio(x.now)).catch(() => undefined)
+    getWeb(settings).then((x) => { setWeb(x); setWebErr('') }).catch((e: Error) => setWebErr(e.message))
   }, [settings, live])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to see its scorecard.</p></div>
-  if (err) return <div className="page"><p className="err">{err}</p></div>
+  if (err && !n) return <div className="page"><p className="err">{err}</p></div>
   if (!n) return <div className="page"><p className="hint">Adding it all up…</p></div>
   const t = n.targets
   const got = t.targets.filter((x) => x.status === 'evidence').length
@@ -95,13 +97,13 @@ export function MyFarm({ settings, live, go }: { settings: Settings; live: boole
         {h && <MiniForest h={h} />}
       </>}
       {tab === 'biodiversity' && <BiodiversityTab settings={settings} />}
-      {tab === 'web' && (web ? <WebOfLife web={web} /> : <p className="hint">Drawing the web…</p>)}
+      {tab === 'web' && (web ? <WebOfLife web={web} /> : <p className={webErr ? 'err' : 'hint'}>{webErr || 'Drawing the web…'}</p>)}
       {tab === 'invoice' && (yr ? <>
         <FarmInvoice p={yr} year={year} settings={settings} />
         <Pollinators p={yr} />
         <p className="fcard inv-books hint">The money on this invoice comes from your bills of the last 12 months, and your farm facts: acres, sprays, main crop. <button className="link" onClick={() => go('money')}>See and change them in Money and bills →</button></p>
         <LongTermBill settings={settings} />
-      </> : <p className="hint">Adding up the year…</p>)}
+      </> : <p className={yrErr ? 'err' : 'hint'}>{yrErr || 'Adding up the year…'}</p>)}
       {tab === 'scorecard' && <>
         <NatureStart n={n} />
         <LandActions t={t} onCerts={() => go('certs')} />

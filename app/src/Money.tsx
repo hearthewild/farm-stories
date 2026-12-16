@@ -75,6 +75,7 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
             <small>Lets Nature's invoice price the work wild helpers do.</small></label>
         )}
         <label>For which block<select value={d.area_uid ?? ''} onChange={(e) => set({ area_uid: e.target.value || null })}><option value="">The whole farm</option>
+          {d.area_uid && !places?.areas.some((a) => a.uid === d.area_uid) && <option value={d.area_uid}>{places ? 'A block no longer on the map' : 'Reading the blocks…'}</option>}
           {places?.areas.map((a) => <option key={a.uid} value={a.uid}>{a.name}</option>)}</select><small>So Budget and profit can tell what each block costs and earns.</small></label>
         <label>For which crop<input list="money-crops" value={d.crop ?? ''} placeholder="Not one crop" onChange={(e) => set({ crop: e.target.value || null })} />
           <datalist id="money-crops">{places?.crops.map((c) => <option key={c} value={c} />)}</datalist></label>
@@ -93,10 +94,11 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
 
 function Receipt({ settings, live, r, onDrop }: { settings: Settings; live: boolean; r: MoneyLine['receipts'][number]; onDrop: () => void }) {
   const [url, setUrl] = useState('')
-  useEffect(() => { if (r.kind === 'photo') mediaUrl(settings, r.name, live).then(setUrl).catch(() => {}) }, [settings, live, r])
+  const [lost, setLost] = useState(false)
+  useEffect(() => { if (r.kind === 'photo') mediaUrl(settings, r.name, live).then(setUrl).catch(() => setLost(true)) }, [settings, live, r])
   // shown here, as Papers shows a paper: the app's window opens no new windows
   const [view, setView] = useState('')
-  const open = () => mediaUrl(settings, r.name, live).then(setView).catch(() => {})
+  const open = () => mediaUrl(settings, r.name, live).then(setView).catch((e: Error) => said(`Not opened: ${e.message}`))
   return (
     <span className="rcpt">
       {view && <div className="scrim" onClick={() => setView('')}>
@@ -106,7 +108,7 @@ function Receipt({ settings, live, r, onDrop }: { settings: Settings; live: bool
         </article>
       </div>}
       <button type="button" className="rcpt-open" onClick={open} title={r.caption ?? r.name}>
-        {url ? <img src={url} alt="" /> : <span className="rcpt-doc">PDF</span>}
+        {url ? <img src={url} alt="" /> : <span className="rcpt-doc" title={lost ? 'This photo could not be loaded' : undefined}>{r.kind !== 'photo' ? 'PDF' : lost ? '⚠' : '…'}</span>}
       </button>
       <button type="button" className="rcpt-x no-print" aria-label="Remove this bill" onClick={onDrop}>×</button>
     </span>
@@ -156,6 +158,8 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const [pick, setPick] = useState<Pick | null>(null)
   const listEl = useRef<HTMLDivElement>(null)
   const [m, setM] = useState<Money | null>(null)
+  const [mFor, setMFor] = useState(year)         // the year `m` is about: another may be picked already
+  const want = useRef(year)
   const [err, setErr] = useState('')
   const [form, setForm] = useState<Draft | null>(null)
   const [show, setShow] = useState<'all' | 'expense' | 'sale' | 'inputs' | 'missing'>('all')
@@ -170,8 +174,9 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const fileEl = useRef<HTMLInputElement>(null)
   const from = year === 'all' ? '' : `${year}-01-01`, to = year === 'all' ? '' : `${year}-12-31`
   const when = year === 'all' ? 'in all' : `in ${year}`
-  const load = useCallback(() => getMoney(settings, from, to).then((x) => { setM(x); setErr('') }).catch((e: Error) => setErr(e.message)), [settings, from, to])
-  useEffect(() => { if (live) void load() }, [live, load])
+  const load = useCallback(() => getMoney(settings, from, to).then((x) => { if (want.current === year) { setM(x); setMFor(year); setErr('') } })
+    .catch((e: Error) => { if (want.current === year) setErr(e.message) }), [settings, from, to, year])
+  useEffect(() => { want.current = year; if (live) void load() }, [live, load, year])
   useEffect(() => { if (live && searching) getMoney(settings, '', '').then((x) => setEvery(x.lines)).catch((e: Error) => setErr(e.message)) }, [live, searching, settings, m])   // m: again after a change
   const found = useMemo(() => findBills(every ?? [], q), [every, q])
   const shown = useMemo(() => (searching ? found : m?.lines ?? []).filter((l) => (searching || !pick || picked(pick, l)) && (
@@ -184,7 +189,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep its money and bills.</p></div>
   if (err && !m) return <div className="page"><p className="err">{err}</p></div>
   if (!m) return <div className="page"><p className="hint">Opening the books…</p></div>
-  const t = m.totals
+  const t = m.totals, stale = !searching && mFor !== year
   const save = async (d: Draft, file: File | null) => {
     const line = d.uid ? await changeMoney(settings, d.uid, d) : await addMoney(settings, d)
     // the line is in the books whatever happens to its photo: an error here would leave the form open to add it twice
@@ -209,11 +214,11 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const allProved = t.inputs_with_receipt === t.inputs
   const catMax = Math.max(1, ...m.by_category.map((c) => c.amount))
   return (
-    <div className="page money">
+    <div className={`page money${stale ? ' reading' : ''}`}>
       <div className="fp-head certs-head">
         <div>
           <p className="eyebrow">Money and bills</p>
-          <h1 className="serif">{t.lines ? `${inr(t.spent)} spent, ${inr(t.sold)} sold ${when}` : year === 'all' ? 'The books' : `The books for ${year}`}</h1>
+          <h1 className="serif">{stale ? (err || `Opening the books ${year === 'all' ? 'for every year' : `for ${year}`}…`) : t.lines ? `${inr(t.spent)} spent, ${inr(t.sold)} sold ${when}` : year === 'all' ? 'The books' : `The books for ${year}`}</h1>
           <p className="hint">What the farm bought and sold, with the bills. Organic certifiers ask for every input bought and every sale, so each one is kept here with its proof. Totals are in {mo.shownIn}.</p>
         </div>
         <div className="row no-print">

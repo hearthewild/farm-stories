@@ -6,7 +6,8 @@ import { router } from 'expo-router'
 import { usePalette } from '../theme'
 import { keptGlance } from '../lib/glance'
 import { dayString, diaryEntries, diaryStreak, farmMap, getSetting, kindCounts, setSetting, localPlants, logDays, plantCount } from '../db'
-import { useRefresh, waiting as toSend } from '../lib/live'
+import { t } from '../i18n/index.ts'
+import { lastWords, useRefresh, waiting as toSend } from '../lib/live'
 import { Chip as Pick, sayDay } from '../ui/formBits'
 import { appStyles } from '../ui/styles'
 import { useLength } from '../ui/useLength'
@@ -48,7 +49,7 @@ export function TodayScreen() {
   const wrote = todays.filter((e) => e.kind === 'written').length
   const farmDay = todays.find((e) => e.kind === 'farm')
   const streak = diaryStreak()
-  const last = getSetting('last_sync')
+  const last = lastWords()
   // by the day it was added here, not the day it was planted: an old tree put on the map today is today's work
   const all = localPlants()
   const added = (x: { at: string }) => dayString(new Date(x.at))
@@ -174,7 +175,7 @@ export function TodayScreen() {
           {picked.length > mine.length && <Pressable onPress={() => setMore(true)} accessibilityRole="button" style={{ paddingVertical: 8 }}><Text style={[s.body, { color: c.brand, fontWeight: '600' }]}>Show all {picked.length}</Text></Pressable>}
         </Rise>)}
 
-      <Text style={[s.hint, { textAlign: 'center', marginTop: 4 }]}>{last ?? 'Not synced yet. Sync at home to get your farm map and plant list.'}</Text>
+      <Text style={[s.hint, { textAlign: 'center', marginTop: 4 }]}>{last ?? t('sync_never')}</Text>
     </ScrollView>
   )
 }

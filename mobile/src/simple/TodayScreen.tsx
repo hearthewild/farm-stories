@@ -10,6 +10,7 @@ import { dayString, getSetting } from '../db'
 import { CURRENCIES } from '../lib/currency.ts'
 import { farmCurrency, setCurrency } from './currency'
 import { meta } from '../farm/store.ts'
+import { useSyncStatus } from '../lib/live'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { OwnersOkCard } from '../screens/ApprovalsScreen'
@@ -29,6 +30,7 @@ export function SimpleToday() {
 
 function Welcome() {
   const { c } = useLook()
+  const st = useSyncStatus()
   const t = useT()
   const [name, setName] = useState('')
   const [pass, setPass] = useState<string | null>(null)
@@ -70,6 +72,16 @@ function Welcome() {
       </ScrollView>
     )
   }
+  // its farm is on the way (or was cut off before it came): not the moment to offer a new one
+  if (paired() && !shared && (st.syncing || (st.error && !st.at))) return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+      <Card c={c} tint={c.wash}>
+        <Title c={c}>{t(st.syncing ? 'getting_farm' : 'getting_failed')}</Title>
+        {!st.syncing && <><Text style={{ color: c.ink, fontSize: 16, lineHeight: 22 }}>{st.error}</Text>
+          <Button c={c} label={t('sync_again')} onPress={() => router.navigate('/sync')} /></>}
+      </Card>
+    </ScrollView>
+  )
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <Card c={c}>

@@ -13,7 +13,7 @@ import { useBack } from '../ui/useBack'
 import { useToast } from '../ui/Toast'
 import { everyPlant, findPlants, ownersWord, plantName } from '../lib/story'
 import { HarvestForm, MoneyForm, RECORD_NAMES, WorkForm, places } from './RecordForms'
-import { forgetRecord, recentRecords, type PhoneRecord, type RecordKind } from '../db'
+import { forgetRecord, getSetting, recentRecords, type PhoneRecord, type RecordKind } from '../db'
 import { chooseShots, dropFile, pendingShot, shoot, type Shot } from '../lib/photos'
 import { useDraft } from '../lib/draft'
 import { useRefresh } from '../lib/live'
@@ -179,11 +179,12 @@ export function LogScreen() {
   }
   const done = (words: string) => { refresh(); say(words) }
   const away = (title: string, go: () => void) => Alert.alert(title, 'It hasn’t gone to the computer.', [{ text: 'Keep it', style: 'cancel' }, { text: 'Take it out', style: 'destructive', onPress: () => { go(); refresh() } }])
-  const where = (id: string, synced: boolean, refused?: string | null) => {
+  const where = ({ uid: id, synced, refused, synced_at }: LogEntry | PhoneRecord) => {
     if (refused) return 'not taken by the farm'
     if (!synced) return 'on this phone, goes at the next sync'
     const w = owner(id)
-    return !w ? 'on the farm' : w.state === 'waiting' ? 'waiting for the owner’s OK' : `sent back${w.reason ? `: ${w.reason}` : ''}`
+    const asked = getSetting('approvals_at')      // sent since the farm was last asked: it may wait for the owner's OK
+    return !w ? (asked && synced_at && synced_at > asked ? 'sent to the farm' : 'on the farm') : w.state === 'waiting' ? 'waiting for the owner’s OK' : `sent back${w.reason ? `: ${w.reason}` : ''}`
   }
   const when = (iso: string) => { const x = new Date(iso); return `${sayDay(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`)}, ${x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
 
@@ -269,7 +270,7 @@ export function LogScreen() {
         <View style={s.entry}>
           <Text style={s.entryTitle}>{RECORD_NAMES[item.kind][0]}  {recordLine(item, names)}</Text>
           <Text style={s.entryMeta}>
-            {item.body.day ? sayDay(String(item.body.day)) : ''}{item.photo ? ' · photo' : ''} · {where(item.uid, item.synced, item.refused)}
+            {item.body.day ? sayDay(String(item.body.day)) : ''}{item.photo ? ' · photo' : ''} · {where(item)}
           </Text>
           {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
           {!item.synced && (
@@ -285,7 +286,7 @@ export function LogScreen() {
           </Text>
           <Text style={s.entryMeta}>
             {when(item.at)} · {item.lat != null ? `GPS ±${u.acc(item.accuracy_m ?? 0)}` : 'no GPS'}
-            {item.media.length ? ` · ${item.media.length} photo${item.media.length === 1 ? '' : 's'}` : ''} · {where(item.uid, item.synced, item.refused)}
+            {item.media.length ? ` · ${item.media.length} photo${item.media.length === 1 ? '' : 's'}` : ''} · {where(item)}
           </Text>
           {item.notes ? <Text style={s.body}>{item.notes}</Text> : null}
           {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}

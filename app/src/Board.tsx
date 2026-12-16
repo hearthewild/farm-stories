@@ -61,18 +61,18 @@ function shift(d: string, n: number) { const t = new Date(d + 'T12:00:00'); t.se
 function useCardData(settings: Settings, c: Card, over: { period?: string; from?: string; to?: string } | undefined, stamp: unknown) {
   const spec = cardSpec(c, over)
   const key = JSON.stringify(spec)
-  const [d, setD] = useState<{ key: string; data?: SeriesData; before?: SeriesData; err?: string } | null>(null)
+  const [d, setD] = useState<{ key: string; data?: SeriesData; before?: SeriesData; noBefore?: boolean; err?: string } | null>(null)
   useEffect(() => {
     if (!spec.series.length) return
     let on = true
     seriesData(settings, spec).then(async (data) => {
-      let before: SeriesData | undefined
+      let before: SeriesData | undefined, noBefore = false
       if (c.kind === 'number' && data.period !== 'all') {   // the same length of time just before, to compare
         const n = daysBetween(data.from, data.to) + 1
-        before = await seriesData(settings, { ...spec, period: undefined, from: shift(data.from, -n), to: shift(data.from, -1) }).catch(() => undefined)
+        before = await seriesData(settings, { ...spec, period: undefined, from: shift(data.from, -n), to: shift(data.from, -1) }).catch(() => { noBefore = true; return undefined })
       }
-      if (on) setD({ key, data, before })
-    }).catch((e: Error) => on && setD({ key, err: e.message }))
+      if (on) setD({ key, data, before, noBefore })
+    }).catch((e: Error) => on && setD((o) => (o?.key === key && o.data ? o : { key, err: e.message })))     // what is shown stays
     return () => { on = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, key, stamp])
@@ -120,7 +120,7 @@ export function CardBody({ settings, card, over, stamp, list }: { settings: Sett
         <b>{valueText(now, s0.unit)}</b>
         <span className="hint">{HOW_LABEL[s0.how]?.toLowerCase()} · {periodText(card, data)}</span>
         {pct != null && <span className={`bd-change ${pct > 0 ? 'up' : pct < 0 ? 'down' : ''}`}>{pct > 0 ? '▲' : pct < 0 ? '▼' : '='} {Math.abs(pct)}% on the same stretch just before</span>}
-        {pct == null && was == null && <span className="hint">Nothing in the days before to compare with.</span>}
+        {pct == null && was == null && <span className="hint">{d.noBefore ? 'The days before could not be read.' : 'Nothing in the days before to compare with.'}</span>}
       </div>
     )
   }

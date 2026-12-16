@@ -9,21 +9,23 @@ import { usePalette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { Badge, Chip, Rise } from '../ui/look'
 import { age, describe, kindIcon, kindLabel, everyPlant, latestHealth, niceDate, plantName, type Planting } from '../lib/story'
-import { photoUri, useLive, useRefresh } from '../lib/live'
+import { photoUri, useLive, useRefresh, useSyncStatus } from '../lib/live'
 import { HeightMeasure } from '../ui/HeightMeasure'
 import { dayOfStamp, forgetRecord, refusedEdit, removeLocalShape, saveEntry, uid as newUid } from '../db'
 import { PlantEdit } from './PlantEdit'
 import { useLength } from '../ui/useLength'
 import { Btn } from '../ui/formBits'
 
-function Photo({ path, c }: { path: string; c: ReturnType<typeof usePalette> }) {
+function Photo({ path, c, live }: { path: string; c: ReturnType<typeof usePalette>; live: boolean }) {
+  const [tries, setTries] = useState(0)
   const [uri, setUri] = useState<string | null | undefined>(undefined)
-  useEffect(() => { let on = true; photoUri(path).then((u) => { if (on) setUri(u) }); return () => { on = false } }, [path])
+  useEffect(() => { let on = true; photoUri(path).then((u) => { if (on) setUri(u) }); return () => { on = false } }, [path, live, tries])
   if (uri) return <Image source={{ uri }} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: c.wash }} resizeMode="cover" accessibilityLabel="A photo from its story" />
   return (
-    <View style={{ height: 70, borderRadius: 14, backgroundColor: c.wash, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: c.muted, fontSize: 14 }}>{uri === undefined ? 'Fetching the photo…' : '📷 Photo on your computer: it shows here after you open it once at home'}</Text>
-    </View>
+    <Pressable disabled={uri === undefined || !live} onPress={() => { setUri(undefined); setTries((n) => n + 1) }}
+      style={{ height: 70, borderRadius: 14, backgroundColor: c.wash, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }}>
+      <Text style={{ color: c.muted, fontSize: 14, textAlign: 'center' }}>{uri === undefined ? 'Fetching the photo…' : live ? '📷 The photo could not be fetched. Tap to try again.' : '📷 Photo on your computer: it shows here after you open it once at home'}</Text>
+    </Pressable>
   )
 }
 
@@ -41,6 +43,7 @@ export function PlantScreen({ uid }: { uid: string }) {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
   const live = useLive()
+  const sync = useSyncStatus()
   const u = useLength()
   // to another tab: every plant page over the tabs goes, or the tabs' page would be opened a second time under them
   const toTab = (to: Parameters<typeof router.navigate>[0]) => { if (router.canDismiss()) router.dismissAll(); else router.back(); router.navigate(to) }
@@ -99,7 +102,7 @@ export function PlantScreen({ uid }: { uid: string }) {
             {p.status !== 'alive' && <Chip c={c} text={p.ended_on ? `${words(p.status)} ${niceDate(p.ended_on)}` : words(p.status) ?? ''} />}
             {p.to_check && <Chip c={c} text="To check on the ground" />}
             {p.waits && <Chip c={c} text={`${p.waits === 'refused' ? '✕' : '⏳'} ${(p.isNew ? NEW : CHANGE)[p.waits]}`} />}
-            {live && !p.isNew && !p.waits && <Chip c={c} good text="✓ Up to date with the farm" />}
+            {live && !sync.syncing && !sync.error && sync.at && sync.now - Date.parse(sync.at) < 5 * 60_000 && !p.isNew && !p.waits && <Chip c={c} good text="✓ Up to date with the farm" />}
           </View>
           {no && p.waits !== 'refused' && <Chip c={c} text="✕ Your last change wasn’t taken" />}
           {p.isNew && <Text style={s.hint}>{p.refused ? `The farm didn’t take it: ${p.refused}` : 'You can put it in the right place now. Change its details or log about it once it is on the farm.'}</Text>}
@@ -171,7 +174,7 @@ export function PlantScreen({ uid }: { uid: string }) {
               <Text style={s.entryMeta}>{niceDate(dayOfStamp(e.at))}</Text>
               <Text style={s.entryTitle}>{kindIcon(e.kind)} {kindLabel(e.kind)}{describe(e) ? <Text style={{ fontWeight: '400', color: c.muted }}>{'  ' + u.said(describe(e))}</Text> : null}</Text>
               {e.notes ? <Text style={s.body}>{e.notes}</Text> : null}
-              {(e.media ?? []).filter((m) => /\.(jpe?g|png|webp|heic)$/i.test(m)).slice(0, 4).map((m) => <Photo key={m} path={m} c={c} />)}
+              {(e.media ?? []).filter((m) => /\.(jpe?g|png|webp|heic)$/i.test(m)).slice(0, 4).map((m) => <Photo key={m} path={m} c={c} live={live} />)}
             </View>
           ))}
         </Rise>

@@ -307,6 +307,7 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
   const s = useMemo(() => styles(c), [c])
   const computer = useLaptop()
   const today = dayString(new Date())
+  const older = dayString(new Date(new Date().setDate(new Date().getDate() - 120)))      // the phone keeps the days since; before them it can't say "nothing"
   const [month, setMonth] = useState(monthOf(today))
   const [day, setDay] = useState<string | null>(null)
   const [saves, setTick] = useState(0)
@@ -389,6 +390,7 @@ export function JournalScreen({ onChanged }: { onChanged?: () => void }) {
         <View style={[s.card, { alignItems: 'center' }]}>
           <Text style={s.small}>{day ? t('diary_nothing_day', { day: nice(day, { weekday: 'long', day: 'numeric', month: 'long' }) }) : t('diary_nothing_month')}</Text>
           {day && day <= today && <Pressable onPress={() => setEdit({ entry: null, day })}><Text style={s.link}>{t('diary_write_day')}</Text></Pressable>}
+          {day && getSetting('pairing_code') && day < older && <Text style={[s.faintSmall, { textAlign: 'center' }]}>{t('diary_older')}</Text>}
           {!day && <Text style={[s.faintSmall, { textAlign: 'center' }]}>{t('diary_sync_hint')}</Text>}
         </View>
       }

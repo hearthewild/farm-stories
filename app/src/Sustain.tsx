@@ -16,7 +16,7 @@ type S = { year: number
 export function SustainReport({ settings, year, setYear }: { settings: Settings; year: number; setYear: (y: number) => void }) {
   const [s, setS] = useState<S | null>(null)
   const [err, setErr] = useState('')
-  useEffect(() => { setS(null); getWork<S>(settings, 'sustainability', { year }).then(setS).catch((e: Error) => setErr(e.message)) }, [settings, year])
+  useEffect(() => { let on = true; setErr(''); setS((o) => (o?.year === year ? o : null)); getWork<S>(settings, 'sustainability', { year }).then((x) => { if (on) setS(x) }).catch((e: Error) => { if (on) setErr(e.message) }); return () => { on = false } }, [settings, year])
   return (
     <>
       <div className="row no-print rp-bar"><YearPick year={year} setYear={setYear} /><button className="primary" onClick={() => window.print()}>Print</button></div>

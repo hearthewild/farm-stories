@@ -200,11 +200,18 @@ export function Solar({ settings }: { settings: Settings }) {
     setMonth(d.slice(0, 7))
   }, [])
   const load = useCallback(() => getSolar(settings).then((x) => {
-    setS(x)
+    setS(x); setErr('')
     if (!picked.current) pickLatest(x)
   }).catch((e: Error) => setErr(e.message)), [settings, pickLatest])
   useEffect(() => { void load() }, [load])
-  useEffect(() => { if (day) getSolarDay(settings, day).then(setDayData).catch((e: Error) => setErr(e.message)) }, [settings, day])
+  const [dayErr, setDayErr] = useState('')
+  const [dayAgain, setDayAgain] = useState(0)
+  useEffect(() => {
+    if (!day) return
+    let on = true
+    getSolarDay(settings, day).then((x) => { if (on) { setDayData(x); setDayErr('') } }).catch((e: Error) => { if (on) setDayErr(e.message) })
+    return () => { on = false }
+  }, [settings, day, dayAgain])
 
   const run = async (folder: string) => {
     if (!folder) return
@@ -374,7 +381,8 @@ export function Solar({ settings }: { settings: Settings }) {
               <span style={{ opacity: .7 }}>faded: under 20 hours logged</span></p>
           </section>
 
-          {day && dayData && (
+          {day && dayData?.day !== day && (dayErr ? <p className="error">{dayErr} <button className="ghost small" onClick={() => { setDayErr(''); setDayAgain((n) => n + 1) }}>Try again</button></p> : <p className="hint">Reading this day…</p>)}
+          {day && dayData?.day === day && (
             <section className="fcard">
               <div className="sol-hero">
                 {rainy ? <RainCloud size={60} /> : today?.sky ? <Sky sky={today.sky} size={60} /> : <Battery pct={today?.full_at ? 100 : Math.max(0, battMax)} full={!!today?.full_at} size={60} />}

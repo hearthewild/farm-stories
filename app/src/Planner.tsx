@@ -240,17 +240,24 @@ export function PlannerPage({ settings, live }: { settings: Settings; live: bool
   const [view, setView] = useState<Smart | string>(() => pending ? pending.list || 'all' : localStorage.getItem('farmstories.plannerview') || 'overview')
   useEffect(() => { localStorage.setItem('farmstories.plannerview', view) }, [view])
   const [b, setB] = useState<TaskBoard | null>(null)
+  const [bFor, setBFor] = useState<string | null>(null)          // what `b` was asked for: "Nothing due" is only said once it is this one's
+  const want = useRef<string | null>(null)
   const [err, setErr] = useState('')
   const [newList, setNewList] = useState('')
   const [chat, setChat] = useState(false)
   // a task opened from elsewhere (the overview's Next up): its list shows with the task open
   const [focus, setFocus] = useState(pending?.uid ?? '')
-  useEffect(() => { if (!focus) return; const t = window.setTimeout(() => setFocus(''), 1500); return () => window.clearTimeout(t) }, [focus])
   const helper = useHelperModel(settings)
+  const asks = view === 'done' ? 'done' : SMART.some(([k]) => k === view) ? '' : view       // the tasks due today are in the same answer as all of them
   const load = useCallback(() => {
-    getTasks(settings, { done: view === 'done', list: SMART.some(([k]) => k === view) ? '' : view }).then(setB).catch((e: Error) => setErr(e.message))
-  }, [settings, view])
+    want.current = asks
+    getTasks(settings, { done: view === 'done', list: SMART.some(([k]) => k === view) ? '' : view }).then((r) => { if (want.current === asks) { setB(r); setBFor(asks); setErr('') } }).catch((e: Error) => { if (want.current === asks) setErr(e.message) })
+  }, [settings, view, asks])
   useEffect(() => { if (live) load() }, [live, load])
+  const loadNow = useRef(load)             // a save that ends after another list was opened reads that one, not the list it was made in
+  useEffect(() => { loadNow.current = load }, [load])
+  const changed = useCallback(() => loadNow.current(), [])
+  useEffect(() => { if (!focus || bFor !== asks) return; const t = window.setTimeout(() => setFocus(''), 1500); return () => window.clearTimeout(t) }, [focus, bFor, asks])
   if (!live) return <div className="page"><p className="hint">The planner needs the farm file open on this computer.</p></div>
   if (!b) return <div className="page">{err ? <p className="err">{err}</p> : <p className="hint">Opening the planner…</p>}</div>
   const today = b.today, week = addDays(today, 6)
@@ -275,7 +282,7 @@ export function PlannerPage({ settings, live }: { settings: Settings; live: bool
           <button key={l.uid} className={view === l.uid ? 'on' : ''} onClick={() => setView(l.uid)}><i style={{ background: l.colour }} />{l.name}{l.open ? <small>{l.open}</small> : null}</button>
         ))}
         <input className="pl-newlist" placeholder="＋ New list" value={newList} onChange={(e) => setNewList(e.target.value)}
-          onKeyDown={async (e) => { if (e.key === 'Enter' && newList.trim()) { try { await saveTaskList(settings, { name: newList.trim() }); setNewList(''); setErr(''); load() } catch (x) { setErr((x as Error).message) } } }} />
+          onKeyDown={async (e) => { if (e.key === 'Enter' && newList.trim()) { try { await saveTaskList(settings, { name: newList.trim() }); setNewList(''); setErr(''); changed() } catch (x) { setErr((x as Error).message) } } }} />
       </aside>
       <section className="pl-main">
         <header className="pl-head">
@@ -285,14 +292,15 @@ export function PlannerPage({ settings, live }: { settings: Settings; live: bool
           {view === 'today' && <p className="hint">{new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}{b.counts.overdue ? ` · ${b.counts.overdue} overdue` : ''}</p>}
           {list && <button className="link" onClick={async () => { if (await ask(`Delete the list "${list.name}"? Its tasks stay, with no list.`)) { try { await saveTaskList(settings, { uid: list.uid, delete: true }); setErr(''); setView('all') } catch (x) { setErr((x as Error).message) } } }}>Delete list</button>}
         </header>
-        {view !== 'done' && <QuickAdd settings={settings} list={list?.uid} defaultDue={view === 'today' ? today : undefined} onAdded={load} />}
+        {view !== 'done' && <QuickAdd settings={settings} list={list?.uid} defaultDue={view === 'today' ? today : undefined} onAdded={changed} />}
         {err && <p className="err">{err}</p>}
-        {view === 'overview' ? <PlannerOverview settings={settings} today={today} onOpen={setView} onOpenTask={(t) => { setFocus(t.uid); setView(t.list_uid || 'all') }} onChanged={load} key={b.tasks.length + ':' + b.counts.open} />
-          : view === 'calendar' ? <Month tasks={b.tasks} today={today} settings={settings} onChanged={load} />
-          : shown.length ? <Groups tasks={shown} lists={b.lists} settings={settings} today={today} onChanged={load} group={view === 'done' ? 'flat' : 'day'} focus={focus} />
+        {view === 'overview' ? <PlannerOverview settings={settings} today={today} onOpen={setView} onOpenTask={(t) => { setFocus(t.uid); setView(t.list_uid || 'all') }} onChanged={changed} stamp={b} />
+          : bFor !== asks ? (!err && <p className="hint">Opening…</p>)           // the tasks on hand are another list's
+          : view === 'calendar' ? <Month tasks={b.tasks} today={today} settings={settings} onChanged={changed} />
+          : shown.length ? <Groups tasks={shown} lists={b.lists} settings={settings} today={today} onChanged={changed} group={view === 'done' ? 'flat' : 'day'} focus={focus} />
             : <div className="pl-empty"><span aria-hidden>{view === 'today' ? '🌤️' : '🌾'}</span><p>{view === 'today' ? 'Nothing due today.' : view === 'done' ? 'Nothing done in the last week yet.' : 'Nothing here yet.'}</p></div>}
       </section>
-      <aside className="pl-side">{chat && <AssistantPanel settings={settings} onChanged={load} onClose={() => setChat(false)} model={helper} />}<SeasonCard settings={settings} /><Suggested settings={settings} onChanged={load} /></aside>
+      <aside className="pl-side">{chat && <AssistantPanel settings={settings} onChanged={changed} onClose={() => setChat(false)} model={helper} />}<SeasonCard settings={settings} /><Suggested settings={settings} onChanged={changed} /></aside>
     </div>
   )
 }

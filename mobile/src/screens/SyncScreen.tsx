@@ -5,8 +5,8 @@ import { router, useFocusEffect } from 'expo-router'
 import { useT } from '../i18n/index.ts'
 import { usePalette } from '../theme'
 import { farmPending } from '../farm/phone'
-import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, setSetting } from '../db'
-import { runSync, syncWords, waiting } from '../lib/live'
+import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, setSetting, unsentTicks } from '../db'
+import { countWords, keepLast, lastWords, runSync, waiting } from '../lib/live'
 import { appStyles } from '../ui/styles'
 import { Hero, Rise } from '../ui/look'
 import { useKeyboardScroll } from '../ui/keyboard'
@@ -20,14 +20,14 @@ export function SyncScreen() {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)   // a sync that worked: "Sync completed", and Done goes back to logging
-  const [status, setStatus] = useState(getSetting('last_sync') ?? '')
+  const [status, setStatus] = useState<string | null>(null)   // what it is doing or what went wrong; else the last sync
   const [pending, setPending] = useState(pendingCount())
-  const waitingNow = waiting()
+  const waitingNow = waiting(), last = lastWords()
   useFocusEffect(useCallback(() => setPending(pendingCount()), []))
 
   const run = async () => {
     Keyboard.dismiss()   // the keyboard covered the progress and the result
-    if (!address.trim() || !code.trim()) return Alert.alert('Enter the computer address and pairing code shown on the computer.')
+    if (!address.trim() || !code.trim()) return Alert.alert(t('sync_need_both'))
     const at = address.trim()
     setSetting('laptop_address', at)
     setSetting('pairing_code', code.trim())
@@ -35,9 +35,8 @@ export function SyncScreen() {
     setDone(false)
     try {
       const r = await runSync(at, code.trim(), setStatus)
-      const msg = syncWords(r, address)
-      setStatus(msg)
-      setSetting('last_sync', msg)
+      keepLast(r, address)
+      setStatus(null)
       setDone(true)
     } catch (e) {
       setStatus((e as Error).message)
@@ -50,16 +49,16 @@ export function SyncScreen() {
   return (
     <ScrollView {...kb.scroll}
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 16 + kb.inset }} keyboardShouldPersistTaps="handled">
-      <Hero eyebrow="Phone ⇄ your farm" title={waitingNow ? `${waitingNow} ${waitingNow === 1 ? 'thing is' : 'things are'} still only on this phone.` : getSetting('last_sync_at') ? 'All sent. Nothing is waiting on this phone.' : 'Join this phone to your farm.'}>
+      <Hero eyebrow={t('sync_eyebrow')} title={waitingNow ? t(waitingNow === 1 ? 'sync_wait_one' : 'sync_wait_many', { n: waitingNow }) : getSetting('last_sync_at') ? t('sync_all_sent') : t('sync_join')}>
         <Text style={{ color: 'rgba(244,239,226,0.8)', fontSize: 15, lineHeight: 21 }}>
-          Use the address and pairing code from Settings › Your farm on your computer, or your own server&apos;s address. Nothing goes anywhere else.
+          {t('sync_where_hint')}
         </Text>
       </Hero>
       <Rise i={1} style={[s.card, { gap: 8 }]}>
-      <Text style={s.label}>Computer address</Text>
+      <Text style={s.label}>{t('sync_address')}</Text>
       <TextInput style={s.input} value={address} returnKeyType="next" onChangeText={setAddress} onEndEditing={() => { if (address.trim()) setSetting('laptop_address', address.trim()) }} autoCapitalize="none"
         autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.20:8787" />
-      <Text style={s.label}>Pairing code</Text>
+      <Text style={s.label}>{t('sync_code')}</Text>
       <TextInput style={s.input} value={code} onChangeText={setCode} onEndEditing={() => { if (code.trim()) setSetting('pairing_code', code.trim()) }} autoCapitalize="none"
         autoCorrect={false} keyboardType="numbers-and-punctuation" placeholder="1234-5678-9012"
         returnKeyType="go" onSubmitEditing={() => { if (!busy) run() }} />
@@ -71,13 +70,12 @@ export function SyncScreen() {
         </Pressable>
       </> : (
         <Pressable style={({ pressed }) => [s.save, busy && { opacity: 0.6 }, pressed && s.pressed]} onPress={run} disabled={busy}>
-          <Text style={s.saveText}>{busy ? 'Syncing…' : 'Sync now'}</Text>
+          <Text style={s.saveText}>{busy ? t('pill_syncing') : t('sync_now')}</Text>
         </Pressable>
       )}
-      {status ? <Text style={s.body} accessibilityLiveRegion="polite">{status}</Text> : null}
+      {status ?? last ? <Text style={s.body} accessibilityLiveRegion="polite">{status ?? last}</Text> : null}
       </Rise>
-      {waitingNow > 0 && <Text style={s.hint}>Waiting on this phone: {[[mapPending(), 'plant or place', 'plants and places'], [pending.events, 'moment', 'moments'], [recordsPending() + farmPending(), 'harvest, work or money entry', 'harvest, work and money entries'], [diaryPending(), 'journal change', 'journal changes'], [pending.media, 'photo or video', 'photos and videos']]
-        .filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}.</Text>}
+      {waitingNow > 0 && <Text style={s.hint}>{t('sync_waits', { what: countWords([['place', mapPending()], ['moment', pending.events], ['record', recordsPending() + farmPending()], ['diary', diaryPending()], ['media', pending.media], ['tick', unsentTicks().length]]) })}</Text>}
     </ScrollView>
   )
 }

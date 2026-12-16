@@ -14,15 +14,15 @@ const monday = (s: string) => plus(s, -((day(s).getDay() + 6) % 7))
 const short = (s: string) => day(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 const NONE = { uid: '', name: 'No list', colour: '#9a8f84' }
 
-export function PlannerOverview({ settings, today, onOpen, onOpenTask, onChanged }: {
-  settings: Settings; today: string; onOpen: (view: string) => void; onOpenTask?: (t: Task) => void; onChanged: () => void
+export function PlannerOverview({ settings, today, onOpen, onOpenTask, onChanged, stamp }: {
+  settings: Settings; today: string; onOpen: (view: string) => void; onOpenTask?: (t: Task) => void; onChanged: () => void; stamp?: unknown
 }) {
   const [b, setB] = useState<TaskBoard | null>(null)
   const [err, setErr] = useState('')
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    getTasks(settings, { done: true, from: plus(today, -7 * WEEKS_BACK) }).then(setB).catch((e: Error) => setErr(e.message))
-  }, [settings, today, tick])
+    getTasks(settings, { done: true, from: plus(today, -7 * WEEKS_BACK) }).then((r) => { setB(r); setErr('') }).catch((e: Error) => setErr(e.message))
+  }, [settings, today, tick, stamp])      // stamp: the page's own list changed
 
   const o = useMemo(() => {
     if (!b) return null
@@ -57,7 +57,7 @@ export function PlannerOverview({ settings, today, onOpen, onOpenTask, onChanged
     return { open, overdue, thisWeek, doneWeek, next, weeks, lanes, perWeek, byList, back, doneWeeks, onTime, dated: dated.length, src, streak, someday: open.filter((t) => !t.due).length }
   }, [b, today])
 
-  if (err) return <p className="err">{err}</p>
+  if (err && !o) return <p className="err">{err}</p>
   if (!o) return <p className="hint">Gathering the work…</p>
   const wantWeek = o.thisWeek.length + o.overdue.length + o.doneWeek.length
   const pct = wantWeek ? o.doneWeek.length / wantWeek : 0

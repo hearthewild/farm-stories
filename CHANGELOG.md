@@ -5,6 +5,16 @@
 - **Animals and Compost** save again: **Fed**, **Count** and **Record what happened** for animals, and **Turned**, **Stirred**, **Used on a block** and **Other work** for a batch, were refused ("group uid is needed"). No version until now could save them on the computer.
 - Phone: **Say it** in English works when the phone has another kind of English than the one asked for. It said "This phone can't hear this language yet".
 - Phone: **approve workers' entries from your own phone**, in Lite and Advanced. When entries wait for your OK, Today says how many. Open one to see everything the worker entered, the photos, and for a plant a small map of where it stands; then Approve, Send back with a reason, or Decline. Without a connection you can read them and decide later. Owners' and managers' phones only; the farm's computer needs 0.9.10 or newer for Decline and the details.
+- Pages that say something only once they know it. While a page was still reading, or when the farm didn't answer, many pages spoke as if there was nothing:
+  - Computer: Home said "Nothing recorded" and "The first page is empty", Nature "Nothing recorded yet", the papers "Nothing waiting", the planner "Nothing due today". They now say they are still looking, or that it could not be read. What is already on the page stays when a later look fails.
+  - Computer: Home's numbers no longer vanish for a moment when a change arrives from a phone.
+  - Computer: after another year, list, kind or day is chosen, the earlier one's numbers are no longer shown under the new name while the new ones are read. This holds for harvests, work, money, budget, watering, nature, the planner, the journal and the reports.
+  - Computer: in a narrow window, the "spent / sold" key on Money and bills no longer lies over the menu.
+  - Computer: a save or a sync that ends after another list, day or range was opened no longer brings the earlier one back.
+  - Computer: contour lines and satellite or drone pictures that could not be read are asked for again by themselves.
+  - Phone: the **Sync** page and the header's sync words are in Kannada, Tamil and Hindi too. They were English only.
+  - Phone: when the computer can't be reached, the Sync page says so in plain words. It showed a technical message ("java.net.ConnectException").
+  - Phone: Farm, Map, Where is my farm, the diary and the approvals say when something is still on its way or could not be asked for. "Up to date" is said only after a recent sync.
 - A fourth round, with many phones and computers working on one farm at once, odd input sent to every address, power cuts and old versions:
   - Work: a work day with a wage could not be saved while the books held a bill in foreign money that still had no exchange rate (with no internet, or a currency the bank doesn't publish).
   - Computer: a page that goes wrong says so in its own place. It left the whole window empty, menu and all.

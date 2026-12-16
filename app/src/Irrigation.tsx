@@ -22,7 +22,7 @@ const KIND_WORD: Record<Kind, string> = { pipe: 'pipeline', zone: 'zone', valve:
 export function IrrigationPage({ settings, live, onChanged, onShowShape }: { settings: Settings; live: boolean; onChanged?: () => void; onShowShape?: (r: ShapeRef) => void }) {
   const u = useUnits()
   const [year, setYear] = useState(new Date().getFullYear())
-  const { data: w, err, load } = useWork<Irr>(settings, 'irrigation', { from: `${year}-01-01`, to: `${year}-12-31` })
+  const { data: w, stale, err, load } = useWork<Irr>(settings, 'irrigation', { from: `${year}-01-01`, to: `${year}-12-31` })
   const places = usePlaces(settings)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
   const [msg, setMsg] = useState('')
@@ -50,11 +50,12 @@ export function IrrigationPage({ settings, live, onChanged, onShowShape }: { set
       dropPipe(settings, uid).then(() => { setMsg(''); load() }).catch((e: Error) => setMsg(e.message))
   }
   return (
-    <div className="page irrigation">
+    <div className={`page irrigation${stale ? ' reading' : ''}`}>
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Watering and pipes</p><h1 className="serif">When each zone was watered, how long, and the water it took.</h1></div>
         <div className="row no-print"><YearPick year={year} setYear={setYear} /><button className="primary" onClick={() => setForm({ day: today(), minutes: 60 })}>Add a watering</button></div>
       </div>
+      {stale && <p className="hint page-reading" role="status">{err || `Reading ${year}…`}</p>}
       <section className="money-top">
         <Tile label={`Water given in ${year}`} value={litres(t.litres)} sub={`${t.runs} watering${t.runs === 1 ? '' : 's'}, ${num(t.hours)} hours`} tone="in" />
         <Tile label="Pump energy" value={`${num(t.pump_kwh)} kWh`} sub="from the pumps' power and hours" />

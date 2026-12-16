@@ -167,7 +167,7 @@ function Details({ c, save }: { c: Cert; save: (b: Partial<Cert>) => Promise<voi
   )
 }
 
-function CertPapers({ c, settings, docs, open, reload }: { c: Cert; settings: Settings; docs: DocList | null; open: (d: FarmDoc) => void; reload: () => void }) {
+function CertPapers({ c, settings, docs, lost, open, reload }: { lost: boolean; c: Cert; settings: Settings; docs: DocList | null; open: (d: FarmDoc) => void; reload: () => void }) {
   const mine = docs?.docs.filter((d) => d.cert_uid === c.uid) ?? []
   const certs = mine.filter((d) => d.kind === 'certificate').sort((a, b) => (b.expires_on ?? b.day ?? '').localeCompare(a.expires_on ?? a.day ?? ''))
   const records = mine.filter((d) => d.kind !== 'certificate')
@@ -195,7 +195,7 @@ function CertPapers({ c, settings, docs, open, reload }: { c: Cert; settings: Se
       {records.length > 0 ? (
         <details className="cert-records"><summary>{records.length} paper{records.length > 1 ? 's' : ''}: applications, pledges, appraisals, guides</summary>
           <ul className="doc-list">{records.map((d) => <DocRow key={d.uid} d={d} settings={settings} kinds={docs!.kinds} onChanged={reload} open={open} />)}</ul></details>
-      ) : !certs.length && <p className="hint">No papers yet: add the certificate, the pledge, inspection reports or group papers. A PDF or a photo is enough.</p>}
+      ) : !docs ? <p className="hint">{lost ? 'The papers could not be read just now.' : 'Opening the papers…'}</p> : !certs.length && <p className="hint">No papers yet: add the certificate, the pledge, inspection reports or group papers. A PDF or a photo is enough.</p>}
     </div>
   )
 }
@@ -260,8 +260,9 @@ export function CertsPage({ settings, live, onDiary }: { settings: Settings; liv
   const [d, setD] = useState<Certs | null>(null)
   const [err, setErr] = useState('')
   const [docs, setDocs] = useState<DocList | null>(null)
+  const [noDocs, setNoDocs] = useState(false)
   const viewer = useDocViewer(settings)
-  const loadDocs = useCallback(() => { getDocs(settings).then(setDocs).catch(() => setDocs(null)) }, [settings])
+  const loadDocs = useCallback(() => { getDocs(settings).then((x) => { setDocs(x); setNoDocs(false) }).catch(() => setNoDocs(true)) }, [settings])
   useEffect(() => { if (live) { getCerts(settings).then(setD).catch((e: Error) => setErr(e.message)); loadDocs() } }, [settings, live, loadDocs])
   if (!live) return <div className="page"><p className="hint">Certifications need the farm file open on this computer.</p></div>
   if (!d) return <div className="page">{err ? <p className="err">{err}</p> : <p className="hint">Reading the farm's records…</p>}</div>
@@ -315,7 +316,7 @@ export function CertsPage({ settings, live, onDiary }: { settings: Settings; liv
 
       <div className="certs-grid no-print">
         {d.certs.map((c) => <CertCard key={c.uid} c={c} settings={settings} onData={setD}
-          papers={<CertPapers c={c} settings={settings} docs={docs} open={viewer.open} reload={loadDocs} />} />)}
+          papers={<CertPapers c={c} settings={settings} docs={docs} lost={noDocs} open={viewer.open} reload={loadDocs} />} />)}
       </div>
       <RecordSheet d={d} />
       {viewer.sheet}

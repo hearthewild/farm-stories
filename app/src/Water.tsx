@@ -78,8 +78,8 @@ function WaterMap({ data, settings, w, terr, cset, own, show, draft, setDraft, s
   const el = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<maplibregl.Map | null>(null)
   const [bm, setBm] = useState<Basemap>(() => (localStorage.getItem('farmstories.basemap') as Basemap) || 'plain')
-  const { picture } = useSatellite(settings)
-  const { flights, flight, picture: dronePic, choose } = useDrone(settings)
+  const { picture, wait } = useSatellite(settings)
+  const { flights, flight, picture: dronePic, choose, wait: droneWait } = useDrone(settings)
   const fine = !!cset?.source      // contours from a drone survey or GLO-30; else the terrain tiles' own, as before
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -203,7 +203,7 @@ function WaterMap({ data, settings, w, terr, cset, own, show, draft, setDraft, s
   return (
     <div className="plan-mapbox water-mapbox">
       <div ref={el} className="planmap-gl" />
-      <BasemapPicker value={bm} onChange={setBm} picture={picture} drone={dronePic} flights={flights} flight={flight} onFlight={choose} />
+      <BasemapPicker value={bm} onChange={setBm} picture={picture} wait={wait} droneWait={droneWait} drone={dronePic} flights={flights} flight={flight} onFlight={choose} />
       {!data && <p className="hint plan-nomap">The farm map is still loading.</p>}
     </div>
   )
@@ -339,7 +339,7 @@ export function WaterPage({ settings, live, data }: { settings: Settings; live: 
     setFiles(f)
     setOwn(await Promise.all(f.contours.map((c) => getContourGeo(settings, c.doc_uid).catch(() => fc([])))))
   }, [settings])
-  useEffect(() => { if (live) { load(); loadFiles().catch((e: Error) => setErr(e.message)) } }, [live, load, loadFiles])
+  useEffect(() => { if (live) { setErr(''); load(); loadFiles().catch((e: Error) => setErr(e.message)) } }, [live, load, loadFiles])
   // The land's shape is worked out once on the farm computer (the first time it fetches the elevation tiles).
   useEffect(() => {
     if (!live) return
@@ -351,13 +351,14 @@ export function WaterPage({ settings, live, data }: { settings: Settings; live: 
         setTerr(t)
         if (t.contours) { load(); return }
         if (t.terrain.problem) return
-      } catch (e) { setErr((e as Error).message); return }
+      } catch (e) { if (!stop) setErr((e as Error).message); return }
       setTimeout(poll, 2500)
     }
     poll()
     return () => { stop = true }
   }, [live, settings, every, load])
 
+  const [again, setAgain] = useState(0)
   // Contours from the best elevation the farm has (a drone survey, else Copernicus GLO-30); while GLO-30 is being
   // read, look again every few seconds, then tell the farm map too.
   useEffect(() => {
@@ -375,9 +376,9 @@ export function WaterPage({ settings, live, data }: { settings: Settings; live: 
     }
     poll()
     return () => { stop = true }
-  }, [live, settings, cEvery, tick])
+  }, [live, settings, cEvery, tick, again])
   const getRough = async () => {
-    try { await fetchElevation(settings); setCset((c) => c && { ...c, elevation: { ...c.elevation, busy: true, problem: null } }); setCEvery(null); setTimeout(() => getContours(settings).then(setCset).catch(() => {}), 1500) } catch (e) { setErr((e as Error).message) }
+    try { await fetchElevation(settings); setCset((c) => c && { ...c, elevation: { ...c.elevation, busy: true, problem: null } }); setCEvery(null); setTimeout(() => setAgain((n) => n + 1), 1500) } catch (e) { setErr((e as Error).message) }
   }
   const elevBusy = !!cset?.elevation.busy
 
@@ -424,9 +425,9 @@ export function WaterPage({ settings, live, data }: { settings: Settings; live: 
           {w && <em>{u.m2(w.roof.m2)} of roof at {u.rain(w.roof.rain_mm)}</em>}</div>
         <div className="w-tile green"><span className="w-ico">🌱</span><b>{w?.land.kept_pct != null ? <Count to={w.land.kept_pct} fmt={(v) => `${v.toFixed(1)}%`} /> : '–'}</b><span>of the rain stays on the land</span>
           {w && <em>{m3(w.land.kept_m3)} of {m3(w.land.rain_m3)} this year</em>}</div>
-        <div className={`w-tile ${ws?.lasts_days != null ? 'red' : 'sun'}`}><span className="w-ico">{ws?.lasts_days != null ? '⚠️' : '☀️'}</span>
+        <div className={`w-tile ${ws?.lasts_days != null ? 'red' : 'sun'}`}><span className="w-ico">{!ws ? '💧' : ws.lasts_days != null ? '⚠️' : '☀️'}</span>
           <b>{ws ? (ws.lasts_days != null ? `${ws.lasts_days} days` : ws.rains_month ? `Until ${MONTHS[ws.rains_month - 1]}` : '–') : '–'}</b>
-          <span>{ws?.lasts_days != null ? 'the stored water lasts' : 'the stored water lasts, to the rains'}</span>
+          <span>{!ws ? 'how long the stored water lasts' : ws.lasts_days != null ? 'the stored water lasts' : 'the stored water lasts, to the rains'}</span>
           {ws && <em>{litres(ws.need_l_day_now)} a day for {ws.plants_watered} young plants</em>}</div>
         <div className="w-tile leaf"><span className="w-ico">🌳</span><b>{w ? <Count to={w.carbon.total_t_co2} fmt={(v) => `${Math.round(v)} t`} /> : '–'}</b><span>CO₂ held in soil and plants</span>
           {w && <em>+{w.carbon.yearly_t_co2} t a year from the plants</em>}</div>

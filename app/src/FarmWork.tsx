@@ -25,7 +25,7 @@ export function HarvestPage({ settings, live, data, forPlant, onForPlant, onChan
   // a year, or 0 for all of them; remembered
   const [year, setYear] = useState(() => { const v = localStorage.getItem('farmstories.harvestYear'); return v === '0' ? 0 : new Date().getFullYear() })
   useEffect(() => { localStorage.setItem('farmstories.harvestYear', year ? 'one' : '0') }, [year])
-  const { data: h, err, load: reload } = useWork<Harvests>(settings, 'harvests', year ? yearRange(year) : {})
+  const { data: h, stale, err, load: reload } = useWork<Harvests>(settings, 'harvests', year ? yearRange(year) : {})
   // a lot that names plants is in their stories on the map: refresh the map's data too
   const load = () => { reload(); onChanged?.() }
   const places = usePlaces(settings)
@@ -68,11 +68,12 @@ export function HarvestPage({ settings, live, data, forPlant, onForPlant, onChan
     { key: 'notes', label: 'Notes', type: 'notes' },
   ]
   return (
-    <div className="page harvests">
+    <div className={`page harvests${stale ? ' reading' : ''}`}>
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Harvests</p><h1 className="serif">Every picking as a lot: what, from where, how much.</h1></div>
         <div className="row no-print"><YearPick year={year} setYear={setYear} all /><button className="primary" onClick={() => { setFile(null); setForm({ day: today(), fate: 'sold' }) }}>Add a harvest</button></div>
       </div>
+      {stale && <p className="hint page-reading" role="status">{err || `Reading ${year || 'every year'}…`}</p>}
       <HarvestBand h={h} year={year} />
       {!year && <YearByYear h={h} />}
       {onWhy && h.lots.length > 0 && (
@@ -683,7 +684,7 @@ function WorkPhotos({ files, setFiles }: { files: File[]; setFiles: (f: File[]) 
 export function LabourPage({ settings, live, onWages }: { settings: Settings; live: boolean; onWages?: () => void }) {
   const [period, setPeriod] = useState<Period>(() => periodOf(String(new Date().getFullYear())))
   const year = period.year
-  const { data: L, err, load } = useWork<Labour>(settings, 'labour', { from: period.from, to: period.to })
+  const { data: L, stale, err, load } = useWork<Labour>(settings, 'labour', { from: period.from, to: period.to })
   const [bump, setBump] = useState(0)
   const places = usePlaces(settings, bump)
   const [form, setForm] = useState<Record<string, unknown> | null>(null)
@@ -716,7 +717,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
     { key: 'active', label: 'Still working here', type: 'bool' }, { key: 'notes', label: 'Notes', type: 'notes' }]
   const tally = L[by]
   return (
-    <div className="page labour">
+    <div className={`page labour${stale ? ' reading' : ''}`}>
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Work and labour</p><h1 className="serif">Who worked, on what, where, and what it cost.</h1></div>
         <div className="row no-print"><PeriodPick p={period} set={(p) => { setPeriod(p); setPick(null) }} />
@@ -724,6 +725,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
           <button className="ghost" onClick={() => { setFace(null); setPerson({ active: 1 }) }}>Add a person</button>
           {onWages && <button className="ghost" onClick={onWages}>📈 Wages over time</button>}</div>
       </div>
+      {stale && <p className="hint page-reading" role="status">{err || `Reading ${period.label}…`}</p>}
       <LabourTiles L={L} year={year} />
       {person && <RecordForm settings={settings} kind="workers" fields={personFields} places={places} start={person} title={person.uid ? `Change ${String(person.name)}` : 'Someone who works on the farm'}
         extra={(d) => <PersonPhoto d={{ ...person, ...d }} file={face} setFile={setFace} settings={settings} />}

@@ -97,13 +97,16 @@ function Chart({ h, show }: { h: BioHistory; show: Set<string> }) {
 export function BiodiversityTab({ settings }: { settings: Settings }) {
   const [range, setRange] = useState<Range>(() => ({ from: '', to: localDay(), label: 'Since records began', key: 'all' }))
   const [h, setH] = useState<BioHistory | null>(null)
+  const [hFor, setHFor] = useState<Range | null>(null)
   const [err, setErr] = useState('')
   const [show, setShow] = useState<Set<string>>(() => new Set(['index']))
   useEffect(() => {
-    getBiodiversity(settings, range.from, range.to).then((x) => { setH(x); setErr('') }).catch((e: Error) => setErr(e.message))
+    let on = true
+    getBiodiversity(settings, range.from, range.to).then((x) => { if (on) { setH(x); setHFor(range); setErr('') } }).catch((e: Error) => on && setErr(e.message))
+    return () => { on = false }
   }, [settings, range])
   const parts = useMemo(() => h?.now.parts ?? [], [h])
-  if (err) return <p className="err">{err}</p>
+  if (err && !h) return <p className="err">{err}</p>
   if (!h) return <p className="hint">Working out the meter…</p>
   const toggle = (k: string) => setShow((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const c = h.change
@@ -132,7 +135,7 @@ export function BiodiversityTab({ settings }: { settings: Settings }) {
           {c.word === 'steady' ? 'Steady' : `${c.word === 'up' ? 'Up' : 'Down'} ${Math.abs(c.points).toFixed(0)} points`} from {day(c.from)} to {day(c.to)}</span>}
       </div>
       <div className="range-bar">
-        <span className="hint">{range.key === 'all' ? `Since records began (${day(h.since)})` : rangeWords(range)}</span>
+        <span className="hint">{hFor !== range ? (err || 'Working out the meter…') : range.key === 'all' ? `Since records began (${day(h.since)})` : rangeWords(range)}</span>
         <div className="row">
           <button className={`ghost small ${range.key === 'all' ? 'on' : ''}`} onClick={() => setRange({ from: '', to: localDay(), label: 'Since records began', key: 'all' })}>Since the start</button>
           <RangePicker key={range.key === 'all' ? 'all' : 'picked'} value={range} onChange={setRange} />

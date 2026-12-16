@@ -118,7 +118,7 @@ function HeldMap({ settings, data, at, was }: { settings: Settings; data: FarmDa
   const el = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<maplibregl.Map | null>(null)
   const [bm, setBm] = useState<Basemap>(() => (localStorage.getItem('farmstories.basemap') as Basemap) || 'plain')
-  const { picture } = useSatellite(settings)
+  const { picture, wait } = useSatellite(settings)
   const key = `${at.join()}|${was?.join() ?? ''}`
   useEffect(() => {
     if (!el.current) return
@@ -135,7 +135,7 @@ function HeldMap({ settings, data, at, was }: { settings: Settings; data: FarmDa
   useEffect(() => {
     map?.setStyle(baseStyle(bm, picture), { transformStyle: (_p, next) => withFarm(next as maplibregl.StyleSpecification, data, bm) })
   }, [map, bm, picture, data])
-  return <div className="held-map"><div ref={el} /><BasemapPicker value={bm} onChange={setBm} picture={picture} /></div>
+  return <div className="held-map"><div ref={el} /><BasemapPicker value={bm} onChange={setBm} picture={picture} wait={wait} /></div>
 }
 
 export function HeldDetails({ settings, e, data }: { settings: Settings; e: HeldEntry; data: FarmData | null }) {

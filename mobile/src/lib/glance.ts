@@ -77,6 +77,8 @@ export async function fetchGlance(get: Get): Promise<Glance> {
     safe(get<any>(`/work/harvests?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>(`/work/labour?from=${m}-01&to=${m}-31`)),
     safe(get<any>('/tasks')), safe(get<any>(`/expenses?from=${y}-01-01&to=${y}-12-31`)), safe(get<any>('/water')), safe(get<any>('/farm/about')), safe(get<any>('/boards')), safe(get<any>('/sync/role')),
   ])
+  // no answer at all is a lost connection, not a farm with nothing to show: what was kept stays
+  if ([score, weather, harv, lab, tasks, exp, water, about, boards, role].every((x) => x == null)) throw new Error('no answer')
   const g: Glance = { at: now.toISOString() }
   if (role?.role) g.role = role.role
   if (about && typeof about.text === 'string') g.about = { title: about.title ?? '', text: about.text, show: about.show !== false }

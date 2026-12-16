@@ -16,7 +16,7 @@ import { kindKey, plantsIn, whatWentIn, yearsOf } from './years'
 import type { BioYear, FarmData, JournalEntry, JournalItem, NatureOverview, Period, Task, TaskBoard } from './types'
 import { daysBefore, localDay, nextDay } from './lib/day'
 import { STORIES, money, pricedLines } from './Invoice'
-import { POLL_CLASS, POLL_CROPS, inr, useCountUp, useFarmNumbers, useMoney } from './lib/money'
+import { POLL_CLASS, POLL_CROPS, inr, useCountUp, useFarmNumbers, useMoney, useNumbersKnown } from './lib/money'
 import { BrandIcon } from './brand/BrandIcon'
 
 
@@ -34,20 +34,22 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   const [year, setYear] = useState<number | null>(null)
   const [job, setJob] = useState<string | null>(null)
   const shown = year ?? years[years.length - 1]?.year ?? null
-  const [entries, setEntries] = useState<JournalEntry[]>([])
+  const [entries, setEntries] = useState<JournalEntry[] | null>(null)     // null: not read yet, which is not an empty journal
+  const [lost, setLost] = useState<{ journal?: boolean; month?: boolean }>({})
   useEffect(() => {
     if (!live) return
-    getJournal(settings).then((j) => setEntries(j.entries)).catch(() => setEntries([]))
+    getJournal(settings).then((j) => { setEntries(j.entries); setLost((x) => ({ ...x, journal: false })) }).catch(() => setLost((x) => ({ ...x, journal: true })))
   }, [settings, live, data])
   const [month, setMonth] = useState<Period | null>(null)
   useEffect(() => {
     if (!live) return
     // the last 30 days, today included (the engine's end is exclusive: tomorrow)
     const today = localDay()
-    getPeriod(settings, daysBefore(today, 29), nextDay(today)).then(setMonth).catch(() => setMonth(null))
+    getPeriod(settings, daysBefore(today, 29), nextDay(today)).then((m) => { setMonth(m); setLost((x) => ({ ...x, month: false })) }).catch(() => setLost((x) => ({ ...x, month: true })))
   }, [settings, live, data])
 
   const [boards, setBoards] = useState<Boards | null>(null)
+  const [noBoards, setNoBoards] = useState(false)
   const [screen, setScreen] = useState<'home' | 'phone'>('home')
   const [arr, setArr] = useState(false)   // still arranging after switching screens
   const pick = (
@@ -57,13 +59,13 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
   )
   useEffect(() => {
     if (!live) return
-    getBoards(settings).then(setBoards).catch(() => undefined)   // a missed look keeps the page as it is
+    getBoards(settings).then(setBoards).catch(() => setNoBoards(true))   // a missed look keeps the page as it is
   }, [settings, live, data])
 
   const [nature, setNature] = useState<NatureOverview | null>(null)
   useEffect(() => {
     if (!live) return
-    getNature(settings).then(setNature).catch(() => setNature(null))
+    getNature(settings).then(setNature).catch(() => undefined)   // the last one stays
   }, [settings, live, data])
   const bio = useMemo(() => fillYears(nature?.by_year.years ?? []), [nature])
   const [bioYear, setBioYear] = useState<number | null>(null)
@@ -90,7 +92,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
       : `${now.n} new plants went in this year.`
   const sel = years.find((y) => y.year === shown)
   const selNamed = sel ? sel.uids.filter((u) => plantings[u]?.nickname).slice(0, 6) : []
-  const items = entries.flatMap((e) => e.items.filter((i) => i.status !== 'skipped').map((i) => ({ i, e }))).slice(0, 5)
+  const items = (entries ?? []).flatMap((e) => e.items.filter((i) => i.status !== 'skipped').map((i) => ({ i, e }))).slice(0, 5)
   const kinds = useMemo(() => (month ? [...month.species, ...(month.unchecked ?? [])].sort((a, b) => b.times - a.times) : []), [month])
   const jobs = month?.jobs ?? []
   const kindsShown = job ? kinds.filter((k) => k.job?.job === job) : kinds
@@ -167,7 +169,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
             <h2 className="serif">The living journal</h2>
             {items.length > 0 && <button className="link" onClick={() => go('journal')}>Write in it →</button>}
           </div>
-          {items.length === 0 ? (
+          {live && !entries ? <p className="hint">{lost.journal ? 'The journal could not be read just now.' : 'Opening the journal…'}</p> : items.length === 0 ? (
             <div className="journal-empty">
               <span className="je-art" aria-hidden>✍️</span>
               <p className="je-big hand">Today's page is empty.</p>
@@ -200,7 +202,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
             <button className="link" onClick={() => go('nature')}>See everything →</button>
           </div>
           {kinds.length === 0
-            ? <p className="hint">Nothing recorded in the last 30 days. Connect Hear The Wild and iNaturalist on the Nature page, or write what you see in the journal.</p>
+            ? <p className="hint">{!live ? 'Connect to your farm to see who shares it.' : !month ? (lost.month ? 'The last 30 days could not be read just now.' : 'Reading the last 30 days…') : 'Nothing recorded in the last 30 days. Connect Hear The Wild and iNaturalist on the Nature page, or write what you see in the journal.'}</p>
             : (
               <div className="wild-head">
                 <div className="wild-count"><b>{month?.kinds ?? kinds.length}</b><span>kinds in the last 30 days</span>
@@ -268,6 +270,7 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
           : <Board key="home" settings={settings} cards={boards.home.cards} own={boards.home.own} farmSet={boards.home.farm_set} builtins={builtins} startEdit={arr} onDone={() => setArr(false)}
               about={boards.about} onAbout={(about) => setBoards({ ...boards, about })} stamp={data} extraTools={pick}
               onSave={(cards, own) => saveLayout(settings, 'home', cards, own).then(setBoards)} />)
+        : live && !noBoards ? <p className="hint">Opening your farm…</p>      /* not the usual cards meanwhile: they would start over when the farm's own layout comes */
         : HOME_ORDER.map((n) => <Fragment key={n}>{builtins[n]}</Fragment>)}
     </div>
   )
@@ -482,7 +485,7 @@ function NatureBand({ settings, live, farm, go }: { settings: Settings; live: bo
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(key) } } })
   const part = (k: string) => n?.parts.find((p) => p.key === k)
   const bio = part('biodiversity'), web = part('web'), pos = part('positive')
-  const word = !n || n.score == null ? 'Its nature is still being measured.' : n.score >= 80 ? 'Full of life, and well connected.'
+  const word = !live ? 'Not connected to the farm.' : !n ? (err ? 'Its nature could not be read just now.' : 'Looking at its nature…') : n.score == null ? 'Its nature is still being measured.' : n.score >= 80 ? 'Full of life, and well connected.'
     : n.score >= 60 ? 'In good shape, with room to grow.' : n.score >= 40 ? 'Fair, with room to grow.' : 'At the start of the road.'
   return (
     <section className="nature-band">
@@ -558,15 +561,16 @@ function NatureSaved({ settings, onOpen }: { settings: Settings; onOpen: () => v
   const year = new Date().getFullYear()
   const [p, setP] = useState<Period | null>(null)
   const [f] = useFarmNumbers(settings)
+  const known = useNumbersKnown()
   useMoney(settings)
   const [story, setStory] = useState(0)
   useEffect(() => {
-    getPeriod(settings, `${year}-01-01`, nextDay(localDay())).then(setP).catch(() => setP(null))
+    getPeriod(settings, `${year}-01-01`, nextDay(localDay())).then(setP).catch(() => undefined)
   }, [settings, year])
   const rows = useMemo(() => (p ? pricedLines(p, f) : []), [p, f])
   const pests = rows.find((r) => r.id === 'insects')
   const shown = useCountUp(pests?.v?.[0] ?? 0)
-  if (!p || !rows.some((r) => r.v)) return null
+  if (!p || known !== 'yes' || !rows.some((r) => r.v)) return null      // never priced with the starter numbers as if they were the farm's
   const others = rows.filter((r) => r.v && r.id !== 'insects')
   const needsPollinators = ['essential', 'great', 'modest'].includes(POLL_CROPS[f.crop]?.[1] ?? '')
   const hand = f.acres * f.handDays * f.wage

@@ -7,6 +7,7 @@ import { AppState } from 'react-native'
 import { diaryPending, getSetting, mapPending, onKept, pendingCount, recordsPending, setSetting, unsentTicks } from '../db'
 import { farmPending } from '../farm/phone'
 import { since } from './day.ts'
+import { t, timeIn } from '../i18n/index.ts'
 import { clean, keptFile, syncNow, syncedWhere, type SyncResult } from '../sync'
 
 export type Pairing = { base: string; code: string }
@@ -57,7 +58,7 @@ let running: { address: string; code: string; done: Promise<SyncResult> } | null
 /** Sync now. One already running with the same farm (the quiet one, say) is waited for: its answer is this one's. */
 export async function runSync(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
   if (running) {
-    onStep('Syncing…')
+    onStep(t('pill_syncing'))
     const same = running.address === address && running.code === code
     if (same) return running.done
     await running.done.catch(() => undefined)
@@ -97,13 +98,24 @@ export function useSyncStatus(): SyncStatus {
   return v
 }
 
-/** A sync in a farmer's words: what went, and nothing about what didn't. */
-export function syncWords(r: SyncResult, address: string): string {
-  const n = (k: number, one: string, many: string) => (k ? [`${k} ${k === 1 ? one : many}`] : [])
-  const went = [...n(r.mapped, 'plant or place', 'plants and places'), ...n(r.sent, 'moment', 'moments'), ...n(r.records, 'harvest, work or money entry', 'harvest, work and money entries'),
-    ...n(r.diary, 'journal entry', 'journal entries'), ...n(r.media, 'photo or video', 'photos and videos')]
-  const at = new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return `Up to date with ${r.farm} on ${syncedWhere(address)} at ${at}. ${went.length ? `Sent: ${went.join(', ')}.` : 'There was nothing new to send.'}${r.refused.length ? ` Not taken: ${r.refused.join('; ')}` : ''}`
+const NAMES = { place: ['sy_place_one', 'sy_place_many'], moment: ['sy_moment_one', 'sy_moment_many'], record: ['sy_record_one', 'sy_record_many'], diary: ['sy_diary_one', 'sy_diary_many'], media: ['sy_media_one', 'sy_media_many'], tick: ['sy_tick_one', 'sy_tick_many'] } as const
+/** "2 moments, 1 photo or video": how many of each, in the farmer's language; nothing about what there is none of. */
+export const countWords = (xs: [keyof typeof NAMES, number][]): string =>
+  xs.filter(([, n]) => n).map(([k, n]) => t(NAMES[k][n === 1 ? 0 : 1], { n })).join(', ')
+
+/** Keeps what a sync did as facts, so it is told in the language chosen when it is read. */
+export function keepLast(r: SyncResult, address: string): void {
+  const { farm, mapped, sent, records, diary, media, refused } = r
+  setSetting('last_sync', JSON.stringify({ farm, mapped, sent, records, diary, media, refused, where: syncedWhere(address), at: new Date().toISOString() }))
+}
+/** The last sync in a farmer's words: what went, and nothing about what didn't. Null before the first. */
+export function lastWords(): string | null {
+  const kept = getSetting('last_sync')
+  if (!kept?.startsWith('{')) return kept || null      // kept as a sentence by an older version
+  const r = JSON.parse(kept) as SyncResult & { where: string; at: string }
+  const went = countWords([['place', r.mapped], ['moment', r.sent], ['record', r.records], ['diary', r.diary], ['media', r.media]])
+  return [t('sync_up_to_date', { farm: r.farm, where: r.where, time: timeIn(r.at) }), went ? t('sync_sent', { what: went }) : t('sync_nothing_new'),
+    ...(r.refused.length ? [t('sync_not_taken', { what: r.refused.join('; ') })] : [])].join(' ')
 }
 
 /** Sync now from anywhere (the header's pill): the farm's news comes in and what waits goes out. */
@@ -113,7 +125,7 @@ export async function syncFromHeader(): Promise<void> {
   lastAuto = Date.now()
   try {
     const r = await runSync(a, p.code, () => {})
-    setSetting('last_sync', syncWords(r, a))
+    keepLast(r, a)
   } catch { /* shown on the pill */ }
 }
 // pages showing synced data (the map) redraw after any sync, the quiet one at home included
@@ -135,7 +147,7 @@ async function quietSync() {
   lastAuto = Date.now()
   try {
     const r = await runSync(getSetting('laptop_address')!, p.code, () => {})
-    setSetting('last_sync', syncWords(r, getSetting('laptop_address') ?? ''))
+    keepLast(r, getSetting('laptop_address') ?? '')
   } catch { /* tried again later */ }
 }
 

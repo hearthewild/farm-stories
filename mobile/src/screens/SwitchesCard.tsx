@@ -28,20 +28,22 @@ export function SwitchesCard({ live }: { live: boolean }) {
   const [x, setX] = useState<Controls | null>(null)
   const [plan, setPlan] = useState<Record<string, number>>({})   // valve spot -> the watering plan's minutes
   const [busy, setBusy] = useState('')
+  const [lost, setLost] = useState(false)     // the last look went unanswered: what is shown is from the one before
   const [err, setErr] = useState('')
   const [now, setNow] = useState(() => Date.now())
 
   const load = useCallback(() => {
     const p = pairing()
     if (!p) return
-    call<Controls>(p.base, '/controls', p.code, {}, 8000).then(setX).catch(() => setX(null))
+    call<Controls>(p.base, '/controls', p.code, {}, 8000).then((r) => { setX(r); setLost(false) })
+      .catch((e: Error & { status?: number }) => { if ([401, 403, 404].includes(e.status ?? 0)) setX(null); else setLost(true) })     // not for this phone, or no answer
   }, [])
   useEffect(() => {
     const p = pairing()
     if (!live || !p || !x?.on) return
     call<{ zones: { spot: string | null; minutes: number; skip?: boolean }[]; skip: boolean }>(p.base, '/controls/watering', p.code, {}, 15000)
       .then((w) => setPlan(w.skip ? {} : Object.fromEntries(w.zones.filter((z) => z.spot && z.minutes && !z.skip).map((z) => [z.spot as string, z.minutes]))))
-      .catch(() => setPlan({}))
+      .catch(() => undefined)
   }, [live, x?.on])
   useEffect(() => {
     if (!live) return
@@ -76,6 +78,7 @@ export function SwitchesCard({ live }: { live: boolean }) {
     <Rise i={1} style={s.card}>
       <Badge icon="🎛️" c={c} />
       <Text style={s.cardTitle}>Switches</Text>
+      {lost ? <Text style={[s.hint, { color: c.warn }]}>The farm didn’t answer just now. This is how it was a moment ago.</Text> : null}
       {x.pretend ? <Text style={s.hint}>Pretend switches on the demo farm: nothing real is switched.</Text> : null}
       {(x.notes ?? []).map((n) => <Text key={n} style={s.hint}>⚠️ {n}</Text>)}
       {x.error ? <Text style={[s.hint, { color: c.warn }]}>{x.error}</Text> : null}

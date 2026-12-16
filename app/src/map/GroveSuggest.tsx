@@ -18,6 +18,7 @@ export function GroveSuggest({ settings, map, onDone, onCancel }: {
   const [redo, setRedo] = useState(false)
   const [replace, setReplace] = useState<string[] | null>(null)     // null: not chosen yet (the grove-like ones)
   const [s, setS] = useState<GroveSuggestion | null>(null)
+  const [sKey, setSKey] = useState('')         // what `s` was worked out for: adding waits for the choice now ticked
   const [off, setOff] = useState<Set<number>>(new Set())
   const [names, setNames] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
@@ -26,11 +27,13 @@ export function GroveSuggest({ settings, map, onDone, onCancel }: {
 
   const sending = redo ? (replace ?? []) : []
   const key = `${by}|${sending.join(',')}`
+  // the other way of grouping: the groves of the one before must not stand (or be added) under its name
+  const group = (b: typeof by) => { if (b !== by) { setS(null); setErr(''); setBy(b) } }
   useEffect(() => {
     let live = true
     suggestGroves(settings, by, sending).then((r) => {
       if (!live) return
-      setS(r); setOff(new Set()); setNames({}); setErr('')
+      setS(r); setSKey(key); setOff(new Set()); setNames({}); setErr('')
     }).catch((e: Error) => {
       // a farm server on an older engine has no grove suggestions yet: say so, not "not found"
       if (live) setErr(/^not found$|said 404/i.test(e.message)
@@ -76,8 +79,8 @@ export function GroveSuggest({ settings, map, onDone, onCancel }: {
     <div className="fm-form fm-groves">
       <h3>Suggested groves</h3>
       <div className="seg" role="group" aria-label="Group by">
-        <button className={by === 'plants' ? 'on' : ''} onClick={() => setBy('plants')}>By the plants</button>
-        <button className={by === 'land' ? 'on' : ''} onClick={() => setBy('land')} disabled={!!s && !s.can_by_land} title={s && !s.can_by_land ? 'Needs the farm’s outline (or its plots) and its elevation' : 'Upper, middle and lower blocks, by height'}>By the lie of the land</button>
+        <button className={by === 'plants' ? 'on' : ''} onClick={() => group('plants')}>By the plants</button>
+        <button className={by === 'land' ? 'on' : ''} onClick={() => group('land')} disabled={!!s && !s.can_by_land} title={s && !s.can_by_land ? 'Needs the farm’s outline (or its plots) and its elevation' : 'Upper, middle and lower blocks, by height'}>By the lie of the land</button>
       </div>
       {!s && !err && <p className="hint">Working them out…</p>}
       {s?.why && <p className="hint">{s.why}</p>}
@@ -115,7 +118,7 @@ export function GroveSuggest({ settings, map, onDone, onCancel }: {
       {s && <p className="hint">{s.terrain ? `Heights from ${s.terrain === 'drone' ? 'your drone survey' : s.terrain === 'glo30' ? 'Copernicus GLO-30 (30 m)' : 'public elevation tiles (about 30 m)'}.` : 'No elevation on this computer, so not cut by height.'} Each grove’s note says why it was drawn; reshape or rename any later.</p>}
       {err && <p className="fm-err-inline" role="alert">{err}</p>}
       <div className="sp-row">
-        <button className="solid" disabled={busy || !chosen.length} aria-busy={busy} onClick={() => void add()}>
+        <button className="solid" disabled={busy || !chosen.length || sKey !== key} aria-busy={busy} onClick={() => void add()}>
           {busy ? 'Adding…' : `Add ${chosen.length === 1 ? 'this grove' : `${chosen.length} groves`}${removing.length ? `, remove ${removing.length}` : ''}`}</button>
         <button className="ghost" onClick={onCancel}>Cancel</button>
       </div>

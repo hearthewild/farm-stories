@@ -20,16 +20,20 @@ let placesCache: Promise<Places> | null = null
 let placesOf = '', placesAt = 0        // whose farm they are, and when they were read: never another farm's blocks
 export function usePlaces(settings: Settings, bump = 0): Places | null {
   const [p, setP] = useState<Places | null>(null)
+  const [again, setAgain] = useState(0)
   useEffect(() => {
     const farm = `${settings.address}|${settings.code}`
     if (bump || !placesCache || placesOf !== farm || Date.now() - placesAt > 60_000) {
       placesCache = getWork<Places>(settings, 'places'); placesOf = farm; placesAt = Date.now()
     }
-    let live = true
+    let live = true, retry = 0
     const mine = placesCache
-    mine.then((x) => { if (live) setP(x) }).catch(() => { if (placesCache === mine) placesCache = null })
-    return () => { live = false }
-  }, [settings, bump])
+    mine.then((x) => { if (live) setP(x) }).catch(() => {
+      if (placesCache === mine) placesCache = null
+      if (live) retry = window.setTimeout(() => setAgain((n) => n + 1), 10_000)
+    })
+    return () => { live = false; window.clearTimeout(retry) }
+  }, [settings, bump, again])
   return p
 }
 
@@ -48,20 +52,23 @@ export function useBook(settings: Settings, kind: BookKind, from?: string, to?: 
 
 /** A summary from /work/<what>, reloaded on demand. */
 export function useWork<T>(settings: Settings, what: string, q: Record<string, string | number | undefined | null> = {}) {
-  const [data, setData] = useState<T | null>(null)
+  const [got, setGot] = useState<{ key: string; d: T } | null>(null)
   const [err, setErr] = useState('')
   const key = JSON.stringify(q)
-  const load = useCallback(() => getWork<T>(settings, what, JSON.parse(key)).then((d) => { setData(d); setErr('') }).catch((e: Error) => setErr(e.message)),
-    [settings, what, key])
+  const want = useRef(key)         // what the page shows now: a slow answer for a year picked before is let go
+  useEffect(() => { want.current = key }, [key])
+  const load = useCallback(() => getWork<T>(settings, what, JSON.parse(key)).then((d) => { if (want.current === key) { setGot({ key, d }); setErr('') } })
+    .catch((e: Error) => { if (want.current === key) setErr(e.message) }), [settings, what, key])
   useEffect(() => { load() }, [load])
   useEffect(() => { const on = () => { load() }; window.addEventListener(BOOK_SAVED, on); return () => window.removeEventListener(BOOK_SAVED, on) }, [load])
-  return { data, err, load }
+  // stale: another year (or block) was picked, and `data` is still the one before
+  return { data: got ? got.d : null, stale: !!got && got.key !== key, err, load }
 }
 
 function Choice({ f, v, set, places, all, setAll }: { f: Field; v: unknown; set: (v: unknown) => void; places: Places | null; all?: Record<string, unknown>; setAll?: (p: Record<string, unknown>) => void }) {
   const s = v == null ? '' : String(v)
   const opts = (xs: { uid: string; name: string }[] | undefined, none = 'Not said') => (
-    <select value={s} onChange={(e) => set(e.target.value || null)}><option value="">{none}</option>{(xs ?? []).map((x) => <option key={x.uid} value={x.uid}>{x.name}</option>)}</select>)
+    <select value={s} onChange={(e) => set(e.target.value || null)}><option value="">{none}</option>{s && !(xs ?? []).some((x) => x.uid === s) && <option value={s}>{places ? 'No longer on the farm' : 'Reading the list…'}</option>}{(xs ?? []).map((x) => <option key={x.uid} value={x.uid}>{x.name}</option>)}</select>)
   switch (f.type) {
     case 'plants': return <PlantsPick v={Array.isArray(v) ? (v as string[]) : []} set={set} places={places} all={all ?? {}} setAll={setAll} />
     case 'areas': return <AreasPick v={Array.isArray(v) ? (v as string[]) : []} set={set} places={places} />
@@ -107,7 +114,7 @@ function AreasPick({ v, set, places }: { v: string[]; set: (v: unknown) => void;
   return (
     <div className="pp">
       <div className="pp-box" onClick={() => setOpen(true)}>
-        {v.map((u) => <span key={u} className="pp-chip">▦ {byUid.get(u)?.name ?? 'a block no longer on the map'}
+        {v.map((u) => <span key={u} className="pp-chip">▦ {byUid.get(u)?.name ?? (places ? 'a block no longer on the map' : '…')}
           <button type="button" aria-label="Remove" onClick={(e) => { e.stopPropagation(); set(v.filter((x) => x !== u)) }}>×</button></span>)}
         <input {...NO_SUGGEST} value={q} placeholder={v.length ? 'Add another block' : 'Type or pick a block'}
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
@@ -118,7 +125,7 @@ function AreasPick({ v, set, places }: { v: string[]; set: (v: unknown) => void;
           {shown.map((a) => <li key={a.uid}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(a.uid) }}>{a.name}{a.ha || twice.has(a.name.toLowerCase()) ? <small> {[twice.has(a.name.toLowerCase()) ? a.layer : '', a.ha ? `${num(a.ha, 2)} ha` : ''].filter(Boolean).join(' · ')}</small> : null}</button></li>)}
         </ul>
       )}
-      {!areas.length && <small>The farm's blocks are still loading.</small>}
+      {!areas.length && <small>{places ? 'The farm has no blocks on its map yet.' : "The farm's blocks are still loading."}</small>}
     </div>
   )
 }
@@ -141,7 +148,7 @@ function PlantsPick({ v, set, places, all, setAll }: { v: string[]; set: (v: unk
   return (
     <div className="pp">
       <div className="pp-box" onClick={() => setOpen(true)}>
-        {v.map((u) => <span key={u} className="pp-chip">🌱 {byUid.get(u)?.name ?? 'a plant no longer on the farm'}
+        {v.map((u) => <span key={u} className="pp-chip">🌱 {byUid.get(u)?.name ?? (places ? 'a plant no longer on the farm' : '…')}
           <button type="button" aria-label="Remove" onClick={(e) => { e.stopPropagation(); set(v.filter((x) => x !== u)) }}>×</button></span>)}
         <input {...NO_SUGGEST} value={q} placeholder={v.length ? 'Add another' : crop ? `Which ${crop}? Type a number or a name` : 'Type a plant, a number or a name'}
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
@@ -152,7 +159,7 @@ function PlantsPick({ v, set, places, all, setAll }: { v: string[]; set: (v: unk
           {shown.map((p) => <li key={p.uid}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(p.uid) }}>{p.name}{p.name !== p.kind && !p.name.startsWith(p.kind) && <small> {p.kind}</small>}</button></li>)}
         </ul>
       )}
-      {!plants.length && <small>The farm's plants are still loading.</small>}
+      {!plants.length && <small>{places ? 'The farm has no plants on its map yet.' : "The farm's plants are still loading."}</small>}
     </div>
   )
 }
@@ -333,12 +340,13 @@ export function DocChips({ settings, docs: all_ }: { settings: Settings; docs: {
 
 /** One photo or video of a record, loaded through the farm (it needs the pairing code). */
 function Thumb({ settings, m, onOpen }: { settings: Settings; m: RecordMedia; onOpen: (url: string) => void }) {
+  const [lost, setLost] = useState(false)
   const [url, setUrl] = useState<string | null>(null)
   const [bad, setBad] = useState(false)
-  useEffect(() => { let on = true; mediaUrl(settings, m.name, true).then((u) => on && setUrl(u)).catch(() => {}); return () => { on = false } }, [settings, m.name])
+  useEffect(() => { let on = true; mediaUrl(settings, m.name, true).then((u) => on && setUrl(u)).catch(() => on && setLost(true)); return () => { on = false } }, [settings, m.name])
   return (
     <button type="button" className={`thumb ${m.kind}`} title={m.caption ?? ''} onClick={() => url && onOpen(url)}>
-      {!url ? <span className="photo-wait" /> : m.kind === 'video' ? (bad ? <span>🎬</span> : <video src={url + '#t=0.5'} muted preload="metadata" onError={() => setBad(true)} />) : m.kind === 'photo' ? <img src={url} alt={m.caption ?? ''} loading="lazy" /> : <span>📄</span>}
+      {!url ? (lost ? <span title="This photo could not be loaded">⚠</span> : <span className="photo-wait" />) : m.kind === 'video' ? (bad ? <span>🎬</span> : <video src={url + '#t=0.5'} muted preload="metadata" onError={() => setBad(true)} />) : m.kind === 'photo' ? <img src={url} alt={m.caption ?? ''} loading="lazy" /> : <span>📄</span>}
       {m.kind === 'video' && <span className="play" aria-hidden>▶</span>}
     </button>
   )

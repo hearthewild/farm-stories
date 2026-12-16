@@ -51,14 +51,27 @@ export function reloadFarmCosts(settings: Settings) {
   return getFarmCosts(settings).then((c) => { costs = c; merge() }).catch(() => {})
 }
 
+// Whether the numbers are the farm's own yet: until they are read, the starter values must not be called the farm's.
+let known: '' | 'yes' | 'no' = ''
+export const useNumbersKnown = () => useSyncExternalStore(subscribe, () => known)
+export const NUMBERS_LOST = "Your farm's numbers could not be read. They are asked for again in a moment."
+function readNumbers(settings: Settings, key: string) {
+  loadedFor = key
+  Promise.all([getFarmNumbers(settings), getFarmCosts(settings)]).then(([n, c]) => {
+    if (loadedFor !== key) return           // another farm was opened meanwhile
+    typed = { ...FARM_DEFAULTS, ...n, ...changed }; costs = c; known = 'yes'; merge()
+  }).catch(() => {
+    if (loadedFor !== key) return
+    known = 'no'; merge()
+    window.setTimeout(() => { if (loadedFor === key && known === 'no') readNumbers(settings, key) }, 15_000)
+  })
+}
+
 export function useFarmNumbers(settings: Settings): [FarmNumbers, (patch: Partial<FarmNumbers>) => void] {
   const s = useSyncExternalStore(subscribe, () => current)
   useEffect(() => {
     const key = `${settings.address}|${settings.code}`
-    if (loadedFor === key) return
-    loadedFor = key
-    getFarmNumbers(settings).then((n) => { typed = { ...FARM_DEFAULTS, ...n }; merge() }).catch(() => {})
-    reloadFarmCosts(settings)
+    if (loadedFor !== key) { known = ''; changed = {}; readNumbers(settings, key) }
   }, [settings])
   const set = useCallback((patch: Partial<FarmNumbers>) => {
     const next = { ...typed, ...patch }
@@ -67,9 +80,9 @@ export function useFarmNumbers(settings: Settings): [FarmNumbers, (patch: Partia
     window.clearTimeout(saveTimer)
     changed = { ...changed, ...patch }
     // only what was typed: the rest are starter values still, and must not turn into "your own figure"
+    const mine = changed, key = `${settings.address}|${settings.code}`       // taken now: another farm may be open when it is sent
     saveTimer = window.setTimeout(() => {
-      const mine = changed
-      setFarmNumbers(settings, mine).then(() => { if (changed === mine) changed = {}; return reloadFarmCosts(settings) })   // a failure shows on App's card
+      setFarmNumbers(settings, mine).then(() => { if (changed === mine) changed = {}; return loadedFor === key ? reloadFarmCosts(settings) : undefined })   // a failure shows on App's card
     }, 600)
   }, [settings])
   return [s, set]
@@ -84,10 +97,10 @@ export function useFarmCosts(settings: Settings): FarmCosts | null {
 /** Money on screen. Amounts are kept in the farm's base currency and shown in the display currency at today's rate
  *  (the European Central Bank's, fetched by the farm). Until a rate is known, the base currency is shown. */
 let money: MoneySettings = { base: 'INR', display: 'INR', rate: 1, rate_day: null, currencies: [], credit: null }
-let moneyFor = ''
+let moneyFor = '', moneyKnown = false
 const moneyListeners = new Set<() => void>()
 const onMoney = (f: () => void) => { moneyListeners.add(f); return () => { moneyListeners.delete(f) } }
-const setMoney = (m: MoneySettings) => { money = m; moneyListeners.forEach((l) => l()); merge() }
+const setMoney = (m: MoneySettings) => { money = m; moneyKnown = true; moneyListeners.forEach((l) => l()); merge() }
 
 /** `exact`: a bill's own amount, to the cent. Totals are whole, but small ones keep their cents too. */
 export function plainMoney(n: number, cur: string, exact = false) {
@@ -112,16 +125,21 @@ export async function startMoney(settings: Settings, zone: string) {
   if (m.fresh && cur && cur !== m.base) setMoney(await setMoneySettings(settings, { base: cur, display: cur }))
 }
 
-export function useMoney(settings: Settings) {
+function readMoney(settings: Settings, key: string) {
+  getMoneySettings(settings).then((m) => { if (moneyFor === key) setMoney(m) })
+    .catch(() => window.setTimeout(() => { if (moneyFor === key) readMoney(settings, key) }, 15_000))
+}
+/** `ready`: false while the farm is still being opened; asking then would only fail, and wait long to ask again. */
+export function useMoney(settings: Settings, ready = true) {
   const m = useSyncExternalStore(onMoney, () => money)
   useEffect(() => {
     const key = `${settings.address}|${settings.code}`
-    if (!settings.code || moneyFor === key) return
-    moneyFor = key
-    getMoneySettings(settings).then(setMoney).catch(() => { moneyFor = '' })
-  }, [settings])
+    if (!ready || !settings.code || moneyFor === key) return
+    moneyFor = key; moneyKnown = false
+    readMoney(settings, key)
+  }, [settings, ready])
   const save = useCallback((b: { base?: string; display?: string }) => setMoneySettings(settings, b).then(setMoney), [settings])
-  return { ...m, fmt: inr, sym: symbol(m.base), save, shownIn: m.display !== m.base && m.rate ? m.display : m.base }
+  return { ...m, known: moneyKnown, fmt: inr, sym: symbol(m.base), save, shownIn: m.display !== m.base && m.rate ? m.display : m.base }
 }
 export const spraySaving = (f: FarmNumbers) => f.acres * f.skip * (f.chem + f.labour)
 export const treePlanting = (f: FarmNumbers) => f.seedlings * f.sapling

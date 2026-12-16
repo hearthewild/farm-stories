@@ -65,11 +65,11 @@ export default function RainHarvest({ settings, roofs }: { settings: Settings; r
           <div className="rh-tiles">
             <div><b>{L(r.could_catch_year_l)}</b><span>the roof can catch in a usual year ({inUnits(`${r.normal_year_mm} mm`, getUnits())})</span></div>
             <div><b>{L(r.steady_l_day)}</b><span>a day, all year, if a big enough tank carried the rains into the dry months</span></div>
-            <div><b>{r.covered_pct}%</b><span>of days this tank covered {Number(use).toLocaleString()} L</span></div>
+            <div><b>{r.covered_pct}%</b><span>of days this tank covered {Number(r.use_l_day).toLocaleString()} L</span></div>
             <div><b>{L(r.use_year_l)}</b><span>used in a year at this rate</span></div>
           </div>
           {r.sizes.length > 0 && (
-            <p className="rh-sizes">Smallest tank for {Number(use).toLocaleString()} L a day: {r.sizes.map((s) => (
+            <p className="rh-sizes">Smallest tank for {Number(r.use_l_day).toLocaleString()} L a day: {r.sizes.map((s) => (
               <span key={s.target}><b>{s.tank_l ? L(s.tank_l) : 'not possible'}</b> for {s.target === 100 ? 'every day' : `${s.target}% of days`}</span>
             ))}{r.sizes[r.sizes.length - 1].tank_l == null && <em> The roof doesn't catch enough for that much use every day: use less in the dry months, or add roof.</em>}</p>
           )}

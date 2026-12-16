@@ -58,8 +58,9 @@ export function ShapePanel({ settings, sel, kinds, rev, onChanged, onClose, act 
     return have || !form.layer ? ks : [...ks, { value: form.layer, label: form.layer.replace(/_/g, ' ') }]
   }, [kinds, sel.table, form.layer])
 
-  if (err && !info) return <aside className="story-panel shape-panel"><p className="err">{err}</p><button className="ghost" onClick={onClose}>Close</button></aside>
-  if (!info) return <aside className="story-panel shape-panel"><p className="hint">Loading…</p></aside>
+  const here = info?.shape.uid === sel.uid       // else it is still the shape clicked before
+  if (err && !here) return <aside className="story-panel shape-panel"><p className="err">{err}</p><button className="ghost" onClick={onClose}>Close</button></aside>
+  if (!info || !here) return <aside className="story-panel shape-panel"><p className="hint">Loading…</p></aside>
   const s = info.shape
   const m2 = info.size.area_m2
   const label = (AREA_KINDS[s.layer]?.label ?? LINE_KINDS[s.layer]?.label ?? POINT_KINDS[s.layer]?.label ?? s.layer.replace(/_/g, ' '))

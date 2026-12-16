@@ -50,16 +50,18 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
   const [reg, setReg] = useState<PlantRegister | null>(null)
+  const [regYear, setRegYear] = useState(0)
   const [err, setErr] = useState('')
   const [kind, setKind] = useState(() => localStorage.getItem('farmstories.plantsReport.kind') ?? '')
   const [status, setStatus] = useState<Status>('living')
   const [area, setArea] = useState('')
   const [saved, setSaved] = useState('')
   const [showName, setShowName] = useState(false)
-  useEffect(() => { plantRegister(settings, year).then((r) => {
-    setReg(r); setErr('')
+  useEffect(() => { let on = true; plantRegister(settings, year).then((r) => {
+    if (!on) return
+    setReg(r); setRegYear(year); setErr('')
     setKind((k) => (k && !r.plants.some((p) => p.kind === k) ? '' : k))     // kept from before, but not on this farm (or renamed)
-  }).catch((e: Error) => setErr(e.message)) }, [settings, year])
+  }).catch((e: Error) => on && setErr(e.message)); return () => { on = false } }, [settings, year])
   useEffect(() => { localStorage.setItem('farmstories.plantsReport.kind', kind) }, [kind])
 
   const all = reg?.plants ?? []
@@ -111,7 +113,7 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
         <div className="pr-filters">
           <label>Kind
             <select value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="">Every kind ({kinds.reduce((a, [, n]) => a + n, 0)} living)</option>
+              <option value="">Every kind{reg ? ` (${kinds.reduce((a, [, n]) => a + n, 0)} living)` : ''}</option>
               {kinds.map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
             </select>
           </label>
@@ -134,15 +136,16 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
         </div>
         <div className="custom">
           <label className="check"><input type="checkbox" checked={showName} onChange={(e) => setShowName(e.target.checked)} /> Show the farm's name</label>
-          <button className="solid" onClick={printPage}>Save as PDF</button>
-          <button className="ghost" onClick={save} disabled={!shown.length}>Save as a spreadsheet</button>
+          <button className="solid" onClick={printPage} disabled={regYear !== year}>Save as PDF</button>
+          <button className="ghost" onClick={save} disabled={!shown.length || regYear !== year}>Save as a spreadsheet</button>
         </div>
         {saved && <p className="hint">Saved: {saved}</p>}
         <p className="hint">Threatened species are never on a report.</p>
         {err && <p className="err">{err}</p>}
       </section>
 
-      {reg && (
+      {regYear !== year && !err && <p className="hint no-print">Reading the plants…</p>}
+      {reg && regYear === year && (
         <article className="report plants-report">
           {kind && <button type="button" className="ghost no-print pr-back" onClick={() => { setKind(''); toTop() }}>‹ Every kind</button>}
           <header className="r-head">

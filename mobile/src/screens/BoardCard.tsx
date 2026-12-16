@@ -51,7 +51,7 @@ export function BoardCard({ card, data, i, currency }: { card: PhoneCard; data?:
   return (
     <Rise i={i} style={s.card}>
       <Text style={s.cardTitle}>{title}</Text>
-      {!data || !s0 ? <Text style={s.hint}>Not read yet: sync with the farm to fill this card.</Text>
+      {!data || !s0 ? <Text style={s.hint}>This card could not be read when the farm was last asked. It is tried again at the next sync.</Text>
         : card.kind === 'number' ? (() => {
           const was = data.before, now = s0.total
           const pct = now != null && was != null && was !== 0 ? Math.round(((now - was) / Math.abs(was)) * 100) : null

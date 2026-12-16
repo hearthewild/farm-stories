@@ -106,7 +106,7 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
   const [v, setV] = useState(start)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [near, setNear] = useState<NearPlant[]>([])
+  const [near, setNear] = useState<NearPlant[] | null | 'lost'>(null)
   const set = <K extends keyof Draft>(k: K, x: Draft[K]) => setV((d) => ({ ...d, [k]: x }))
   const txt = (k: keyof Draft) => (e: { target: { value: string } }) => set(k, e.target.value as never)
   const climber = isClimber(v.form, v.layer)
@@ -115,14 +115,14 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
   // Trees near it, for a climber to go up: the nearest first, with how many already climb each.
   useEffect(() => {
     if (!climber || !at) return
-    plantsNear(settings, at[0], at[1]).then((r) => setNear(r.plants.filter((x) => x.uid !== uid))).catch(() => setNear([]))
+    plantsNear(settings, at[0], at[1]).then((r) => setNear(r.plants.filter((x) => x.uid !== uid))).catch(() => setNear('lost'))
   }, [climber, at, settings, uid])
   // Plants of the same kind, for "a cutting from".
   const sameKind = useMemo(() => Object.entries(plantings)
     .filter(([u, x]) => u !== uid && x.status === 'alive' && (x.common_name ?? x.label) === (p.common_name ?? p.label))
     .map(([u, x]) => [u, fullName(x)] as [string, string]).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true })), [plantings, uid, p])
   const supports = useMemo(() => {
-    const xs = near.map((x) => [x.uid, `${x.nickname ? `${x.nickname} (${x.name})` : x.name} · ${len(x.metres)}${x.climbers ? ` · ${x.climbers} on it` : ''}`] as [string, string])
+    const xs = (Array.isArray(near) ? near : []).map((x) => [x.uid, `${x.nickname ? `${x.nickname} (${x.name})` : x.name} · ${len(x.metres)}${x.climbers ? ` · ${x.climbers} on it` : ''}`] as [string, string])
     if (v.support && !xs.some(([u]) => u === v.support)) xs.unshift([v.support, plantings[v.support] ? fullName(plantings[v.support]) : (p.support ?? 'its tree')])
     return xs
   }, [near, v.support, plantings, p.support]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -186,18 +186,21 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
         <label>Type
           <select value={v.form} onChange={txt('form')}>
             <option value="">Not set</option>
+            {v.form && !kinds?.forms.includes(v.form) && <option value={v.form}>{FORM_WORDS[v.form] ?? v.form}</option>}
             {(kinds?.forms ?? []).map((f) => <option key={f} value={f}>{FORM_WORDS[f] ?? f}</option>)}
           </select>
         </label>
         <label>Layer
           <select value={v.layer} onChange={txt('layer')}>
             <option value="">Not set</option>
+            {v.layer && !kinds?.layers.includes(v.layer) && <option value={v.layer}>{v.layer}</option>}
             {(kinds?.layers ?? []).map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
         </label>
         <label>Native?
           <select value={v.native} onChange={txt('native')}>
             <option value="">Not set</option>
+            {v.native && !kinds?.native.includes(v.native) && <option value={v.native}>{NATIVE_WORDS[v.native] ?? v.native}</option>}
             {(kinds?.native ?? []).map((f) => <option key={f} value={f}>{NATIVE_WORDS[f] ?? f}</option>)}
           </select>
         </label>
@@ -258,7 +261,7 @@ export function PlantEdit({ settings, uid, p, plantings, at, onDone, onDeleted }
               <option value="">No tree</option>
               {supports.map(([u, n]) => <option key={u} value={u}>{n}</option>)}
             </select>
-            {climber && !near.length && <small className="pe-note">No tree within {len(15)} of it on the map.</small>}
+            {climber && at && !(Array.isArray(near) && near.length > 0) && <small className="pe-note">{near === null ? 'Looking for trees nearby…' : near === 'lost' ? 'The trees nearby could not be read.' : `No tree within ${len(15)} of it on the map.`}</small>}
           </label>
         )}
       </fieldset>

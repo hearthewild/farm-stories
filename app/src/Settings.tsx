@@ -51,11 +51,12 @@ function HostCard({ host, settings, onOpenFarm, onNewFarm }: { host: FarmHost | 
   // the farm on the server: phones go to the server, and this computer keeps a copy (its folder, the farm's codes)
   const onServer = h?.path === SERVER
   const [cs, setCs] = useState<CopyState | null>(null)
+  const [noCs, setNoCs] = useState(false)
   const [cc, setCc] = useState('')
   useEffect(() => {
-    setCs(null); setCc('')
+    setCs(null); setCc(''); setNoCs(false)
     if (!h?.running) return
-    if (onServer) copyState(settings).then(setCs).catch(() => setCs(null))
+    if (onServer) copyState(settings).then(setCs).catch(() => setNoCs(true))
     else computerCode(settings).then((r) => setCc(r.computer_code)).catch(() => setCc(''))
   }, [h?.running, onServer, settings])
   const [name, ...others] = h?.phone ?? []
@@ -67,7 +68,7 @@ function HostCard({ host, settings, onOpenFarm, onNewFarm }: { host: FarmHost | 
         <div>
           <b>{onServer ? 'The farm on your server' : h?.path ? farmLabel(h.path) : 'No farm open'}</b>
           <small>{onServer ? (h?.server ?? '').replace(/^https?:\/\//, '') : h?.path ? shortPath(h.path) : 'Open a farm file (.gpkg) to start.'}</small>
-          <small>{h?.running ? (onServer ? (cs?.online ? 'Open, with a copy kept on this computer.' : 'Open from the copy on this computer (the server is not answering).') : 'Running on this computer.') : h?.error ?? 'Stopped.'}</small>
+          <small>{h?.running ? (onServer ? (!cs ? (noCs ? 'Open. The copy on this computer could not be checked just now.' : 'Open. Asking the server…') : cs.online ? 'Open, with a copy kept on this computer.' : 'Open from the copy on this computer (the server is not answering).') : 'Running on this computer.') : h?.error ?? 'Stopped.'}</small>
         </div>
       </div>
       <div className="set-actions">
@@ -88,7 +89,7 @@ function HostCard({ host, settings, onOpenFarm, onNewFarm }: { host: FarmHost | 
       </div>}
       {h?.running && onServer && <div className="host-phone">
         <p className="hint">Phones sync with your server, from anywhere on your private network:</p>
-        <div className="set-grid"><label>Server address<CopyCode text={h.server ?? cs?.server ?? ''} /></label><label>Pairing code{cs?.pairing_code ? <CopyCode text={cs.pairing_code} /> : <code>after the first copy</code>}</label></div>
+        <div className="set-grid"><label>Server address<CopyCode text={h.server ?? cs?.server ?? ''} /></label><label>Pairing code{cs?.pairing_code ? <CopyCode text={cs.pairing_code} /> : <code>{cs ? 'after the first copy' : '…'}</code>}</label></div>
         {cs?.folder && <div className="host-copy">
           <p className="hint">This computer's copy of the farm, read when the server can't be reached (changes made then wait
             and go to the server when it is back). The farm file, its photos and its locked papers sit side by side:</p>
@@ -179,8 +180,8 @@ function MoneyCard({ settings }: { settings: Settings }) {
     <>
       <p className="hint">The books are kept in the base currency; each bill is turned into it at the rate of its own day, so bills stay right if you change it later. Wages, machine costs, stock and budgets are plain numbers: they are read as the base currency, so type them again after a change. Screens show the display currency at today's rate (European Central Bank).</p>
       <div className="set-grid">
-        <label>Base currency<select value={c.base} onChange={(e) => setCur({ ...c, base: e.target.value })}>{list.map((x) => <option key={x}>{x}</option>)}</select></label>
-        <label>Show money in<select value={c.display} onChange={(e) => setCur({ ...c, display: e.target.value })}>{list.map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label>Base currency<select value={c.base} disabled={!mo.known} onChange={(e) => setCur({ ...c, base: e.target.value })}>{mo.known ? list.map((x) => <option key={x}>{x}</option>) : <option value={c.base}>…</option>}</select></label>
+        <label>Show money in<select value={c.display} disabled={!mo.known} onChange={(e) => setCur({ ...c, display: e.target.value })}>{mo.known ? list.map((x) => <option key={x}>{x}</option>) : <option value={c.display}>…</option>}</select></label>
       </div>
       <div className="set-actions">
         <button type="button" className="solid" disabled={!cur} onClick={() => cur && mo.save(cur).then(() => { setCur(null); setMsg('✓ Saved') }).catch((x: Error) => setMsg(x.message))}>Save</button><Saved msg={msg} />
@@ -211,7 +212,7 @@ function UnitsCard() {
   )
 }
 
-export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onNewFarm, start }: { settings: Settings; onSave: (s: Settings) => void; onClose: () => void; host: FarmHost | null; onOpenFarm: (p?: string) => void; onNewFarm?: () => void; start?: string }) {
+export function SettingsPanel({ settings, reached, onSave, onClose, host, onOpenFarm, onNewFarm, start }: { settings: Settings; reached: boolean; onSave: (s: Settings) => void; onClose: () => void; host: FarmHost | null; onOpenFarm: (p?: string) => void; onNewFarm?: () => void; start?: string }) {
   const [s, setS] = useState(settings)
   useEffect(() => setS(settings), [settings])
   const [at, setAt] = useState('farm')
@@ -235,7 +236,7 @@ export function SettingsPanel({ settings, onSave, onClose, host, onOpenFarm, onN
       <div className="settings" role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
         <nav className="set-nav">
           <h2>Settings</h2>
-          <p className={`set-conn ${live ? 'on' : ''}`}><i />{live ? 'Farm connected' : 'Not connected'}</p>
+          <p className={`set-conn ${live && reached ? 'on' : ''}`}><i />{!live ? 'Not connected' : reached ? 'Farm connected' : 'Farm not reached yet'}</p>
           {SECTIONS.map((x) => (
             <button key={x.id} type="button" className={at === x.id ? 'on' : ''} onClick={() => go(x.id)}>
               <span className="set-icon">{x.icon}</span>{x.title}

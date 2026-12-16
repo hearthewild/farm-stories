@@ -208,11 +208,12 @@ const FILES_TO: Record<string, string> = { soil_report: 'soil tests', certificat
 
 /** Readings waiting for the farmer: nothing is filed until it is checked here. */
 function ToCheck({ settings, onChange, tick }: { settings: Settings; onChange: () => void; tick: number }) {
-  const [list, setList] = useState<FarmDoc[]>([])
+  const [got, setGot] = useState<FarmDoc[] | null>(null)      // null: not asked yet, which is not "nothing waiting"
+  const list = got ?? []
   const [edits, setEdits] = useState<Record<string, Record<string, unknown>>>({})
   const [err, setErr] = useState('')
   const [use, setUse] = useState<Reader>(reader())
-  const load = useCallback(() => { getToCheck(settings).then((r) => setList(r.papers)).catch((e: Error) => setErr(e.message)) }, [settings])
+  const load = useCallback(() => { getToCheck(settings).then((r) => { setGot(r.papers); setErr('') }).catch((e: Error) => setErr(e.message)) }, [settings])
   useEffect(load, [load, tick])
   const done = async (p: Promise<unknown>) => { setErr(''); try { await p; load(); onChange() } catch (e) { setErr((e as Error).message) } }
   return (
@@ -240,7 +241,7 @@ function ToCheck({ settings, onChange, tick }: { settings: Settings; onChange: (
           </div>
         )
       })}
-      {!list.length && <p className="hint">Nothing waiting.</p>}
+      {!list.length && !(err && !got) && <p className="hint">{got ? 'Nothing waiting.' : 'Looking…'}</p>}
     </section>
   )
 }

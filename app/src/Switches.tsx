@@ -111,6 +111,7 @@ export function Switches({ settings }: { settings: Settings }) {
   const [via, setVia] = useState<'ha' | 'mqtt' | null>(null)
   const [setup, setSetup] = useState(false)
   const [ents, setEnts] = useState<HaEntity[] | null>(null)
+  const [noEnts, setNoEnts] = useState(false)
   const [place, setPlace] = useState('')
   const [entity, setEntity] = useState('')
   const [plan, setPlan] = useState<Watering | null>(null)
@@ -125,10 +126,10 @@ export function Switches({ settings }: { settings: Settings }) {
     return () => { clearInterval(a); clearInterval(b) }
   }, [load])
   useEffect(() => {
-    if (c?.on) controlWatering(settings).then(setPlan).catch(() => setPlan(null))
+    if (c?.on) controlWatering(settings).then(setPlan).catch(() => undefined)
   }, [c?.on, settings])
   useEffect(() => {
-    if (c?.on && ents == null) haEntities(settings).then((x) => setEnts(x.entities)).catch(() => setEnts([]))
+    if (c?.on && ents == null) haEntities(settings).then((x) => { setEnts(x.entities); setNoEnts(false) }).catch(() => { setEnts([]); setNoEnts(true) })
   }, [c?.on, ents, settings])
 
   const act = async (d: ControlDevice, on: boolean, minutes?: number) => {
@@ -249,7 +250,7 @@ export function Switches({ settings }: { settings: Settings }) {
               {c.places.map((p) => <option key={p.uid} value={p.uid}>{ICON[p.layer] ?? ''} {p.name} ({KIND[p.layer] ?? p.layer})</option>)}
             </select>
             <select value={entity} onChange={(e) => setEntity(e.target.value)} aria-label="Home Assistant switch">
-              <option value="">Home Assistant switch…</option>
+              <option value="">{ents == null ? 'Reading the switches…' : noEnts ? 'The switches could not be read' : 'Home Assistant switch…'}</option>
               {(ents ?? []).map((x) => <option key={x.entity} value={x.entity}>{x.name} · {x.entity}</option>)}
             </select>
             <button className="solid" disabled={!place || !entity || busy === 'link'} onClick={() => link(place, entity)}>Connect</button>

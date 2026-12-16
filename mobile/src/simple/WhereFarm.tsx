@@ -32,6 +32,7 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
   const t = useT()
   const [place, setPlace] = useState<Place | null>(() => (advanced ? null : phonePlace()))
   const [need, setNeed] = useState(() => !advanced && !phonePlace())
+  const [asked, setAsked] = useState<'' | 'yes' | 'no'>(advanced && pairing() ? '' : 'yes')     // whether the computer has said where the farm is
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -41,7 +42,7 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
     const p = pairing()
     if (!p) return
     call<{ source: string | null; lat: number | null; lon: number | null; typed?: { set_on?: string } | null }>(p.base, '/farm/location', p.code, {}, 5000)
-      .then((r) => { setNeed(r.source !== 'typed'); if (r.source === 'typed' && r.lat != null && r.lon != null) setPlace({ lat: r.lat, lon: r.lon, set_on: r.typed?.set_on }) }).catch(() => {})
+      .then((r) => { setNeed(r.source !== 'typed'); if (r.source === 'typed' && r.lat != null && r.lon != null) setPlace({ lat: r.lat, lon: r.lon, set_on: r.typed?.set_on }); setAsked('yes') }).catch(() => setAsked('no'))
   }, [advanced])
   useEffect(() => () => { stop.current = true }, [])
   // a sync can bring the place from the computer while this card is up: look again on each draw (farmChanged redraws)
@@ -76,7 +77,7 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
   return (
     <Card c={c} tint={settings ? undefined : c.wash}>
       <Title c={c}>📍 {t(settings ? 'where_settings' : 'where_title')}</Title>
-      {settings && <Text style={{ color: place ? c.ink : c.warn, fontWeight: '700' }}>{place ? showPlace(place) + (place.set_on ? ` · ${dateIn(place.set_on, { day: 'numeric', month: 'short', year: 'numeric' })}` : '') : t('where_not_set')}</Text>}
+      {settings && <Text style={{ color: place ? c.ink : asked === 'yes' ? c.warn : c.muted, fontWeight: '700' }}>{place ? showPlace(place) + (place.set_on ? ` · ${dateIn(place.set_on, { day: 'numeric', month: 'short', year: 'numeric' })}` : '') : t(asked === 'yes' ? 'where_not_set' : asked === 'no' ? 'where_unreached' : 'where_asking')}</Text>}
       <Text style={{ color: settings ? c.muted : c.ink }}>{t(advanced ? 'where_hint_pc' : 'where_hint')}</Text>
       <Button c={c} label={busy ? t('working') : t('where_here')} onPress={here} disabled={busy} />
       <Input c={c} value={text} onChangeText={setText} placeholder={t('where_type')} autoCorrect={false} keyboardType="numbers-and-punctuation" />

@@ -15,14 +15,16 @@ const JOB_COLOUR: Record<string, string> = {
 }
 
 export function useHelpers(settings: Settings, live: boolean, range?: { from: string; to: string; key: string }) {
-  const [h, setH] = useState<Helpers | null>(null)
+  const [got, setGot] = useState<{ h: Helpers; from: string; to: string } | null>(null)
   const from = range && range.key !== '30' ? range.from : ''
   const to = range && range.key !== '30' ? range.to : ''
   useEffect(() => {
     if (!live) return
-    getHelpers(settings, from, to).then(setH).catch(() => setH(null))
+    let on = true
+    getHelpers(settings, from, to).then((x) => { if (on) setGot({ h: x, from, to }) }).catch(() => undefined)
+    return () => { on = false }
   }, [settings, live, from, to])
-  return h
+  return got && got.from === from && got.to === to ? got.h : null       // other days picked: the ones before go at once
 }
 
 function Face({ x }: { x: Helper }) {

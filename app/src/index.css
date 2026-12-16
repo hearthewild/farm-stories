@@ -57,10 +57,6 @@ button.icon:hover { color: var(--brand); border-color: var(--brand); }
 .basemaps { position: absolute; top: 12px; left: 12px; z-index: 2; display: flex; background: var(--card); border: 1px solid var(--rule); border-radius: 999px; padding: 3px; box-shadow: 0 2px 10px rgba(20, 40, 28, .12); }
 .basemaps button { background: none; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; font-size: .9688rem; color: var(--muted); }
 .basemaps button.on { background: var(--brand); color: var(--on-brand); }
-.legend { position: absolute; left: 12px; bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: .9062rem; z-index: 2; box-shadow: 0 2px 10px rgba(20, 40, 28, .10); }
-.legend .key { margin-right: 14px; white-space: nowrap; color: var(--muted); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
-.legend i.ring { background: none; border: 2px solid var(--ochre); width: 12px; height: 12px; }
 .maplibregl-ctrl-attrib { font-size: .7812rem; }
 
 /* Story panel */

@@ -3,11 +3,11 @@
 // (damage avoided, replacement cost, production function) and the figures are never added up, because the ways of
 // counting overlap (Sneha Thapliyal's framework for ecosystem services, Dec 2026). Every number says where it
 // came from: the farm's records, its bills, what the farmer typed, or a starter guess still to be replaced.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getHelpers, getPeriod, type Settings } from './farm'
 import { nice, printPage } from './PlantsReport'
 import { CREDIT, STORIES, money, pricedLines, type PricedLine } from './Invoice'
-import { METHODS, POLL_CLASS, POLL_CROPS, inr, useFarmCosts, useFarmNumbers, useMoney, type FarmNumbers } from './lib/money'
+import { METHODS, POLL_CLASS, POLL_CROPS, inr, useFarmCosts, useFarmNumbers, useMoney, useNumbersKnown, NUMBERS_LOST, type FarmNumbers } from './lib/money'
 import { localDay, nextDay } from './lib/day'
 import type { CostKey, FarmCosts, FarmData, Helpers, Period } from './types'
 
@@ -69,15 +69,21 @@ export function InvoiceReport({ data, settings }: { data: FarmData; settings: Se
   const [showName, setShowName] = useState(false)
   const [p, setP] = useState<Period | null>(null)
   const [h, setH] = useState<Helpers | null>(null)
+  const [hErr, setHErr] = useState('')
+  const known = useNumbersKnown()
   const [err, setErr] = useState('')
+  const shownYear = useRef(year)
   const [f] = useFarmNumbers(settings)
   const c = useFarmCosts(settings)
   useMoney(settings)
   useEffect(() => {
     const from = `${year}-01-01`, to = year === thisYear ? nextDay(localDay()) : `${year + 1}-01-01`
-    setP(null)
-    getPeriod(settings, from, to).then((x) => { setP(x); setErr('') }).catch((e: Error) => setErr(e.message))
-    getHelpers(settings, from, to).then(setH).catch(() => setH(null))
+    let on = true
+    if (shownYear.current !== year) { setP(null); setH(null); setErr(''); setHErr('') }     // asked again for the same year: what is shown stays
+    shownYear.current = year
+    getPeriod(settings, from, to).then((x) => { if (on) { setP(x); setErr('') } }).catch((e: Error) => on && setErr(e.message))
+    getHelpers(settings, from, to).then((x) => { if (on) { setH(x); setHErr('') } }).catch((e: Error) => on && setHErr(e.message))
+    return () => { on = false }
   }, [settings, year, thisYear])
   const rows = useMemo(() => (p ? pricedLines(p, f) : []), [p, f])
   const priced = rows.filter((r) => r.v)
@@ -97,7 +103,7 @@ export function InvoiceReport({ data, settings }: { data: FarmData; settings: Se
         <p className="hint">The work the farm's wild life did in the year, beside what the same work would cost to pay for. The money numbers come from your bills where there are any, the land and plants from the farm's records, and the rest are starter guesses you can change in Money and bills.</p>
         {err && <p className="err">{err}</p>}
       </section>
-      {!p ? (!err && <p className="hint">Adding up the year…</p>) : (
+      {!p || known !== 'yes' ? (!err && <p className="hint">{known === 'no' ? NUMBERS_LOST : 'Adding up the year…'}</p>) : (
         <article className="report invoice-report">
           <header className="r-head">
             <span className="mark" aria-hidden>🧾</span>
@@ -163,7 +169,7 @@ export function InvoiceReport({ data, settings }: { data: FarmData; settings: Se
           </div>
 
           <h2 className="serif">The other side of the ledger</h2>
-          {h && h.raiders.length > 0 ? <>
+          {!h ? <p className="ni-lede">{hErr ? `The crop raiders could not be read: ${hErr}` : 'Looking for crop raiders…'}</p> : h.raiders.length > 0 ? <>
             <p className="ni-lede">Some wild life takes a share too. Heard on the farm in {year}:</p>
             <ul className="ni-raiders">
               {h.raiders.map((r) => <li key={r.label}><b>{r.label}</b> on {r.days_heard} {r.days_heard === 1 ? 'day' : 'days'}. {r.harm} <i>What helps:</i> {r.advice}</li>)}

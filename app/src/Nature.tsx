@@ -4,7 +4,7 @@
 import { SpeciesPic } from './SpeciesPic'
 import { openKind } from './Kind'
 import { RangePicker, preset, rangeWords, type Range } from './RangePicker'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getUnits, inUnits } from './lib/units'
 import { getBirds, setBirds, getInat, getInatFeed, getPeriod, getSightings, getSources, setSources, syncSource, type InatFeed, type Settings } from './farm'
 import type { BirdSource, Birds, InatStats, Period, Sighting, Sightings, Sources, WeatherDay } from './types'
@@ -58,13 +58,16 @@ const BIRD_NAMES: Record<BirdSource, string> = { htw: 'Hear The Wild', go: 'Bird
  *  counted twice. The farm server reads it by itself (a recorder every 10 minutes, Hear The Wild every hour). */
 function BirdSources({ settings, onSynced }: { settings: Settings; onSynced: () => void }) {
   const [b, setB] = useState<Birds | null>(null)
+  const filled = useRef(false)
   const [use, setUse] = useState<BirdSource>('htw')
   const [f, setF] = useState({ htw_link: '', go: '', host: '', user: '', key: '' })
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     getBirds(settings).then((r) => {
-      setB(r); setUse(r.use ?? 'htw')
+      setB(r); setMsg('')
+      if (filled.current) return            // read again by itself: what is being typed stays
+      filled.current = true; setUse(r.use ?? 'htw')
       setF({ htw_link: r.htw_link, go: r.go, host: r.pi.host ?? '', user: r.pi.user ?? '', key: r.pi.key ?? '' })
     }).catch((e: Error) => setMsg(e.message))
   }, [settings])
@@ -99,7 +102,7 @@ function BirdSources({ settings, onSynced }: { settings: Settings; onSynced: () 
       </div>}
       <div className="conn-bar">
         <button className="solid" disabled={busy || !ready} onClick={save}>{busy ? 'Reading…' : 'Save and read now'}</button>
-        <span className="hint">{last ? `Kept up to date by itself; last read ${new Date(last).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Not read yet'}{b?.days ? ` · ${Object.values(b.days).reduce((x, y) => x + y, 0)} days kept` : ''}</span>
+        <span className="hint">{last ? `Kept up to date by itself; last read ${new Date(last).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : b ? 'Not read yet' : msg ? '' : 'Looking…'}{b?.days ? ` · ${Object.values(b.days).reduce((x, y) => x + y, 0)} days kept` : ''}</span>
       </div>
       {b?.problems[use] && <p className="err">{b.problems[use]}</p>}
       {msg && <p className="note-msg">{msg}</p>}
@@ -109,11 +112,12 @@ function BirdSources({ settings, onSynced }: { settings: Settings; onSynced: () 
 
 function Connections({ settings, onSynced }: { settings: Settings; onSynced: () => void }) {
   const [s, setS] = useState<Sources | null>(null)
+  const filled = useRef(false)
   const [form, setForm] = useState({ inat_user: '', inat_project: '', htw_link: '' })
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState('')
   useEffect(() => {
-    getSources(settings).then((r) => { setS(r); setForm({ inat_user: r.inat_user, inat_project: r.inat_project, htw_link: r.htw_link }) })
+    getSources(settings).then((r) => { setS(r); setMsg(''); if (filled.current) return; filled.current = true; setForm({ inat_user: r.inat_user, inat_project: r.inat_project, htw_link: r.htw_link }) })
       .catch((e: Error) => setMsg(e.message))
   }, [settings])
 
@@ -145,7 +149,7 @@ function Connections({ settings, onSynced }: { settings: Settings; onSynced: () 
         <input placeholder="Optional: a project for the area around the farm (its link)" value={form.inat_project} onChange={(e) => setForm({ ...form, inat_project: e.target.value })} />
         <div className="conn-bar">
           <button className="solid" disabled={!!busy || !form.inat_user.trim()} onClick={() => run('inaturalist')}>{busy === 'inaturalist' ? 'Fetching…' : 'Fetch sightings'}</button>
-          <span className="hint">{when(s?.inat_synced ?? null)}</span>
+          <span className="hint">{s ? when(s.inat_synced) : msg ? '' : 'Looking…'}</span>
         </div>
       </div>
       {msg && <p className="note-msg">{msg}</p>}
@@ -158,18 +162,23 @@ export function Nature({ settings, live }: { settings: Settings; live: boolean }
   const [range, setRange] = useState<Range>(() => preset('30'))
   const [job, setJob] = useState<string | null>(null)
   const [p, setP] = useState<Period | null>(null)
+  const [pFor, setPFor] = useState<Range | null>(null)       // the days `p` is about: another range may be picked already
+  const want = useRef<Range>(range)
+  useEffect(() => { want.current = range }, [range])
   const [all, setAll] = useState<Sightings | null>(null)
   const [err, setErr] = useState('')
   const [inat, setInat] = useState<InatStats | null>(null)
   const load = useCallback(() => {
     if (!live) return
-    getInat(settings).then(setInat).catch(() => setInat(null))
+    getInat(settings).then(setInat).catch(() => undefined)
     // the picked "to" day is included; the engine's end is the day after (exclusive)
     Promise.all([getPeriod(settings, range.from, nextDay(range.to)), getSightings(settings, range.from, nextDay(range.to))])
-      .then(([a, b]) => { setP(a); setAll(b); setErr('') })
-      .catch((e: Error) => setErr(e.message))
+      .then(([a, b]) => { if (want.current === range) { setP(a); setPFor(range); setAll(b); setErr('') } })
+      .catch((e: Error) => { if (want.current === range) setErr(e.message) })
   }, [settings, live, range])
   useEffect(load, [load])
+  const loadNow = useRef(load)            // a sync takes long: at its end the days then picked are read, not those at its start
+  useEffect(() => { loadNow.current = load }, [load])
 
   // birds not yet checked as not protected: named here, on the farm's own screen, and nowhere that leaves the farm
   const species = useMemo(() => p ? [...p.species, ...(p.unchecked ?? [])].sort((a, b) => b.times - a.times) : [], [p])
@@ -180,7 +189,7 @@ export function Nature({ settings, live }: { settings: Settings; live: boolean }
     <div className="page nature">
       <section className="nature-head">
         <p className="eyebrow">Who shares the farm</p>
-        <h1 className="hand">{p && (p.kinds ?? species.length) ? `${p.kinds ?? species.length} kinds of life, ${rangeWords(range)}.` : 'Nothing recorded yet.'}</h1>
+        <h1 className="hand">{!p || pFor !== range ? (err ? 'It could not be read just now.' : 'Looking at who lives here…') : (p.kinds ?? species.length) ? `${p.kinds ?? species.length} kinds of life, ${rangeWords(range)}.` : 'Nothing recorded yet.'}</h1>
         <RangePicker value={range} onChange={setRange} />
         {err && <p className="err">{err}</p>}
       </section>
@@ -251,7 +260,7 @@ export function Nature({ settings, live }: { settings: Settings; live: boolean }
           )}
         </div>
         <aside>
-          <Connections settings={settings} onSynced={load} />
+          <Connections settings={settings} onSynced={() => loadNow.current()} />
           <div className="legend-card">
             <h3>How we know</h3>
             <p><span className="tag how-seen">Seen</span> someone saw it, or a photo shows it</p>
@@ -414,7 +423,7 @@ function InatFeedCard({ settings }: { settings: Settings }) {
   const [f, setF] = useState<InatFeed | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
-  const load = useCallback(() => { getInatFeed(settings).then(setF).catch(() => setF(null)) }, [settings])
+  const load = useCallback(() => { getInatFeed(settings).then(setF).catch(() => undefined) }, [settings])
   useEffect(() => { load(); const t = window.setInterval(load, 5 * 60 * 1000); return () => window.clearInterval(t) }, [load])
   if (!f || (!f.user && !f.project)) return null
   return (

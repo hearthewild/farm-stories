@@ -4,7 +4,7 @@
 // plant goes to the computer before the photo, so the photo finds it.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native'
-import { getSetting, localPlants, savePlant, saveEntry, setSetting, uid, type PlantExtra } from '../db'
+import { farmMap, getSetting, localPlants, savePlant, saveEntry, setSetting, uid, type PlantExtra } from '../db'
 import { TITLE, type Palette } from '../theme'
 import { useKeyboardScroll } from '../ui/keyboard'
 import { plantName, plantings } from '../lib/story'
@@ -228,7 +228,7 @@ export function PlantForm({ c, draft, where, leaveRef, onSave, onCancel, onPick 
           </View>
           {placing && <Text style={{ color: c.muted, fontSize: 13 }}>Saving puts {plantName(placing)} on the map here. Its day, where it came from and its story stay as the farm has them. A photo, height or note you add goes into its story.</Text>}
         </View>)}
-      {d.what.trim() !== '' && !known && hints.length === 0 && <Text style={{ color: c.muted, fontSize: 13, marginTop: -4 }}>New to the farm: the computer adds it to the plant list.</Text>}
+      {d.what.trim() !== '' && !known && farmMap('plantings') !== null && hints.length === 0 && <Text style={{ color: c.muted, fontSize: 13, marginTop: -4 }}>New to the farm: the computer adds it to the plant list.</Text>}
 
       {climber && !placing && (
         <View style={{ gap: 6 }}>
