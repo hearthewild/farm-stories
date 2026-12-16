@@ -4,7 +4,7 @@ import { KEY } from '../lib/paths'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import { baseStyle, lookOf, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
-import { fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
+import { followScale, fmt, land, LAND_UNITS, setUnits, useUnits } from '../lib/units'
 import { mapKinds, mapTimeline, mergeAreas, findSurveyKgis, readOutlines, removeShape, revertShape, saveShape, shapeInfo, splitArea, type FileOutline,
   type Geom, type Kinds, type MapTable, type Settings, type ShapeRef, type TimeSpan } from '../farm'
 import type { FarmData, Feature } from '../types'
@@ -147,7 +147,8 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     if (!el.current) return
     const m = new maplibregl.Map({ container: el.current, style: { version: 8, sources: {}, layers: [] }, attributionControl: { compact: true }, maxPitch: 70 })
     m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right')
-    m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right')
+    const scale = new maplibregl.ScaleControl({ unit: 'metric' })
+    m.addControl(scale, 'bottom-right'); m.once('remove', followScale(scale))
     m.doubleClickZoom.disable()
     plantIcons(m)
     setMap(m)

@@ -13,7 +13,7 @@ import {
 } from './farm'
 import { ask } from './lib/ask'
 import RainHarvest from './RainHarvest'
-import { fmt, getUnits, useUnits } from './lib/units'
+import { followScale, fmt, getUnits, useUnits } from './lib/units'
 import type { FarmData } from './types'
 import type { Catchment, WaterKind, WaterState, WaterSummary, WaterTerrain, WaterWork } from './waterTypes'
 
@@ -107,7 +107,8 @@ function WaterMap({ data, settings, w, terr, cset, own, show, draft, setDraft, s
     if (!el.current || !data) return
     const m = new maplibregl.Map({ container: el.current, style: { version: 8, sources: {}, layers: [] }, attributionControl: { compact: true } })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-    m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
+    const scale = new maplibregl.ScaleControl({ unit: 'metric' })
+    m.addControl(scale, 'bottom-left'); m.once('remove', followScale(scale))
     m.on('click', (e) => {
       const d = draftRef.current
       const ll: [number, number] = [e.lngLat.lng, e.lngLat.lat]

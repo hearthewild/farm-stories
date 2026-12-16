@@ -64,12 +64,17 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
   const flip = (k: 'areas' | 'lines' | 'points' | 'layers', key: string) => set({ ...f, [k]: { ...f[k], [key]: !shown(f[k], key) } })
   const allOf = (k: 'areas' | 'lines' | 'points', list: [string, number][], on: boolean) =>
     set({ ...f, [k]: Object.fromEntries(list.map(([x]) => [x, on])) })
-  const kindsShown = kinds.filter(([k]) => !q || k.toLowerCase().includes(q.toLowerCase()))
+  const kindsShown = kinds.filter(([k]) => !q || k.toLowerCase().includes(q.trim().toLowerCase()))
   // living plants with no place on the map yet (often from farmOS): found by the search too, to open and place
   const unplaced = useMemo(() => Object.entries(data['plantings.json'])
     .filter(([, p]) => p.status === 'alive' && !p.spot_uid && !p.support_uid)
     .map(([uid, p]) => ({ uid, kind: String(p.common_name || p.scientific_name || p.label || 'Plant'), name: String(p.nickname || `${p.label ?? p.common_name ?? 'Plant'}${p.number ? ` #${p.number}` : ''}`) })), [data])
-  const unplacedShown = q.trim() ? unplaced.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.toLowerCase())) : []
+  const unplacedShown = q.trim() ? unplaced.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.trim().toLowerCase())) : []
+  // plants that died or were taken out, also when their kind has no living plant left (so isn't in the list): 16 Dec
+  const ended = useMemo(() => Object.entries(data['plantings.json']).filter(([, p]) => p.status !== 'alive' && p.status !== 'planned')
+    .map(([uid, p]) => ({ uid, kind: String(p.common_name || p.scientific_name || p.label || 'Plant'), name: String(p.nickname || `${p.label ?? p.common_name ?? 'Plant'}${p.number ? ` #${p.number}` : ''}`),
+      how: `${p.status === 'dead' ? 'died' : 'taken out'}${p.ended_on ? ` ${String(p.ended_on).slice(0, 4)}` : ''}` })), [data])
+  const endedShown = q.trim() ? ended.filter((x) => `${x.kind} ${x.name}`.toLowerCase().includes(q.trim().toLowerCase())) : []
   // A ticked kind is shown. Every kind shown is kept as no list at all (so a kind added later shows too); "none" keeps
   // a list with nothing on it. (Before 15 Dec a box was ticked only when chosen, so "show all" untick every box.)
   const kindOn = (k: string) => kindShown(f, k)
@@ -124,6 +129,12 @@ export function MapFilters({ data, f, set, shownPlants, allPlants, views, saveVi
             <p className="hint">Not on the map yet{kindsShown.length ? '' : ` (so not in the list above)`}: open one to place it.</p>
             {unplacedShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name}</button>)}
           </div>}
+          {endedShown.length > 0 && <div className="mf-unplaced">
+            <p className="hint">Died or taken out: open one to see it on the map.</p>
+            {endedShown.slice(0, 8).map((x) => <button key={x.uid} type="button" className="link" onClick={() => onPlant?.(x.uid)}>{x.name} · {x.how}</button>)}
+            {endedShown.length > 8 && <p className="hint">and {endedShown.length - 8} more: type more of the name</p>}
+          </div>}
+          {q.trim() && !kindsShown.length && !unplacedShown.length && !endedShown.length && <p className="hint" role="status">No plant matches “{q.trim()}”.</p>}
           <p className="hint mf-hint">{f.kinds.length === 0 ? 'Untick a kind to hide it, or “none” then tick the few you want.' : `Showing ${kinds.filter(([k]) => kindOn(k)).length} of ${kinds.length} kinds.`}</p>
           {yearsRange && <>
             <div className="mf-sub">Planted</div>
