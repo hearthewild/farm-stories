@@ -1,7 +1,7 @@
 // Workers' entries waiting for the owner's OK (engine approvals.py, docs/ROLES.md): shown at the top of Home while any
 // wait. Approve makes it a record (photos too); Send back asks why, and the worker's phone shows the reason.
 import { useEffect, useState } from 'react'
-import { approveEntry, getApprovals, sendBackEntry, type Approvals, type HeldEntry, type Settings } from './farm'
+import { approveEntry, declineEntry, getApprovals, sendBackEntry, type Approvals, type HeldEntry, type Settings } from './farm'
 import { said, useUnits } from './lib/units'
 import { HeldDetails } from './HeldDetails'
 import type { FarmData } from './types'
@@ -10,7 +10,7 @@ const when = (t: string) => new Date(t).toLocaleString(undefined, { day: 'numeri
 
 export function WaitingForOk({ settings, live, data }: { settings: Settings; live: boolean; data: FarmData | null }) {
   const [a, setA] = useState<Approvals | null>(null)
-  const [back, setBack] = useState<{ uid: string; text: string } | null>(null)
+  const [back, setBack] = useState<{ uid: string; text: string; no?: boolean } | null>(null)   // sending back, or (no) declining
   const [busy, setBusy] = useState('')
   const [open, setOpen] = useState<string | null>(null)   // whose details show
   const [err, setErr] = useState('')
@@ -33,7 +33,7 @@ export function WaitingForOk({ settings, live, data }: { settings: Settings; liv
       <p className="eyebrow">⏳ Waiting for your OK</p>
       <h3>{a.waiting.length} {a.waiting.length === 1 ? 'entry' : 'entries'} from workers</h3>
       <p className="hint">Each becomes a record when you approve it. Send one back with a reason and the worker’s phone shows it,
-        so they can do it again.</p>
+        so they can do it again. Decline one you don’t want at all.</p>
       {err && <p className="err" role="alert">{err}</p>}
       <ol className="ok-list">
         {a.waiting.map((e) => (
@@ -45,16 +45,18 @@ export function WaitingForOk({ settings, live, data }: { settings: Settings; liv
                 {open === e.uid ? 'Hide details' : e.what === 'plant' || e.what === 'plant_edit' ? 'See details and the map' : 'See details'}</button>
             </div>
             {back?.uid === e.uid
-              ? <form className="ok-back" onSubmit={(ev) => { ev.preventDefault(); void act(e, () => sendBackEntry(settings, e.uid, back.text)) }}>
-                  <input autoFocus value={back.text} maxLength={300} placeholder="What to fix, e.g. it was one day, not two"
-                    aria-label="Why it is sent back" onChange={(ev) => setBack({ uid: e.uid, text: ev.target.value })}
+              ? <form className="ok-back" onSubmit={(ev) => { ev.preventDefault(); void act(e, () => (back.no ? declineEntry : sendBackEntry)(settings, e.uid, back.text)) }}>
+                  {back.no && <span className="hint">Discard it, photos too? It is never saved.</span>}
+                  <input autoFocus value={back.text} maxLength={280} placeholder={back.no ? 'Why (optional), e.g. entered twice' : 'What to fix, e.g. it was one day, not two'}
+                    aria-label={back.no ? 'Why it is declined (optional)' : 'Why it is sent back'} onChange={(ev) => setBack({ ...back, text: ev.target.value })}
                     onKeyDown={(ev) => { if (ev.key === 'Escape') setBack(null) }} />
-                  <button type="submit" className="solid" disabled={!back.text.trim() || busy === e.uid}>Send back</button>
+                  <button type="submit" className="solid" disabled={(!back.no && !back.text.trim()) || busy === e.uid}>{back.no ? 'Decline' : 'Send back'}</button>
                   <button type="button" className="ghost" onClick={() => setBack(null)}>Cancel</button>
                 </form>
               : <div className="ok-acts">
                   <button type="button" className="solid" disabled={busy === e.uid} onClick={() => act(e, () => approveEntry(settings, e.uid))}>Approve</button>
                   <button type="button" className="ghost" disabled={busy === e.uid} onClick={() => setBack({ uid: e.uid, text: '' })}>Send back…</button>
+                  <button type="button" className="ghost" disabled={busy === e.uid} onClick={() => setBack({ uid: e.uid, text: '', no: true })}>Decline…</button>
                 </div>}
             {open === e.uid && <HeldDetails settings={settings} e={e} data={data} />}
           </li>))}

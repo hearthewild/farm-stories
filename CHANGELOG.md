@@ -3,6 +3,7 @@
 ## Next
 
 - **Waiting for your OK** has **See details**: everything the worker entered, the photo, and for a plant its place on the farm's map with what grows near it. A moved plant shows the old place and the new one.
+- **Decline…** beside Approve and Send back discards an entry you don't want, with its photos. The worker's phone says it was declined.
 - A round of testing as farmers and workers use the apps ([docs/TEST-CASES.md](docs/TEST-CASES.md)), and the fixes it led to:
   - Phone: the first tap on **Save** with the keyboard open only closed the keyboard. It now saves. **Save** and **Cancel** stay in view at the foot of every long form.
   - Phone: **Measure it** asks how far you are first, so the keyboard no longer hides the box.

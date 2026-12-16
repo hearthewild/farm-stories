@@ -24,7 +24,8 @@ Waiting entries show at the top of **Home**, under **Waiting for your OK**, with
 
 1. **Approve** makes it a record, photos and all. Like any change, it can be undone.
 2. **Send back…** asks what to fix ("it was one day, not two"). Type the reason and press **Send back**.
-3. **See details** opens everything the worker entered, with the photo (click it to see it large). For a plant it also
+3. **Decline…** discards an entry you don't want at all, with its photos. A reason is optional; the worker's phone says it was declined.
+4. **See details** opens everything the worker entered, with the photo (click it to see it large). For a plant it also
    shows where it stands on the farm's map and what grows near it; for a moved plant, the old place in grey and the new one in orange.
 
 </div>

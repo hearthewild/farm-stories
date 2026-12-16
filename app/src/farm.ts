@@ -97,6 +97,8 @@ const postOk = <T,>(s: Settings, path: string, body: unknown) =>
   call<T>(s, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 export const setApprovals = (s: Settings, body: { on?: boolean; device?: string; trusted?: boolean }) => postOk<Approvals>(s, '/approvals/settings', body)
 export const approveEntry = (s: Settings, uid: string) => postOk<Approvals>(s, `/approvals/${encodeURIComponent(uid)}/approve`, {})
+/** Discard it: the worker's phone says it was declined, and there is nothing to do again. */
+export const declineEntry = (s: Settings, uid: string, reason: string) => postOk<Approvals>(s, `/approvals/${encodeURIComponent(uid)}/decline`, { reason })
 export const sendBackEntry = (s: Settings, uid: string, reason: string) =>
   postOk<Approvals>(s, `/approvals/${encodeURIComponent(uid)}/send-back`, { reason })
 

@@ -47,6 +47,6 @@ For developers: approvals are `engine/farmstories/approvals.py` (table `held_ent
 photos, and a worker's new plants from `POST /sync/shapes` with their moments (`/sync/events`, subject_uid = the
 plant, kept in the entry's body "moments") and photos (`PUT /sync/media/<uid>.<ext>`), and a worker's change to a plant from `PUT /plants/<uid>` (what `plant_edit`, only
 `PLANT_FIELDS`: never its kind's layer or native status; tried and rolled back when it comes, so the entry says what it
-was and becomes); `GET /approvals`, `/approvals/mine`, `/approvals/<uid>/photo/<name>` (not for a worker), `POST /approvals/<uid>/approve|send-back|forget`, `/approvals/settings`).
+was and becomes); `GET /approvals`, `/approvals/mine`, `/approvals/<uid>/photo/<name>` (not for a worker), `POST /approvals/<uid>/approve|send-back|decline|forget`, `/approvals/settings`).
 Roles: `engine/farmstories/roles.py` (the roles, the worker allow-list, kept in farm_meta `device_roles`);
 the gate is `_gate()` in `sync.py`, run on every request after the pairing check.

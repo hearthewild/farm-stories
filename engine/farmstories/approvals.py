@@ -443,6 +443,13 @@ def send_back(con: sqlite3.Connection, media_dir: str, uid: str, reason: str, by
     return state(con)
 
 
+def decline(con: sqlite3.Connection, media_dir: str, uid: str, reason: str = "", by: str = "") -> Dict[str, Any]:
+    """Discard an entry: not wanted at all, so a reason is optional. Kept as one sent back, so a phone of any age takes it
+    off its waiting list and says why."""
+    reason = (reason or "").strip()
+    return send_back(con, media_dir, uid, "Declined: %s" % reason if reason else "Declined. Nothing to do again.", by)
+
+
 def forget(con: sqlite3.Connection, uid: str, device: str) -> Dict[str, Any]:
     """A worker clears a sent-back entry from their phone's list once they have done it again."""
     h = _get(con, uid)
@@ -762,7 +769,7 @@ def handle_get(sync: Any, h: Any, path: str) -> bool:
 
 
 def handle_post(sync: Any, h: Any, path: str) -> bool:
-    m = re.fullmatch(r"/approvals/([0-9A-Za-z_-]{8,64})/(approve|send-back|forget)", path)
+    m = re.fullmatch(r"/approvals/([0-9A-Za-z_-]{8,64})/(approve|send-back|decline|forget)", path)
     if path != "/approvals/settings" and not m:
         return False
     body = h._json()
@@ -777,6 +784,8 @@ def handle_post(sync: Any, h: Any, path: str) -> bool:
             h._send(200, sync.write(set_settings, body))
         elif m.group(2) == "approve":
             h._send(200, sync.write(approve, sync.media_dir, m.group(1), h._who_name()))
+        elif m.group(2) == "decline":
+            h._send(200, sync.write(decline, sync.media_dir, m.group(1), str(body.get("reason") or ""), h._who_name()))
         else:
             h._send(200, sync.write(send_back, sync.media_dir, m.group(1), str(body.get("reason") or ""), h._who_name()))
     except KeyError:

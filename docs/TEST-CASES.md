@@ -35,6 +35,7 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 |---|---|---|---|
 | O1 | A worker's plant waits | All details, the photo, and its place on the map before deciding | Pass (new) |
 | O2 | A worker moved a plant | Old and new place on one map | Pass (new) |
+| O2b | Decline an entry entered twice | It is gone, never saved; the worker's phone says it was declined | Pass (new) |
 | O3 | Type in a form while the farm syncs | Nothing typed is lost | Pass (fixed) |
 | O4 | Change a plant on the map, then Undo | It goes back | Pass (fixed) |
 | O5 | Choose feet in Settings | Every height, distance and tank level in feet | Pass (fixed on six pages) |

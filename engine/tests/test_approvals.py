@@ -117,6 +117,26 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(get("..%2F..%2Ffarm.gpkg", BOSS)[0], 404)
         self.assertEqual(get("other.jpg", BOSS)[0], 404)
 
+    def test_a_plant_declined_is_discarded(self):
+        self.turn_on()
+        for uid in ("plant-0001-aaaa", "plant-0002-bbbb"):
+            self.ask("/sync/shapes", body={"device_uid": PHONE, "shapes": [], "plants": [self.plant(uid)]})
+        self.ask("/sync/events", body={"device_uid": PHONE, "events": [
+            {"uid": "evt-0001-aaaa", "at": "2026-12-15T12:00:00Z", "kind": "observation", "subject_uid": "plant-0001-aaaa",
+             "media": [{"uid": "pic-0001-aaaa", "ext": "jpg"}]}]})
+        self.ask("/sync/media/pic-0001-aaaa.jpg", raw=b"\xff\xd8 a plant", method="PUT")
+        held = os.path.join(self.tmp.name, "farm.media", "held")
+        self.assertEqual(len(os.listdir(held)), 1)
+        self.assertEqual(self.ask("/approvals/plant-0001-aaaa/decline", body={})[0], 403)      # not the worker's to decide
+        st, s = self.ask("/approvals/plant-0001-aaaa/decline", device=BOSS, body={})
+        self.assertEqual((st, len(s["waiting"]), os.listdir(held)), (200, 1, []))
+        self.assertEqual(self.ask("/approvals/plant-0002-bbbb/decline", device=BOSS, body={"reason": "entered twice"})[0], 200)
+        mine = self.ask("/approvals/mine")[1]
+        self.assertEqual((mine["waiting"], sorted(e["reason"] for e in mine["sent_back"])),
+                         ([], ["Declined. Nothing to do again.", "Declined: entered twice"]))
+        self.assertEqual(self.ask("/approvals/plant-0001-aaaa/approve", device=BOSS, body={})[0], 400)
+        self.assertEqual((self.count("plantings"), self.count("events")), (0, 0))
+
     def test_a_plant_sent_back(self):
         self.turn_on()
         self.ask("/sync/shapes", body={"device_uid": PHONE, "plants": [self.plant()]})

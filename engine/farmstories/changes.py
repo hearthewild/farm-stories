@@ -287,7 +287,8 @@ def _held(p: Tuple[str, str, str, Any, Any]) -> str:
     said = said if len(said) <= 160 else said[:159] + "…"
     if p[2] == "d":
         return "Cleared: %s" % said
-    return "%s: %s" % ("Sent back" if row.get("state") == "sent_back" else "Sent for the OK", said)
+    return "%s: %s" % (("Declined" if str(row.get("reason") or "").startswith("Declined") else "Sent back")
+                       if row.get("state") == "sent_back" else "Sent for the OK", said)
 
 
 def describe(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> str:
