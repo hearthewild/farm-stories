@@ -202,7 +202,8 @@ class PhoneTroubleTest(_Base):
 
         def row(uid, at):
             return {"tables": {"workers": {"cols": ["uid", "created_at", "updated_at", "name"], "rows": [[uid, at, at, uid]]}}}
-        phonefarm.take(con, row("here-person", "2026-12-16T10:00:00Z"))
+        with mock.patch.object(phonefarm, "_now", return_value="2026-12-16T10:00:00Z"):   # never the real clock: it passes
+            phonefarm.take(con, row("here-person", "2026-12-16T10:00:00Z"))
         stamp = phonefarm.changed_since(con, "")["stamp"]
         with mock.patch.object(phonefarm, "_now", return_value="2026-12-16T12:00:00Z"):
             phonefarm.take(con, row("away-person", "2026-12-15T10:00:00Z"))
