@@ -99,7 +99,7 @@ export function PlantScreen({ uid }: { uid: string }) {
             {p.status !== 'alive' && <Chip c={c} text={p.ended_on ? `${words(p.status)} ${niceDate(p.ended_on)}` : words(p.status) ?? ''} />}
             {p.to_check && <Chip c={c} text="To check on the ground" />}
             {p.waits && <Chip c={c} text={`${p.waits === 'refused' ? '✕' : '⏳'} ${(p.isNew ? NEW : CHANGE)[p.waits]}`} />}
-            {live && !p.isNew && <Chip c={c} text="🟢 Up to date with the farm" />}
+            {live && !p.isNew && !p.waits && <Chip c={c} good text="✓ Up to date with the farm" />}
           </View>
           {no && p.waits !== 'refused' && <Chip c={c} text="✕ Your last change wasn’t taken" />}
           {p.isNew && <Text style={s.hint}>{p.refused ? `The farm didn’t take it: ${p.refused}` : 'You can put it in the right place now. Change its details or log about it once it is on the farm.'}</Text>}
@@ -109,7 +109,7 @@ export function PlantScreen({ uid }: { uid: string }) {
 
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Rise i={1} style={s.tile}><Text style={s.tileNum}>{age(p) ?? '—'}</Text><Text style={s.tileLab}>{p.status === 'alive' ? 'on the farm' : 'it lived'}</Text></Rise>
-          <Rise i={2} style={s.tile}><Text style={s.tileNum}>{story.length}</Text><Text style={s.tileLab}>moments{photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : ''}</Text></Rise>
+          <Rise i={2} style={s.tile}><Text style={s.tileNum}>{story.length}</Text><Text style={s.tileLab}>{story.length === 1 ? 'moment' : 'moments'}{photos ? ` · ${photos} photo${photos === 1 ? '' : 's'}` : ''}</Text></Rise>
         </View>
 
         <Rise i={3} style={s.card}>

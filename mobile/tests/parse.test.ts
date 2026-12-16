@@ -45,6 +45,14 @@ test('a typed GPS point is read, and nonsense is not', async () => {
   assert.deepEqual(parseSpot('12.9716° N 77.5946° E'), { lat: 12.9716, lon: 77.5946 })
   assert.equal(parseSpot('hello'), null)
   assert.equal(parseSpot('95, 77'), null)
+  // as people copy and type it round the world; each of these once gave a place in the sea or the wrong half of the globe
+  assert.deepEqual(parseSpot('12°58\'12.0"N 77°35\'24.0"E'), { lat: 12.97, lon: 77.59 })
+  assert.deepEqual(parseSpot('33.93 S, 18.86 E'), { lat: -33.93, lon: 18.86 })
+  assert.deepEqual(parseSpot('45.5N 122.6W'), { lat: 45.5, lon: -122.6 })
+  for (const s of ['-33,93; 18,86', '-33,93, 18,86', '-33,93 18,86', '−33.93, 18.86']) assert.deepEqual(parseSpot(s), { lat: -33.93, lon: 18.86 }, s)
+  assert.deepEqual(parseSpot('https://www.google.com/maps/@12.97,77.59,17z'), { lat: 12.97, lon: 77.59 })
+  assert.deepEqual(parseSpot('12, 77'), { lat: 12, lon: 77 })
+  for (const s of ['12.97', '12 58 12 77 35 24', '0, 0', '12,97', '12.97, 190']) assert.equal(parseSpot(s), null, s)
 })
 
 test('numbers said half in digits, and days that are not money', () => {

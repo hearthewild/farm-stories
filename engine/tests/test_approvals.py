@@ -176,7 +176,7 @@ class ApprovalsTest(unittest.TestCase):
         self.assertEqual(self.ask("/approvals/edit-0001-aaaa/approve", device=BOSS, body={})[0], 200)
         self.assertEqual((self.field("variety"), self.field("count"), self.field("label")), ("Seedless", 2, "Jackfruit"))
         said = self.recent()[0]
-        self.assertTrue(said["label"].startswith("Changed plant “Jackfruit #1”: kind"), said["label"])
+        self.assertTrue(said["label"].startswith("Approved: Change Breadfruit #1: kind Jackfruit"), said["label"])
         self.assertEqual(said["go"], {"open": "plant", "uid": "plant-0001-aaaa"})
 
     def test_a_second_change_before_the_ok_joins_the_first(self):

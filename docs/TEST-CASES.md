@@ -28,6 +28,7 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | W8 | Type a harvest of 3,5 kg | Saved as 3.5 kg | Pass |
 | W9 | Write a journal page while a sync runs | The cursor and the words stay | Pass |
 | W10 | Walk a boundary; photograph with the camera; measure a real tree | Right shape, photo kept, height within about 10% | **Not run**: needs a real phone outside |
+| W-walk | Walk round a plot with (simulated) GPS, Finish, name it, Save with the keyboard open | Its shape and size on the map, sent to the computer | Pass (round 2) |
 
 ## Owner at the computer
 
@@ -40,7 +41,9 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | O4 | Change a plant on the map, then Undo | It goes back | Pass (fixed) |
 | O5 | Choose feet in Settings | Every height, distance and tank level in feet | Pass (fixed on six pages) |
 | O6 | The farm's engine stops for a moment | The farm stays on the screen with a note | Pass (fixed) |
-| O7 | Open every page in the sidebar | No error | Pass (fixed: Water) |
+| O7 | Open every page in the sidebar | No error | Pass (fixed: Water; all pages again in round 2) |
+| O8 | Double-click Approve | Only that entry is approved, never the one that moves up under the mouse | Pass (fixed, round 2) |
+| O9 | Approve, then look for the entry | It is under **Decided lately**; the note names it, and Undo puts it back to waiting | Pass (fixed, round 2) |
 
 ## Phone-only farmer in India (Lite)
 
@@ -49,7 +52,9 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | I1 | Start a farm in Kannada | Every word in Kannada, the passphrase easy to copy onto paper | Pass on the first pages and Money |
 | I2 | Spend 1,25,000 | ₹1,25,000 everywhere, right month total | Pass |
 | I3 | Harvest, work day and wages in Kannada | Right totals, wages owed shown | Pass |
-| I4 | The same in Tamil and Hindi | No English left over | **Not run**; wants a native speaker |
+| I4 | The same in Tamil and Hindi | No English left over | Round 2: every Lite page opened in both, income saved in Tamil. No English except the Sync page. The wording still wants a native speaker |
+| I5 | Type Hindi with the phone's own sounding-out keyboard, fast | Every word arrives | Pass (38 keys in 2 seconds, twice) |
+| I6 | Close the app with a half-written diary page | It is still there | Pass |
 
 ## Farmer outside India (Lite)
 
@@ -59,7 +64,8 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | A2 | Type 1.250,50 in Germany | €1,250.50 | Pass |
 | A3 | Harvest 120,5 kg; a person paid 95,50 a day | 120.50 kg; €95.50 a day | Pass |
 | A4 | Open the map before the farm has a place | The world, not Karnataka | Pass (fixed) |
-| A5 | A farm south of the equator | Seasons the right way round | **Not run** |
+| A5 | A farm in South Africa | Rand chosen, its place saved as south | Pass. Lite on a phone alone shows no seasons or weather; on a computer **not run** |
+| A6 | Type or paste the farm's place as Google Maps, a German or an American writes it | The right place, or a clear "can't read that" | Pass (fixed, round 2) |
 
 ## What we noticed but did not change
 
@@ -71,4 +77,8 @@ Worth doing, roughly in this order:
 4. **Pounds and acres** for farms that use them. Weights are in kilograms only.
 5. **Numbers in the farmer's own style.** A German farmer types 1.250,50 and reads back 1,250.50.
 6. **Dates** still shown as 2026-12-13 on Certifications, My farm, Switches and Budget.
-7. A worker who puts an **existing** plant on the map is not held for the owner's OK; only new plants and changes are.
+7. **Weather in Lite.** The farm's place is saved, but a phone without a computer shows no weather.
+8. **A worker's jobs on Today.** "Due this week" is far down the Farm page.
+9. **A new area or the farm's boundary** drawn by a worker is saved without the owner's OK.
+10. **The Sync page** is in English only, also in Lite.
+11. A worker who puts an **existing** plant on the map is not held for the owner's OK; only new plants and changes are.

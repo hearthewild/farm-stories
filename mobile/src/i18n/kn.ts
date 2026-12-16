@@ -2,7 +2,7 @@
 import type { en } from './en.ts'
 
 export const kn: Partial<Record<keyof typeof en, string>> = {
-  tab_today: 'ಇಂದು', tab_money: 'ಹಣ', tab_work: 'ಕೆಲಸ', tab_harvest: 'ಕೊಯ್ಲು', tab_diary: 'ದಿನಚರಿ',
+  tab_today: 'ಇಂದು', tab_money: 'ಹಣ', tab_work: 'ಕೆಲಸ', tab_harvest: 'ಕೊಯ್ಲು', tab_diary: 'ದಿನಚರಿ', tab_diary_short: 'ದಿನಚರಿ',
   today: 'ಇಂದು', yesterday: 'ನಿನ್ನೆ', another_day: 'ಬೇರೆ ದಿನ…', day: 'ದಿನ', earlier: 'ಹಿಂದಿನ', later: 'ಮುಂದಿನ',
   all_time: 'ಎಲ್ಲಾ ದಿನಗಳು', this_month: 'ಈ ತಿಂಗಳು',
   save: 'ಉಳಿಸಿ', cancel: 'ಬೇಡ', close: 'ಮುಚ್ಚಿ', remove: 'ತೆಗೆದುಹಾಕಿ', remove_q: 'ಇದನ್ನು ತೆಗೆದುಹಾಕಬೇಕೆ?', open: 'ತೆರೆಯಿರಿ', optional: 'ಬೇಕಿದ್ದರೆ',
@@ -249,7 +249,7 @@ export const kn: Partial<Record<keyof typeof en, string>> = {
   task_nursery: 'ನರ್ಸರಿ', task_repairs: 'ರಿಪೇರಿ', task_other: 'ಇತರೆ',
   // where the farm is
   where_title: "ನಿಮ್ಮ ತೋಟ ಎಲ್ಲಿದೆ?",
-  where_hint: "ಹವಾಮಾನ, ಮಳೆಯ ದಾಖಲೆ, ಹತ್ತಿರದ ವನ್ಯಜೀವಿ ಮತ್ತು ಋತುವಿನ ಸಲಹೆ ಎಲ್ಲವೂ ನಿಮ್ಮ ತೋಟದ ಜಾಗದಿಂದಲೇ ಶುರು. ಇದು ಈ ಫೋನಿನಲ್ಲೇ ಇರುತ್ತದೆ.",
+  where_hint: "ನಿಮ್ಮ ಗಿಡಗಳ ನಕ್ಷೆ ಇಲ್ಲಿ ತೆರೆಯುತ್ತದೆ. ಕಂಪ್ಯೂಟರ್ ಜೋಡಿಸಿದರೆ ಹವಾಮಾನ, ಮಳೆ, ವನ್ಯಜೀವಿ ಮತ್ತು ಋತುವಿನ ಸಲಹೆಯೂ ಈ ಜಾಗದಿಂದಲೇ ಶುರು. ಇದು ಈ ಫೋನಿನಲ್ಲೇ ಇರುತ್ತದೆ.", where_saved_lite: "{place}. ನಿಮ್ಮ ಗಿಡಗಳ ನಕ್ಷೆ ಇನ್ನು ಇಲ್ಲಿ ತೆರೆಯುತ್ತದೆ. ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಬದಲಿಸಬಹುದು.",
   where_here: "ನಾನು ತೋಟದಲ್ಲಿದ್ದೇನೆ: ಈ ಜಾಗ ಉಳಿಸಿ",
   where_type: "ಅಥವಾ GPS ಬಿಂದು ಟೈಪ್ ಮಾಡಿ: 12.97, 77.59",
   where_looking: "ಉಪಗ್ರಹಗಳನ್ನು ಹುಡುಕುತ್ತಿದೆ…",

@@ -53,7 +53,7 @@ export default function TabsLayout() {
           <NativeTabs.Trigger.Icon sf="tree.fill" md="park" />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="journal">
-          <NativeTabs.Trigger.Label>{simple ? t('tab_diary') : 'Journal'}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>{simple ? t('tab_diary_short') : 'Journal'}</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="book.fill" md="menu_book" />
         </NativeTabs.Trigger>
       </NativeTabs>

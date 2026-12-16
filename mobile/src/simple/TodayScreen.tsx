@@ -13,7 +13,7 @@ import { meta } from '../farm/store.ts'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
-import { people, totals } from './data'
+import { anythingKept, people, totals } from './data'
 import { backupDue, autoOn, backupNow, foundAuto, lastBackup, makePassphrase, passphrase, pickBackup, restore } from './backup'
 import { MoneyForm } from './MoneyScreen'
 import { WorkForm } from './WorkScreen'
@@ -79,7 +79,7 @@ function Welcome() {
       </Card>
       <Card c={c}>
         <Label c={c}>{t('farm_name')}</Label>
-        <Input c={c} value={name} onChangeText={setName} placeholder={t('farm_name_placeholder')} />
+        <Input c={c} value={name} onChangeText={setName} placeholder={t('farm_name_placeholder')} returnKeyType="done" onSubmitEditing={() => { if (name.trim()) start() }} />
         {abroad && <><Label c={c}>{t('currency')}</Label><Chips c={c} wrap items={[...new Set([cur, ...CURRENCIES])].slice(0, 26).map((x) => [x, x] as [string, string])} on={cur} set={setCur} /></>}
         <Button c={c} label={t('start_farm')} onPress={start} />
         <Text style={{ color: c.muted, fontSize: 14 }}>{t('stays_on_phone')}</Text>
@@ -159,7 +159,7 @@ function Home() {
         </Card>
       )}
       <PassphraseSheet pass={pass} onClose={() => { setPass(null); farmChanged() }} />
-      {!!passphrase() && backupDue() && (
+      {!!passphrase() && backupDue() && anythingKept() && (
         <Card c={c} tint={c.wash}>
           <Title c={c}>💾 {t('backup_due')}</Title>
           <Text style={{ color: c.ink }}>{lastBackup() ? t('backup_last', { day: dayName(dayString(new Date(lastBackup()!))) }) : t('backup_never')}</Text>

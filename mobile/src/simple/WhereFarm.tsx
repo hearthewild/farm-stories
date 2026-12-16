@@ -57,7 +57,7 @@ export function WhereFarm({ advanced, settings }: { advanced?: boolean; settings
     setNeed(false); setText(''); setMsg(settings ? t('saved') : '')
     setPlace({ lat: p.lat, lon: p.lon, set_on: new Date().toISOString().slice(0, 10) })
     // say so: on Today the card goes away once the place is saved, which looked like nothing had happened (beta feedback)
-    Alert.alert(t('where_saved'), t('where_saved_hint', { place: showPlace(p) }))
+    Alert.alert(t('where_saved'), t(advanced ? 'where_saved_hint' : 'where_saved_lite', { place: showPlace(p) }))
   }
   const here = async () => {
     setBusy(true); setMsg(t('where_looking'))

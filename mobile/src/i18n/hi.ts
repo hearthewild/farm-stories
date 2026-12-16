@@ -2,7 +2,7 @@
 import type { en } from './en.ts'
 
 export const hi: Partial<Record<keyof typeof en, string>> = {
-  tab_today: 'आज', tab_money: 'पैसा', tab_work: 'काम', tab_harvest: 'फसल', tab_diary: 'डायरी',
+  tab_today: 'आज', tab_money: 'पैसा', tab_work: 'काम', tab_harvest: 'फसल', tab_diary: 'डायरी', tab_diary_short: 'डायरी',
   today: 'आज', yesterday: 'कल', another_day: 'दूसरा दिन…', day: 'दिन', earlier: 'पिछला', later: 'अगला',
   all_time: 'अब तक', this_month: 'इस महीने',
   save: 'सहेजें', cancel: 'रहने दें', close: 'बंद करें', remove: 'हटाएँ', remove_q: 'इसे हटाएँ?', open: 'खोलें', optional: 'चाहें तो',
@@ -249,7 +249,7 @@ export const hi: Partial<Record<keyof typeof en, string>> = {
   task_nursery: 'नर्सरी', task_repairs: 'मरम्मत', task_other: 'अन्य',
   // where the farm is
   where_title: "आपका खेत कहाँ है?",
-  where_hint: "मौसम, बारिश का रिकॉर्ड, आसपास के जीव-जंतु और मौसम की सलाह, सब आपके खेत की जगह से शुरू होते हैं। यह इसी फ़ोन में रहता है।",
+  where_hint: "आपके पौधों का नक्शा यहीं खुलेगा। कंप्यूटर जोड़ने पर मौसम, बारिश, जीव-जंतु और मौसम की सलाह भी इसी जगह से शुरू होगी। यह इसी फ़ोन में रहता है।", where_saved_lite: "{place}. आपके पौधों का नक्शा अब यहीं खुलेगा। सेटिंग्स में बदल सकते हैं।",
   where_here: "मैं खेत पर हूँ: यह जगह सहेजें",
   where_type: "या GPS बिंदु लिखें: 12.97, 77.59",
   where_looking: "उपग्रह ढूँढ रहे हैं…",

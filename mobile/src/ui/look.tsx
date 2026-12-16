@@ -81,8 +81,8 @@ export function Bar({ share, colour, c }: { share: number; colour: string; c: Pa
 }
 
 /** A warm chip, as the desktop shows plants with names. */
-export function Chip({ text, c }: { text: string; c: Palette }) {
-  return <View style={[look.chip, { backgroundColor: c.dark ? 'rgba(240,160,122,0.16)' : '#f6e3d6' }]}><Text style={[look.chipText, { color: c.dark ? '#f0b49a' : '#9a3e1b' }]}>{text}</Text></View>
+export function Chip({ text, c, good }: { text: string; c: Palette; good?: boolean }) {
+  return <View style={[look.chip, { backgroundColor: good ? c.wash : c.dark ? 'rgba(240,160,122,0.16)' : '#f6e3d6' }]}><Text style={[look.chipText, { color: good ? c.brand : c.dark ? '#f0b49a' : '#9a3e1b' }]}>{text}</Text></View>
 }
 
 export const SHADOW = { shadowColor: '#14281c', shadowOpacity: 0.07, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2 }

@@ -3722,6 +3722,11 @@ body.bd-dragging, body.bd-dragging * { cursor: grabbing !important; user-select:
 /* workers' entries waiting for the owner's OK (Approvals.tsx) */
 .ok-wait { border-left: 4px solid var(--warn, #c0602f); margin-bottom: 18px; }
 .ok-wait h3 { margin: 2px 0 4px; }
+.ok-none { margin-bottom: 18px; }
+.ok-past { margin-top: 10px; }
+.ok-past summary { cursor: pointer; width: fit-content; }
+.ok-past ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.ok-past small { color: var(--muted, var(--ink)); opacity: .8; }
 .ok-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .ok-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--card); }
 .ok-list li > div:first-child { display: grid; gap: 2px; min-width: 0; }

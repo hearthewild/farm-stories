@@ -168,8 +168,8 @@ export function FarmScreen() {
           {crops.map((x) => (
             <View key={x.crop} style={s.kindRow}>
               <Text style={s.kindName} numberOfLines={1}>{x.crop}</Text>
-              <View style={{ flex: 1 }}><Bar c={c} share={x.kg / maxKg} colour={c.brand} /></View>
-              <Text style={[s.kindN, { width: 60 }]}>{n(x.kg, 1)} kg</Text>
+              <Bar c={c} share={x.kg / maxKg} colour={c.brand} />
+              <Text style={[s.kindN, { width: 76 }]} numberOfLines={1}>{n(x.kg, 1)} kg</Text>
             </View>
           ))}
           {g.harvests.by_plant.length > 0 && <Text style={[s.label, { marginTop: 6 }]}>Best plants</Text>}

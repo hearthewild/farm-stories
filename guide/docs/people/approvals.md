@@ -30,6 +30,8 @@ Waiting entries show at the top of **Home**, under **Waiting for your OK**, with
 
 </div>
 
+Below the list, **Decided lately** keeps what you approved, sent back or declined in the last three days. To take one back, open **Recent changes** and click **Undo**.
+
 ![Sending a work day back with a reason](../img/approvals-2.jpg){ .shot }
 
 ## On the worker's phone

@@ -1,6 +1,6 @@
 // English: the words every other language follows. A key missing elsewhere shows this.
 export const en = {
-  tab_today: 'Today', tab_money: 'Money', tab_work: 'Work', tab_harvest: 'Harvest', tab_diary: 'Diary',
+  tab_today: 'Today', tab_money: 'Money', tab_work: 'Work', tab_harvest: 'Harvest', tab_diary: 'Diary', tab_diary_short: 'Diary',
   today: 'Today', yesterday: 'Yesterday', another_day: 'Another day…', day: 'Day', earlier: 'Earlier', later: 'Later',
   all_time: 'All time', this_month: 'This month',
   save: 'Save', cancel: 'Cancel', close: 'Close', remove: 'Remove', remove_q: 'Remove this?', open: 'Open', optional: 'Optional',
@@ -260,7 +260,7 @@ export const en = {
   task_nursery: 'Nursery', task_repairs: 'Repairs', task_other: 'Other',
   // where the farm is
   where_title: "Where is your farm?",
-  where_hint: "The weather, the rain record, the wildlife nearby and the season advice all start from your farm's place. It stays on this phone.",
+  where_hint: "The map of your plants opens here. Once a computer is paired, the weather, rain, wildlife and season advice start from here too. It stays on this phone.", where_saved_lite: "{place}. The map of your plants opens here now. You can change it in Settings.",
   where_hint_pc: "The weather, the rain record, the wildlife nearby and the season advice all start from the farm's place. It is saved on the farm's computer.",
   where_here: "I'm on the farm: save this spot",
   where_type: "Or type its GPS point: 12.97, 77.59",

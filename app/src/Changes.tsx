@@ -4,6 +4,7 @@
 // - Recent changes lists them all, each with Undo or Redo.
 import { KEY } from './lib/paths'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { said, useUnits } from './lib/units'
 import { listChanges, undoChange, type Change, type ChangeGo, type ChangeNote, type Settings } from './farm'
 
 type Toast = { text: string; act?: { label: string; run: () => void }; err?: boolean }
@@ -15,6 +16,7 @@ const typing = (t: EventTarget | null) => {
 
 export function UndoHost({ settings, live, skipKeys, onChanged }: { settings: Settings; live: boolean; skipKeys: boolean; onChanged: () => void }) {
   const [toast, setToast] = useState<Toast | null>(null)
+  const u = useUnits()
   const timer = useRef<number | undefined>(undefined)
   const busy = useRef(false)
   const show = useCallback((t: Toast | null, ms = 8000) => {
@@ -64,7 +66,7 @@ export function UndoHost({ settings, live, skipKeys, onChanged }: { settings: Se
   if (!toast) return null
   return (
     <div className={`undo-toast${toast.err ? ' err' : ''}`} role="status" aria-live="polite">
-      <span>{toast.text}</span>
+      <span>{said(toast.text, u)}</span>
       {toast.act && <button onClick={() => { const a = toast.act!; show(null); a.run() }}>{toast.act.label}</button>}
       <button className="x" aria-label="Close" onClick={() => show(null)}>×</button>
     </div>
@@ -88,6 +90,7 @@ export function RecentChanges({ settings, onChanged, onClose, onOpen }: {
   /** open what a change is about: the plant on the map, the shape, or its page */
   onOpen?: (go: ChangeGo) => void
 }) {
+  const u = useUnits()
   const [list, setList] = useState<Change[] | null>(null)
   const [from, setFrom] = useState('')   // only one device's changes ('' = everyone's)
   const [err, setErr] = useState('')
@@ -135,8 +138,8 @@ export function RecentChanges({ settings, onChanged, onClose, onOpen }: {
               <div className="cl-when">{when(c.at)}{fromWords(c)}</div>
               <div className="cl-what">
                 {c.go && onOpen && c.state !== 'undone'
-                  ? <button type="button" className="link cl-open" title="Show it" onClick={() => { onOpen(c.go!); onClose() }}>{c.label}</button>
-                  : c.label}
+                  ? <button type="button" className="link cl-open" title="Show it" onClick={() => { onOpen(c.go!); onClose() }}>{said(c.label, u)}</button>
+                  : said(c.label, u)}
                 {c.state !== 'done' && c.since && <span className="cl-state"> · {c.state} {when(c.since)}</span>}</div>
               <button className="ghost" disabled={busy != null} onClick={() => act(c)}>{busy === c.id ? '…' : c.can === 'undo' ? 'Undo' : 'Redo'}</button>
               {why[c.id] && <p className="pt-err cl-why" role="alert">{why[c.id]}</p>}

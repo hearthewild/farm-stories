@@ -2,6 +2,7 @@
 // hook that redraws a screen whenever the farm on the phone changes.
 import { readNumber } from '../lib/number.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { router } from 'expo-router'
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { usePalette, TITLE, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
@@ -23,7 +24,12 @@ export function NeedsFarm({ children }: { children: ReactNode }) {
   const { c } = useLook()
   const t = useT()
   if (hasFarm()) return <>{children}</>
-  return <View style={{ padding: 24 }}><Text style={{ color: c.muted, fontSize: 17 }}>{t('start_on_today')}</Text></View>
+  return (
+    <View style={{ padding: 24, gap: 16 }}>
+      <Text style={{ color: c.muted, fontSize: 17 }}>{t('start_on_today')}</Text>
+      <Button c={c} label={t('start_farm')} onPress={() => router.navigate('/')} />
+    </View>
+  )
 }
 
 export function useFarmTick(): number {
@@ -64,7 +70,7 @@ export function Big({ c, label, value, tone }: { c: Palette; label: string; valu
 export function Chips<T extends string>({ c, items, on, set, wrap }: { c: Palette; items: [T, string][]; on: T | null; set: (v: T) => void; wrap?: boolean }) {
   const inner = items.map(([v, l]) => (
     <Pressable key={v} onPress={() => set(v)} accessibilityRole="button" accessibilityState={{ selected: on === v }}
-      style={({ pressed }) => [{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, borderWidth: 1,
+      style={({ pressed }) => [{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, borderWidth: 1, justifyContent: 'center',
         borderColor: on === v ? c.brand : c.rule, backgroundColor: on === v ? c.brand : 'transparent' }, pressed && { opacity: 0.7 }]}>
       <Text style={{ color: on === v ? c.onBrand : c.ink, fontSize: 15, fontWeight: on === v ? '700' : '500' }}>{l}</Text>
     </Pressable>
@@ -113,7 +119,7 @@ export function Button({ c, label, onPress, ghost, disabled, danger }: { c: Pale
       style={({ pressed }) => [{ borderRadius: 14, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center',
         backgroundColor: ghost ? 'transparent' : danger ? c.warn : c.brand, borderWidth: ghost ? 1 : 0, borderColor: danger ? c.warn : c.rule,
         opacity: disabled ? 0.45 : 1 }, pressed && { opacity: 0.75 }]}>
-      <Text style={{ color: ghost ? (danger ? c.warn : c.brand) : c.onBrand, fontSize: 17, fontWeight: '700' }}>{label}</Text>
+      <Text style={{ color: ghost ? (danger ? c.warn : c.brand) : c.onBrand, fontSize: 17, fontWeight: '700', textAlign: 'center' }}>{label}</Text>
     </Pressable>
   )
 }

@@ -2,7 +2,7 @@
 import { farmDb } from '../farm/phone'
 import { add, addExpense, remove, removeExpense, rows, update } from '../farm/records.ts'
 import { simpleTotals } from '../farm/totals.ts'
-import { deviceUid } from '../db'
+import { deviceUid, diaryStreak } from '../db'
 import { farmChanged } from './bits'
 
 const db = () => farmDb()
@@ -19,6 +19,10 @@ export function moneyLines(first: string, last: string): MoneyLine[] {
 }
 
 export const totals = (first = '', last = '9999') => simpleTotals(db(), first, last)
+
+/** Anything written yet? A farm started a minute ago has nothing to back up. */
+export const anythingKept = (): boolean => diaryStreak() > 0 || ['expenses', 'work_days', 'harvest_lots', 'plantings', 'workers']
+  .some((t) => !!db().all(`SELECT 1 AS x FROM ${t} LIMIT 1`).length)
 
 export const addMoney = (b: { day: string; sale: boolean; amount: number; category: string; what?: string; who?: string }) =>
   changed(addExpense(db(), { day: b.day, kind: b.sale ? 'sale' : 'expense', amount: b.amount, category: b.category,

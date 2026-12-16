@@ -4,6 +4,10 @@
 
 - **Waiting for your OK** has **See details**: everything the worker entered, the photo, and for a plant its place on the farm's map with what grows near it. A moved plant shows the old place and the new one.
 - **Decline…** beside Approve and Send back discards an entry you don't want, with its photos. The worker's phone says it was declined.
+- **Waiting for your OK** keeps **Decided lately**: what you approved, sent back or declined in the last three days, and when. An approved entry used to vanish without a word. The **Undo** note now says what was approved, and a double click can no longer approve the next entry in the list.
+- Phone: a farm's GPS point is read the way people copy and type it: from Google Maps (12°58'12"N 77°35'24"E), with S or W, with a decimal comma, or as a map link. Some of these gave a place in the sea, with no warning. If your farm's place was typed on a phone, look at it once in Settings.
+- Lite: **Where is your farm?** says what the place is used for: the map of your plants, and the weather and season advice once a computer is paired. It promised weather on a phone alone, which has none yet. Every page has a button to start the farm, and the backup reminder waits until something is written.
+- Phone: in Tamil the diary's tab is no longer cut off, long button words are centred, the harvest bars on the Farm page are drawn right, and a plant with a change that waits no longer says it is up to date as well.
 - A round of testing as farmers and workers use the apps ([docs/TEST-CASES.md](docs/TEST-CASES.md)), and the fixes it led to:
   - Phone: the first tap on **Save** with the keyboard open only closed the keyboard. It now saves. **Save** and **Cancel** stay in view at the foot of every long form.
   - Phone: **Measure it** asks how far you are first, so the keyboard no longer hides the box.

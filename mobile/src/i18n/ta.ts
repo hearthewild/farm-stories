@@ -2,7 +2,7 @@
 import type { en } from './en.ts'
 
 export const ta: Partial<Record<keyof typeof en, string>> = {
-  tab_today: 'இன்று', tab_money: 'பணம்', tab_work: 'வேலை', tab_harvest: 'அறுவடை', tab_diary: 'நாட்குறிப்பு',
+  tab_today: 'இன்று', tab_money: 'பணம்', tab_work: 'வேலை', tab_harvest: 'அறுவடை', tab_diary: 'நாட்குறிப்பு', tab_diary_short: 'குறிப்பு',
   today: 'இன்று', yesterday: 'நேற்று', another_day: 'வேறு நாள்…', day: 'நாள்', earlier: 'முந்தைய', later: 'அடுத்த',
   all_time: 'எல்லா நாட்களும்', this_month: 'இந்த மாதம்',
   save: 'சேமி', cancel: 'வேண்டாம்', close: 'மூடு', remove: 'நீக்கு', remove_q: 'இதை நீக்கவா?', open: 'திற', optional: 'விருப்பம்',
@@ -249,9 +249,9 @@ export const ta: Partial<Record<keyof typeof en, string>> = {
   task_nursery: 'நாற்றங்கால்', task_repairs: 'பழுது நீக்கம்', task_other: 'மற்றவை',
   // where the farm is
   where_title: "உங்கள் பண்ணை எங்கே?",
-  where_hint: "வானிலை, மழைப் பதிவு, அருகிலுள்ள காட்டுயிர், பருவ ஆலோசனை எல்லாம் உங்கள் பண்ணையின் இடத்திலிருந்தே தொடங்குகின்றன. இது இந்த போனிலேயே இருக்கும்.",
+  where_hint: "உங்கள் செடிகளின் வரைபடம் இங்கே திறக்கும். கணினியை இணைத்தால் வானிலை, மழை, காட்டுயிர், பருவ ஆலோசனையும் இந்த இடத்திலிருந்தே தொடங்கும். இது இந்த போனிலேயே இருக்கும்.", where_saved_lite: "{place}. உங்கள் செடிகளின் வரைபடம் இனி இங்கே திறக்கும். அமைப்புகளில் மாற்றலாம்.",
   where_here: "நான் பண்ணையில் இருக்கிறேன்: இந்த இடத்தைச் சேமி",
-  where_type: "அல்லது GPS புள்ளியை எழுதுங்கள்: 12.97, 77.59",
+  where_type: "அல்லது GPS புள்ளி: 12.97, 77.59",
   where_looking: "செயற்கைக்கோள்களைத் தேடுகிறது…",
   where_nofix: "GPS கிடைக்கவில்லை. Farm Stories-க்கு இட அனுமதி கொடுத்து, திறந்த இடத்தில் நின்று மீண்டும் முயலுங்கள்.",
   where_bad: "இது GPS புள்ளி போல் இல்லை. 12.97, 77.59 என்று எழுதுங்கள்",

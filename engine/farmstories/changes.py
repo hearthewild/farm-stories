@@ -288,7 +288,7 @@ def _held(p: Tuple[str, str, str, Any, Any]) -> str:
     if p[2] == "d":
         return "Cleared: %s" % said
     return "%s: %s" % (("Declined" if str(row.get("reason") or "").startswith("Declined") else "Sent back")
-                       if row.get("state") == "sent_back" else "Sent for the OK", said)
+                       if row.get("state") == "sent_back" else "Approved" if row.get("state") == "approved" else "Sent for the OK", said)
 
 
 def describe(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> str:
@@ -296,6 +296,10 @@ def describe(rows: List[Tuple[str, str, str, Optional[str], Optional[str]]]) -> 
     parsed = _parse(rows)
     if parsed and all(p[0] == "held_entries" for p in parsed):   # only sent for the owner's OK, or sent back
         return _held(parsed[-1])
+    # approved: named as the owner saw it in the list, not by whichever of its records comes first
+    ok = [p for p in parsed if p[0] == "held_entries" and (p[4] or {}).get("state") == "approved"]
+    if len(ok) == 1:
+        return _held(ok[0])
     parsed = [p for p in parsed if p[0] != "held_entries"] or parsed   # approved: the record itself is the change
     m, more = _main(parsed)
     main = parsed[m]
