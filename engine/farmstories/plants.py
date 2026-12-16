@@ -20,6 +20,7 @@ from . import journal as _j
 from . import plantdb as _db
 from .gpkg import blob_to_geojson
 from . import ids as _ids
+from . import plainjson as _plain
 
 STATUSES = ("alive", "planned", "dead", "removed")
 TEXT = {"variety": 120, "source": 300, "notes": 4000, "end_reason": 300}
@@ -56,7 +57,7 @@ def _date(v: Any, what: str) -> Optional[str]:
 def height(v: Any) -> float:
     """A measured height in metres, checked: more than nothing and less than the tallest trees."""
     try:
-        h = float(v)
+        h = _plain.number(v)
     except (TypeError, ValueError):
         raise ValueError("a height should be a number of metres")
     if not 0 < h <= MAX_HEIGHT_M:
@@ -111,7 +112,7 @@ def _name_for(con: sqlite3.Connection, uid: Optional[str]) -> Optional[str]:
 def lonlat(v: Any) -> tuple:
     """{lon, lat} as two numbers on the earth."""
     try:
-        lon, lat = float(v["lon"]), float(v["lat"])
+        lon, lat = _plain.number(v["lon"]), _plain.number(v["lat"])
     except (KeyError, TypeError, ValueError):
         raise ValueError("a place needs lon and lat")
     if not (-180 <= lon <= 180 and -90 <= lat <= 90):
@@ -343,7 +344,7 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
         if not isinstance(place, dict):
             raise ValueError("place is {lon, lat}")
         try:
-            lon, lat = float(place["lon"]), float(place["lat"])
+            lon, lat = _plain.number(place["lon"]), _plain.number(place["lat"])
         except (KeyError, TypeError, ValueError):
             raise ValueError("place needs lon and lat")
         from . import shapes as _shapes

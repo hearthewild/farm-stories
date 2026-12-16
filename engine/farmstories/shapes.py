@@ -250,9 +250,10 @@ def _row(con: sqlite3.Connection, table: str, uid: str) -> Optional[Dict[str, An
 
 def _table_for(body: Dict[str, Any]) -> str:
     t = body.get("table")
-    if t in GEOM:
+    if isinstance(t, str) and t in GEOM:
         return t
-    gt = (body.get("geometry") or {}).get("type")
+    g = body.get("geometry")
+    gt = g.get("type") if isinstance(g, dict) else None
     for k, v in GEOM.items():
         if v == gt:
             return k

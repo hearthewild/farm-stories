@@ -38,7 +38,9 @@ async function call<T>(s: Settings, path: string, init: RequestInit = {}): Promi
     throw new Error('Cannot reach the farm. Is `farmstories serve` running on this computer?')
   }
   if (r.status === 401) throw new Error('The pairing code is not right. Copy it from the serve window.')
-  const body = await r.json().catch(() => ({}))
+  const text = await r.text()
+  let body: unknown = {}
+  try { body = text ? JSON.parse(text) : {} } catch { if (r.ok) throw new Error('The farm’s answer could not be read. Try again.') }
   if (!r.ok) throw new Error((body as { error?: string }).error || `The farm said ${r.status}`)
   return body as T
 }

@@ -33,6 +33,12 @@ class Round3Test(unittest.TestCase):
         return expenses.lines(self.con)["lines"]
 
     # ------------------------------------------------------------ money
+    def test_paid_work_saves_while_a_foreign_bill_waits_for_its_rate(self):
+        expenses.add(self.con, {"day": "2026-12-01", "amount": 20, "currency": "USD", "what": "Seeds"}, fetch=lambda *a: None)
+        w = self.add("work_days", day="2026-12-01", person="Asha", days=1, wage=500)
+        self.assertEqual([b["amount"] for b in self.bills() if b["category"] == "Labour"], [500])
+        book.update(self.con, "work_days", w["uid"], {"wage": 600})
+
     def test_a_rate_left_from_another_currency_never_touches_a_bill_in_the_farms_own(self):
         self.assertEqual(currency.to_base(self.con, 500, "INR", "2026-12-01", {"rate": 84.0, "rate_to": "INR"}, "INR"), 500)
 

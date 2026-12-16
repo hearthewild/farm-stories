@@ -13,6 +13,7 @@ import '@fontsource/dm-sans/500.css'
 import '@fontsource/dm-sans/700.css'
 import './index.css'
 import App from './App.tsx'
+import { PageGuard } from './lib/PageGuard'
 import { PictureMenu } from './lib/PictureMenu'
 import { applyTextSize } from './lib/textsize'
 import { OS_NAME } from './lib/paths'
@@ -31,7 +32,7 @@ document.addEventListener('click', (e) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <PageGuard><App /></PageGuard>
     <PictureMenu />
   </StrictMode>,
 )

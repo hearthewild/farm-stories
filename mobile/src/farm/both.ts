@@ -169,6 +169,12 @@ export async function exchange(db: FarmDb, kept: { get(k: string): string | null
   }
 }
 
+/** Does this phone's row say something else than the one that came? */
+function differs(db: FarmDb, t: string, cols: string[], rec: Record<string, Val>): boolean {
+  const same = cols.filter((c) => c !== 'uid').map((c) => (c === 'geom' ? `COALESCE(hex("geom"), '') IS upper(COALESCE(?, ''))` : `"${c}" IS ?`)).join(' AND ')
+  return !db.get(`SELECT 1 AS x FROM "${t}" WHERE uid = ? AND ${same}`, [rec.uid, ...cols.filter((c) => c !== 'uid').map((c) => rec[c])])
+}
+
 export function take(db: FarmDb, got: Batch, ahead = 0): { added: number; changed: number; kept: number } {
   const n = { added: 0, changed: 0, kept: 0 }
   const marked = !!db.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'phone_marks'")
@@ -198,10 +204,12 @@ export function take(db: FarmDb, got: Batch, ahead = 0): { added: number; change
         const at = String(have?.updated_at ?? ''), now = mine ? stampOf(mine, at, ahead) : at
         // nothing changed here, and a stamp from a clock that was ahead: the computer's is the one that counts
         const wrong = marked && !mine && at > soon && at !== rec.updated_at
+        // changed twice on the computer in one second, with a sync between: the same stamp, other words
+        const twice = marked && !mine && !!have && at === String(rec.updated_at ?? '') && differs(db, t, cols, rec)
         if (!have) {
           db.run(`INSERT INTO "${t}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${cols.map(ph).join(',')})`, vals)
           n.added++
-        } else if (wrong || String(rec.updated_at ?? '') > now) {
+        } else if (wrong || twice || String(rec.updated_at ?? '') > now) {
           const sets = cols.filter((c) => c !== 'uid')
           db.run(`UPDATE "${t}" SET ${sets.map((c) => `"${c}"=${ph(c)}`).join(',')} WHERE uid = ?`, [...sets.map((c) => rec[c]), rec.uid])
           n.changed++

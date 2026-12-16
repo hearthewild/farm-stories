@@ -58,6 +58,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from . import plainjson as _plain
+
 PIECE = 64 * 1024
 MAX_RUN = 64                      # pieces per request (4 MB)
 REFRESH_EVERY = 15 * 60           # seconds between copies while online
@@ -1573,7 +1575,7 @@ def _send_raw(h: BaseHTTPRequestHandler, status: int, headers: Dict[str, str], d
 def _js(h: BaseHTTPRequestHandler, status: int, body: Any, extra: Optional[Dict[str, str]] = None) -> None:
     hd = {"Content-Type": "application/json; charset=utf-8"}
     hd.update(extra or {})
-    _send_raw(h, status, hd, json.dumps(body, ensure_ascii=False).encode())
+    _send_raw(h, status, hd, _plain.dumps(body).encode())
 
 
 def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 8787) -> ThreadingHTTPServer:

@@ -74,7 +74,7 @@ def _fetch_day(con: sqlite3.Connection, day: str, fetch: Optional[Fetch]) -> boo
         d = (fetch or http_json)(FRANKFURTER % day)
     except Exception:  # offline: the line shows "rate missing" until next time
         return False
-    rates = dict(d.get("rates") or {})
+    rates = dict((d or {}).get("rates") or {})   # None: the caller didn't want to go online now
     if not rates:
         return False
     rates["EUR"] = 1.0

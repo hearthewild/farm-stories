@@ -50,6 +50,8 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | O13 | Open the waiting entries with no connection | They can be read; the buttons are off, with a note why | Pass (round 3) |
 | O14 | A worker's phone | No card, and the page stays empty | Pass (round 3) |
 | O15 | Animals: Fed, Count, Record what happened. Compost: Turned, Stirred, Other work | Each is saved under the right animals or batch | Pass (fixed, round 3) |
+| O16 | Save a paid work day while a bill in foreign money has no exchange rate yet (no internet) | Saved, and in the books | Pass (fixed, round 4) |
+| O17 | A page gets an answer it can't show | Only that page says so, with **Try again**; the menu works | Pass (fixed, round 4) |
 
 ## Phone-only farmer in India (Lite)
 
@@ -63,6 +65,7 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | I6 | Close the app with a half-written diary page | It is still there | Pass |
 | I7 | Paired: save in airplane mode, look at Sync, then turn the signal on | "1 thing is still only on this phone", then on the farm within about ten seconds | Pass, 4 seconds (fixed, round 3: it said "All sent") |
 | I8 | The same with the phone's clock an hour slow, and then an hour and a half fast | Every entry arrives, once | Pass (fixed, round 3) |
+| I9 | Lite in Kannada: Today, Settings, the waiting entries | Nothing cut off | Pass (fixed, round 4: the title of Settings). The waiting entries' own lines are still English |
 
 ## Farmer outside India (Lite)
 

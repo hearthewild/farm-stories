@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import book as _book
 from . import ids as _ids
+from . import plainjson as _plain
 
 # kW of a pump by its horsepower, and the pump power a run used when no figure is kept.
 HP_KW = 0.746
@@ -171,7 +172,7 @@ def assets(con: sqlite3.Connection, today: Optional[dt.date] = None, vault_dir: 
             at = a.get("attrs") or {}
             acres, rate = at.get("acres"), at.get("rate_sqft")
             try:
-                acres, rate = float(acres) if acres not in (None, "") else None, float(rate) if rate not in (None, "") else None
+                acres, rate = _plain.number(acres) if acres not in (None, "") else None, _plain.number(rate) if rate not in (None, "") else None
             except (TypeError, ValueError):
                 acres = rate = None
             a["sqft"] = round(acres * SQFT_PER_ACRE) if acres else None
@@ -601,7 +602,7 @@ def set_pipe(con: sqlite3.Connection, uid: str, body: Dict[str, Any]) -> Dict[st
     for k in NUMBERS & set(body):
         if body[k] not in (None, ""):
             try:
-                body[k] = float(body[k])
+                body[k] = _plain.number(body[k])
                 if body[k] < 0:
                     raise ValueError
                 if k in ("phase", "drippers"):

@@ -31,6 +31,7 @@ import { JournalView } from './Journal'
 import { Nature } from './Nature'
 import { MyFarm } from './MyFarm'
 import { Reports } from './Reports'
+import { PageGuard } from './lib/PageGuard'
 import { Photo } from './Photo'
 import { KIND_LABEL, describe } from '../../shared/storyWords'
 import { AddMoment, Growth, JOBS, latestHealth, PlantEdit, removable, takeOut } from './plant/PlantTools'
@@ -584,6 +585,7 @@ export default function App() {
           </div>
         )}
       </Toolbar>
+      <PageGuard key={view}>
       {view === 'home' && (
         <main className="scroll"><Home data={data} settings={settings} live={live} onOpenPlant={openPlant} go={setView} /></main>
       )}
@@ -646,6 +648,8 @@ export default function App() {
       {view === 'reports' && (
         <main className="scroll"><Reports data={data} settings={settings} live={live} /></main>
       )}
+      </PageGuard>
+      <PageGuard key="map" quiet={view !== 'map'}>
       {data ? (
         <FarmMap data={data} settings={settings} live={live} visible={view === 'map'}
           selected={selected} onPlant={choosePlant} shape={shape} onShape={setShape}
@@ -791,6 +795,7 @@ export default function App() {
       ) : (
         <><div id="map" /><aside className="story-panel" /></>
       )}
+      </PageGuard>
       </div>
       {settingsSheet}
       {serverSheets}

@@ -179,11 +179,13 @@ import sys
 import collections
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import ai as _ai
+from . import plainjson as _plain
 from . import journal as _journal
 from . import offline_ai as _offline_ai
 from . import devices as _devices
@@ -1414,7 +1416,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                     pass
             if status < 400 and getattr(self, "role", None) == "worker" and self.path.split("?")[0] == "/work/places":
                 body = _roles.strip_places(body)
-            data = json.dumps(body, ensure_ascii=False).encode()
+            data = _plain.dumps(body).encode()
             done = None
             try:
                 done = sync.finish_change() if status < 400 else None
@@ -1489,7 +1491,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             """A big answer that a phone keeps: nothing travels when it is the same as the one the phone has (304 for its
             ETag), and it travels gzipped when the asker takes that."""
             # the tag is the answer's own fingerprint: exact, whatever changed the farm (a phone, the server's jobs)
-            data = json.dumps(make(), ensure_ascii=False).encode()
+            data = _plain.dumps(make()).encode()
             tag = '"%s"' % hashlib.sha1(data).hexdigest()[:24]
             if self.headers.get("If-None-Match") == tag:
                 self.send_response(304)
@@ -1626,6 +1628,10 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             _ids.set_seed(self.headers.get("X-Id-Seed") if ok else None)
             return ok
 
+        def send_response(self, *a: Any) -> None:
+            self.begun = True
+            super().send_response(*a)
+
         def handle_one_request(self) -> None:
             try:
                 super().handle_one_request()
@@ -1708,8 +1714,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if raw is None:
                 return None
             try:
-                body = json.loads(raw)
-            except ValueError:
+                body = _plain.loads(raw)
+            except (ValueError, RecursionError):
                 self._send(400, {"error": "not JSON"})
                 return None
             if not isinstance(body, dict):
@@ -1865,6 +1871,31 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
 
     for name in ("do_POST", "do_PUT", "do_DELETE"):
         setattr(Handler, name, recorded(getattr(Handler, name)))
+
+    def answered(method: Callable[[Any], None]) -> Callable[[Any], None]:
+        """Every request gets an answer. An error nobody expected used to drop the connection, which every app takes for
+        "the farm is out of reach" and tries again for ever, with all that waits behind it. A save that can't be taken
+        is refused (422) with the reason: the phone and the computer's outbox keep it in their lists and go on."""
+        def run(self: Any) -> None:
+            self.begun = False
+            try:
+                method(self)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                raise                       # nobody is there to answer
+            except Exception as ex:         # noqa: BLE001
+                if self.begun:
+                    raise
+                traceback.print_exc()
+                self.close_connection = True
+                if isinstance(ex, (sqlite3.OperationalError, OSError, MemoryError)):   # busy, or a full disk: worth another try
+                    self._send(503, {"error": "The farm could not do this just now (%s). Try again." % ex})
+                else:
+                    self._send(500 if self.command == "GET" else 422, {"error": "Farm Stories has a fault here (%s: %s). "
+                               "Please report it." % (type(ex).__name__, str(ex)[:200])})
+        return run
+
+    for name in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
+        setattr(Handler, name, answered(getattr(Handler, name)))
 
     class FarmServer(ThreadingHTTPServer):
         def server_close(self) -> None:   # the watchers end with the server (tests, and serve's own stop)

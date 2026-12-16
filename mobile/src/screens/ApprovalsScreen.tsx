@@ -12,7 +12,7 @@ import { askOwners, decide, heldPhoto, useApprovals } from '../lib/ownersOk'
 import { checkLive, pairing, syncFromHeader, useLive } from '../lib/live'
 import { plantName, type Planting } from '../lib/story'
 import { grouped, signOf } from '../lib/currency.ts'
-import { dateIn, dayName, kg, moneyIn, timeIn, useT, type Key } from '../i18n/index.ts'
+import { dateIn, dayName, getLang, kg, moneyIn, timeIn, useT, type Key } from '../i18n/index.ts'
 import { en } from '../i18n/en.ts'
 import { useLength } from '../ui/useLength'
 import { Rise } from '../ui/look'
@@ -216,7 +216,7 @@ export function ApprovalsScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <View style={[s.top, { gap: 10 }]}>
-        <Text style={[s.h1, { flexShrink: 1, fontSize: 24 }]} accessibilityRole="header">{t('ok_title')}</Text>
+        <Text style={[s.h1, { flex: 1, fontSize: 24 }, getLang() !== 'en' && { fontFamily: undefined }]} accessibilityRole="header">{t('ok_title')}</Text>
         <Pressable onPress={close} hitSlop={12} accessibilityRole="button" style={({ pressed }) => [s.closeBtn, pressed && { opacity: 0.6 }]}><Text style={s.closeText}>{t('done_go')}</Text></Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}

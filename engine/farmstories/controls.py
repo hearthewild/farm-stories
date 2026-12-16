@@ -43,6 +43,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import mail as _mail
+from . import plainjson as _plain
 
 MAX_MINUTES = 240
 LOG_KEEP = 200
@@ -679,7 +680,7 @@ LOW_PCT = 15.0       # a tank under this is nearly empty
 
 def _sensor_value(st: Dict[str, Dict[str, Any]], eid: str) -> Optional[float]:
     try:
-        return float((st.get(eid) or {}).get("state"))
+        return _plain.number((st.get(eid) or {}).get("state"))
     except (TypeError, ValueError):
         return None
 

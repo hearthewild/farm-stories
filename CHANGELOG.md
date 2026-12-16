@@ -5,6 +5,13 @@
 - **Animals and Compost** save again: **Fed**, **Count** and **Record what happened** for animals, and **Turned**, **Stirred**, **Used on a block** and **Other work** for a batch, were refused ("group uid is needed"). No version until now could save them on the computer.
 - Phone: **Say it** in English works when the phone has another kind of English than the one asked for. It said "This phone can't hear this language yet".
 - Phone: **approve workers' entries from your own phone**, in Lite and Advanced. When entries wait for your OK, Today says how many. Open one to see everything the worker entered, the photos, and for a plant a small map of where it stands; then Approve, Send back with a reason, or Decline. Without a connection you can read them and decide later. Owners' and managers' phones only; the farm's computer needs 0.9.10 or newer for Decline and the details.
+- A fourth round, with many phones and computers working on one farm at once, odd input sent to every address, power cuts and old versions:
+  - Work: a work day with a wage could not be saved while the books held a bill in foreign money that still had no exchange rate (with no internet, or a currency the bank doesn't publish).
+  - Computer: a page that goes wrong says so in its own place. It left the whole window empty, menu and all.
+  - Computer and phone: a fault in the farm's engine is now told at once. The connection was dropped before, which looked like "the farm can't be reached", and the entry was sent again and again with everything behind it waiting.
+  - Sensors: a loose wire that sends "nan" is no reading. Numbers that are no numbers are never kept, and one kept earlier no longer stops a page from opening.
+  - Phone: a record changed twice on the computer within the same second could stay at its first version on the phone. Phones that have such a record get it right at the first sync after the update.
+  - Phone: the title of Settings was cut at its last letter in Kannada.
 - A third round of looking for faults, page by page and form by form, on the computer, the phone, the sync and the farm's records:
   - Money: a bill made by another register (a work day, a machine, an animal bought) keeps its amount and day in step with that register, and says where to change it. Cents are kept exactly. Changing a bill's currency asks for the new rate. A bill saved when its photo fails to save is no longer added twice.
   - Money: a new farm outside India counts in its own country's currency from the start, and more currencies are in the list. Nature's invoice no longer fills in India's prices (in rupees) for a farm that uses other money: it asks for yours, and counts nothing until it has them.

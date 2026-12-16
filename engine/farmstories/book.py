@@ -21,6 +21,7 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import plainjson as _plain
 from . import counts as _counts
 from . import ids as _ids
 
@@ -183,7 +184,9 @@ def clean(kind: str, body: Dict[str, Any], old: Optional[Dict[str, Any]] = None)
                 v = None
             else:
                 try:
-                    v = float(v) if typ == "num" else int(round(float(v)))
+                    v = _plain.number(v) if typ == "num" else int(round(_plain.number(v)))
+                    if abs(v) > 1e15:
+                        raise ValueError(k)
                 except (TypeError, ValueError):
                     raise ValueError("%s should be a number" % k.replace("_", " "))
         elif typ == "bool":

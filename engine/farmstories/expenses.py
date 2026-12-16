@@ -17,6 +17,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from .certs import PROHIBITED
+from . import plainjson as _plain
 from . import currency as _cur
 from . import ids as _ids
 
@@ -90,14 +91,14 @@ def _clean(body: Dict[str, Any], old: Optional[Dict[str, Any]] = None) -> Dict[s
         raise ValueError("kind is expense or sale")
     out["kind"] = out.get("kind") or "expense"
     try:
-        out["amount"] = round(float(out.get("amount")), 2)
+        out["amount"] = round(_plain.number(out.get("amount")), 2)
     except (TypeError, ValueError):
         raise ValueError("the amount is a number")
     if out["amount"] < 0 or out["amount"] > 1e10:
         raise ValueError("the amount is a positive number")
     if out.get("quantity") not in (None, ""):
         try:
-            out["quantity"] = float(out["quantity"])
+            out["quantity"] = _plain.number(out["quantity"])
         except (TypeError, ValueError):
             raise ValueError("the quantity is a number")
     else:
@@ -110,7 +111,7 @@ def _clean(body: Dict[str, Any], old: Optional[Dict[str, Any]] = None) -> Dict[s
         out["rate"] = None
     else:
         try:
-            out["rate"] = float(rt)
+            out["rate"] = _plain.number(rt)
         except (TypeError, ValueError):
             raise ValueError("the rate is a number")
         if out["rate"] <= 0:

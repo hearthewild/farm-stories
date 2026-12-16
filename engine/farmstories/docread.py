@@ -19,6 +19,7 @@ from . import docs as _docs
 from . import journal as _journal
 from . import planner as _planner
 from . import ids as _ids
+from . import plainjson as _plain
 
 READABLE = ("soil_report", "certificate", "land_paper", "contour_map", "survey_map", "site")
 NEVER = ("community",)
@@ -219,7 +220,7 @@ def to_check(con: sqlite3.Connection, vault_dir: Optional[str]) -> List[Dict[str
 
 def _num(v: Any) -> Optional[float]:
     try:
-        return float(v) if v not in (None, "") else None
+        return _plain.number(v) if v not in (None, "") else None
     except (TypeError, ValueError):
         return None
 

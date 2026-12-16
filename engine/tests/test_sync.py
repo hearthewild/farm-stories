@@ -51,6 +51,32 @@ class SyncTest(unittest.TestCase):
         finally:
             con.close()
 
+    def test_an_unexpected_fault_is_answered_not_dropped(self):
+        from unittest import mock
+        from farmstories import book
+        with mock.patch("traceback.print_exc"), mock.patch.object(book, "add", side_effect=AttributeError("oops")):
+            st, out = self.req("POST", "/book/workers", {"name": "Asha"})
+            self.assertEqual(st, 422)            # refused: what waits behind it on a phone or a computer goes on
+            self.assertIn("oops", out["error"])
+        with mock.patch("traceback.print_exc"), mock.patch.object(book, "add", side_effect=sqlite3.OperationalError("database is locked")):
+            self.assertEqual(self.req("POST", "/book/workers", {"name": "Asha"})[0], 503)   # tried again
+        self.assertEqual(self.req("POST", "/book/workers", {"name": "Asha"})[0], 200)
+
+    def test_a_number_that_is_no_number_is_never_kept_or_sent(self):
+        for bad in (b'{"name": "Asha", "day_wage": 1e400}', b'{"name": "Asha", "day_wage": NaN}'):
+            self.assertEqual(self.req("POST", "/book/workers", bad)[0], 200)   # taken as not said
+        for bad in ("nan", "1e400", "-inf"):
+            self.assertEqual(self.req("POST", "/book/workers", {"name": "Asha", "day_wage": bad})[0], 400)
+            self.assertEqual(self.req("POST", "/expenses", {"day": "2026-12-01", "amount": bad, "what": "x"})[0], 400)
+        con = sqlite3.connect(self.farm)
+        con.execute("UPDATE workers SET day_wage=9e999")   # one kept by an older version
+        con.commit(); con.close()
+        from farmstories import plainjson
+        with urllib.request.urlopen(urllib.request.Request(self.base + "/work/labour", headers={"X-Farm-Code": CODE})) as r:
+            out = json.loads(r.read(), parse_constant=lambda s: self.fail("sent " + s))
+        self.assertEqual({w["day_wage"] for w in out["workers"]}, {None})
+        self.assertEqual(plainjson.dumps({"a": [float("nan"), 1.5]}), '{"a": [null, 1.5]}')
+
     def test_roof_with_an_imported_uid_can_be_changed(self):
         from farmstories.gpkg import geojson_to_wkb, make_blob
         g = {"type": "Polygon", "coordinates": [[[77.0, 12.0], [77.0001, 12.0], [77.0001, 12.0001], [77.0, 12.0001], [77.0, 12.0]]]}

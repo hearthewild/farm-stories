@@ -181,3 +181,13 @@ test('an entry counts as waiting until the computer has it; one too big for any 
   setTime(3); await p.sync(hub)
   assert.equal(hub.db.get<{ notes: string }>('SELECT notes FROM expenses WHERE uid = ?', [uid])?.notes, 'short')
 })
+
+test('changed twice on the computer within one second, with a sync between: the phone ends with the last words', async () => {
+  setTime(0)
+  const hub = new Hub(), p = new Phone(0)
+  const uid = spend(hub.db, 'first')
+  await p.sync(hub)
+  hub.db.run('UPDATE expenses SET what = ? WHERE uid = ?', ['second', uid])   // the same stamp
+  await p.sync(hub)
+  assert.deepEqual(money(p.db), ['second'])
+})

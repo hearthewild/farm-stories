@@ -38,6 +38,8 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
+from . import plainjson as _plain
+
 KEEPALIVE = 60
 READING_EVERY_S = 300
 SILENT_S = 24 * 3600                   # a sensor that never says whether it is online: not heard for this long is unknown
@@ -591,7 +593,7 @@ def save_readings(con: sqlite3.Connection, links: Dict[str, str], hub: Optional[
         if not spot or now - hub.saved.get(s["entity_id"], 0) < READING_EVERY_S:
             continue
         try:
-            v = float(s["state"])
+            v = _plain.number(s["state"])   # a loose wire says "nan": no reading
         except (TypeError, ValueError):
             v = 1.0 if s["state"] == "on" else 0.0 if s["state"] == "off" else None
         if v is None:

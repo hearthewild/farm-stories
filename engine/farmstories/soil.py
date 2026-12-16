@@ -12,6 +12,8 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
+from . import plainjson as _plain
+
 # key, label, unit, normal range (low, high; None = no limit), what a low value usually means.
 # Ranges are the usual Indian soil-test ranges (as printed by most labs); a report's own ranges win when given.
 # N, P and K are "available" N, P2O5 and K2O, in kg per acre here (kg/ha is converted).
@@ -55,7 +57,7 @@ def key_for(name: str) -> Optional[str]:
 
 def _num(v: Any) -> Optional[float]:
     try:
-        return float(str(v).replace(",", "")) if v not in (None, "") else None
+        return _plain.number(str(v).replace(",", "")) if v not in (None, "") else None
     except (TypeError, ValueError):
         return None
 

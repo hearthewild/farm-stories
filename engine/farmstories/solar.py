@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from . import tsm
 from . import weather as _weather
+from . import plainjson as _plain
 
 COLS = {   # header -> column
     "Device mode": "mode", "Time": "at", "PV input voltage": "pv_v", "PV input power": "pv_w", "Grid voltage": "grid_v",
@@ -114,7 +115,7 @@ def _noted(con: sqlite3.Connection, source: str, added: int, seen: int) -> None:
 
 def _num(v: str) -> Optional[float]:
     try:
-        return float(v)
+        return _plain.number(v)
     except (TypeError, ValueError):
         return None
 

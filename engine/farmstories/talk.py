@@ -23,6 +23,8 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional
 
+from . import plainjson as _plain
+
 KEEP = 30           # a conversation is cut back to this many messages...
 LONG = 3 * KEEP     # ...once it is this long: rarely, so a message keeps its place in the list meanwhile
 ID_FROM = 10 ** 6   # message ids are times in milliseconds; anything smaller is a place in the list
@@ -220,7 +222,7 @@ def records(con: sqlite3.Connection, today: dt.date, money: bool = True) -> Dict
 # ------------------------------------------------------------------ talking
 def _num(v: Any) -> Optional[float]:
     try:
-        return None if v in (None, "") else float(v)
+        return None if v in (None, "") else _plain.number(v)
     except (TypeError, ValueError):
         return None
 
