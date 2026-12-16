@@ -71,6 +71,14 @@ class PlantEditTest(unittest.TestCase):
         self.assertEqual(r["changed"], [])
         self.assertEqual(len([e for e in self.story()["events"] if e["kind"] == "changed"]), 1)
 
+    def test_a_planted_day_put_right_moves_the_planting_in_its_story(self):
+        uid, p = next((u, p) for u, p in self.req("GET", "/farm/all.json")[1]["plantings.json"].items()
+                      if p["status"] == "alive" and any(e["kind"] == "planted" for e in p["events"]))
+        self.assertEqual(self.req("PUT", "/plants/" + uid, {"planted_on": "2019-05-14"})[0], 200)
+        ev = self.req("GET", "/farm/all.json")[1]["plantings.json"][uid]["events"]
+        self.assertIn("2019-05-14", [e["at"][:10] for e in ev if e["kind"] == "planted"])
+        self.assertEqual([e["at"] for e in ev], sorted(e["at"] for e in ev))
+
     def test_the_farms_unit_for_lengths_reaches_the_phones(self):
         self.assertNotIn("length", self.req("GET", "/farm/all.json")[1])
         self.assertEqual(self.req("PUT", "/farm/units", {"length": "ft"})[0], 200)

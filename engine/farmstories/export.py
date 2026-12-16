@@ -113,6 +113,12 @@ def build_all(con: sqlite3.Connection, include_sensitive: bool = False) -> Dict[
             ev.append({"uid": e["uid"], "at": e["at"], "kind": e["kind"], "notes": e["notes"], "origin": e["origin"],
                        "attrs": json.loads(e["attrs"] or "{}"),
                        "media": e["media"].split("|") if e["media"] else []})
+        # its planting in the story is on its planted day, also when that day was put right later (a nursery bill turned up);
+        # the last one, as a spot replanted can tell of an earlier plant too. The change itself stays in the story.
+        planted = [e for e in ev if e["kind"] == "planted"]
+        if planted and r["planted_on"] and str(planted[-1]["at"])[:10] != r["planted_on"]:
+            planted[-1]["at"] = r["planted_on"]
+            ev.sort(key=lambda e: e["at"] or "")
         stories[r["uid"]] = {k: r[k] for k in ("label", "number", "nickname", "status", "planted_on", "ended_on", "variety",
                                                 "end_reason", "source", "notes", "spot_uid", "previous_uid",
                                                 "support_uid", "mother_uid", "common_name", "scientific_name",
