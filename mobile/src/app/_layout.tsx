@@ -29,6 +29,7 @@ export default function Layout() {
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
         <Stack.Screen name="plant/[uid]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="sync" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="approvals" options={{ presentation: 'modal' }} />
       </Stack>
       <PassphraseAsk />
     </SafeAreaProvider>

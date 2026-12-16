@@ -44,6 +44,11 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | O7 | Open every page in the sidebar | No error | Pass (fixed: Water; all pages again in round 2) |
 | O8 | Double-click Approve | Only that entry is approved, never the one that moves up under the mouse | Pass (fixed, round 2) |
 | O9 | Approve, then look for the entry | It is under **Decided lately**; the note names it, and Undo puts it back to waiting | Pass (fixed, round 2) |
+| O10 | Approve, send back and decline from the phone | The same as on the computer; a triple tap decides one entry only | Pass (round 3) |
+| O11 | Someone decides it on the computer first, then you tap Approve on the phone | Nothing is decided twice; the phone says what was decided | Pass (round 3) |
+| O12 | The worker changes a waiting plant just before you tap Approve | Nothing is approved; the new version opens with a note to read it again | Pass (round 3) |
+| O13 | Open the waiting entries with no connection | They can be read; the buttons are off, with a note why | Pass (round 3) |
+| O14 | A worker's phone | No card, and the page stays empty | Pass (round 3) |
 
 ## Phone-only farmer in India (Lite)
 
@@ -71,14 +76,13 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 
 Worth doing, roughly in this order:
 
-1. **Approve from the phone.** An owner away from the computer can't say yes to a worker's entry.
-2. **Correct a line in Lite.** Money, work and harvest can be removed, not changed.
-3. **The worker's plant forms in Kannada, Tamil and Hindi.** Advanced is English only.
-4. **Pounds and acres** for farms that use them. Weights are in kilograms only.
-5. **Numbers in the farmer's own style.** A German farmer types 1.250,50 and reads back 1,250.50.
-6. **Dates** still shown as 2026-12-13 on Certifications, My farm, Switches and Budget.
-7. **Weather in Lite.** The farm's place is saved, but a phone without a computer shows no weather.
-8. **A worker's jobs on Today.** "Due this week" is far down the Farm page.
-9. **A new area or the farm's boundary** drawn by a worker is saved without the owner's OK.
-10. **The Sync page** is in English only, also in Lite.
-11. A worker who puts an **existing** plant on the map is not held for the owner's OK; only new plants and changes are.
+1. **Correct a line in Lite.** Money, work and harvest can be removed, not changed.
+2. **The worker's plant forms in Kannada, Tamil and Hindi.** Advanced is English only.
+3. **Pounds and acres** for farms that use them. Weights are in kilograms only.
+4. **Numbers in the farmer's own style.** A German farmer types 1.250,50 and reads back 1,250.50.
+5. **Dates** still shown as 2026-12-13 on Certifications, My farm, Switches and Budget.
+6. **Weather in Lite.** The farm's place is saved, but a phone without a computer shows no weather.
+7. **A worker's jobs on Today.** "Due this week" is far down the Farm page.
+8. **A new area or the farm's boundary** drawn by a worker is saved without the owner's OK.
+9. **The Sync page** is in English only, also in Lite.
+10. A worker who puts an **existing** plant on the map is not held for the owner's OK; only new plants and changes are.

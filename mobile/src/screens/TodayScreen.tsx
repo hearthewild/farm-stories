@@ -11,6 +11,7 @@ import { Chip as Pick, sayDay } from '../ui/formBits'
 import { appStyles } from '../ui/styles'
 import { useLength } from '../ui/useLength'
 import { WhereFarm } from '../simple/WhereFarm'
+import { OwnersOkCard } from './ApprovalsScreen'
 import { Badge, Bar, Hero, HeroButton, Rise } from '../ui/look'
 
 type Held = { uid: string; line: string; reason?: string | null; decided_by?: string | null }
@@ -81,6 +82,7 @@ export function TodayScreen() {
       </Hero>
 
       {!worker && <WhereFarm advanced />}
+      <OwnersOkCard />
 
       <View style={s.row}>
         <Rise i={1} style={s.tile}>

@@ -34,6 +34,10 @@ waits at the top of **Home** under **Waiting for your OK** instead of becoming a
 3. Entries still waiting show on the worker's phone as **Waiting for the owner's OK**.
 4. **Decided lately**, under the list, keeps three days of what was approved, sent back or declined.
 
+**From a phone too:** an owner's or manager's paired phone shows the same list from its **Today** page, in Lite and Advanced, with
+the details, the photos and a small map. It is read at each sync and can be read without a connection; deciding needs the farm to
+answer. Nothing of it reaches a worker's phone.
+
 A worker you trust can be ticked **Trust … : save straight away**; their entries are saved as before. On WhatsApp,
 each worker number has its own **trusted** tick. Journal notes, to-dos done and map changes never wait: they don't
 touch the farm's money or wages. A manager can approve and send back too. Owners' and managers' own entries never
@@ -48,6 +52,6 @@ For developers: approvals are `engine/farmstories/approvals.py` (table `held_ent
 photos, and a worker's new plants from `POST /sync/shapes` with their moments (`/sync/events`, subject_uid = the
 plant, kept in the entry's body "moments") and photos (`PUT /sync/media/<uid>.<ext>`), and a worker's change to a plant from `PUT /plants/<uid>` (what `plant_edit`, only
 `PLANT_FIELDS`: never its kind's layer or native status; tried and rolled back when it comes, so the entry says what it
-was and becomes); `GET /approvals`, `/approvals/mine`, `/approvals/<uid>/photo/<name>` (not for a worker), `POST /approvals/<uid>/approve|send-back|decline|forget`, `/approvals/settings`).
+was and becomes); `GET /approvals`, `/approvals/mine`, `/approvals/<uid>/photo/<name>` (not for a worker), `POST /approvals/<uid>/approve|send-back|decline|forget`, `/approvals/settings`). On the phone: `mobile/src/lib/approvals.ts`, `lib/ownersOk.ts` and `screens/ApprovalsScreen.tsx`.
 Roles: `engine/farmstories/roles.py` (the roles, the worker allow-list, kept in farm_meta `device_roles`);
 the gate is `_gate()` in `sync.py`, run on every request after the pairing check.

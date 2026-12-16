@@ -34,6 +34,27 @@ Below the list, **Decided lately** keeps what you approved, sent back or decline
 
 ![Sending a work day back with a reason](../img/approvals-2.jpg){ .shot }
 
+## From your own phone
+
+Away from the computer, you can answer on the phone, in Lite and in Advanced. The phone must be paired with the farm, and
+be an owner's or a manager's.
+
+![Waiting entries on the owner's phone](../img/phone/phone-approvals.jpg){ .phone }
+
+<div class="steps" markdown>
+
+1. When entries wait, **Today** shows how many. Tap **Look and decide**.
+2. **See details** opens everything the worker entered, the photo (tap it to see it large), and for a plant a small map
+   of where it stands.
+3. Tap **Approve**, **Send back…** or **Decline…**, as on the computer.
+
+</div>
+
+The phone asks the farm each time it syncs; it doesn't buzz when an entry arrives. With no connection to the farm you
+can still read the entries, and the buttons wait until the phone reaches it. If the worker changes a plant while you
+look at it, the phone shows the new version and asks you to read it again. To take an approval back, use
+**Recent changes** on the computer.
+
 ## On the worker's phone
 
 - Entries still waiting show on **Today** as **Waiting for the owner's OK**.

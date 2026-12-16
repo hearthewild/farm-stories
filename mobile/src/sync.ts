@@ -10,6 +10,7 @@ import { Platform } from 'react-native'
 import { File, Paths } from 'expo-file-system'
 
 import { fetchGlance, keepGlance } from './lib/glance'
+import { askOwners } from './lib/ownersOk'
 import {
   Plant, cacheDiary, cacheFarmMap, eventRefused, forgetTicks, mediaRefused, cachePlants, dayString, diaryPhotoSent, diarySent, localPlants, localShapes, markMapSynced, deviceUid,
   markEventsSynced, markMediaSynced, recordPhotoSent, recordRefused, recordSent, rehomeDiary, unsentRecords, unsentTicks, tickSent, unsentDiary, unsentDiaryPhotos, unsyncedEntries, unsyncedMedia,
@@ -275,6 +276,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
 
   // What waits is asked before the map and kept with it: a plant approved in between is in one or the other, never gone.
   const mine = await askApprovals(base, code)
+  await askOwners(base, code).catch(() => null)   // an owner's or manager's phone: what waits for their OK
   onStep('Getting the plant list and the farm map…')
   // another farm than last time: never keep its tags (the copies on the phone are of the old one)
   if (getSetting('synced_farm') && getSetting('synced_farm') !== hello.farm) { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }

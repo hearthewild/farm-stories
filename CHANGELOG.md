@@ -2,6 +2,8 @@
 
 ## Next
 
+- Phone: **approve workers' entries from your own phone**, in Lite and Advanced. When entries wait for your OK, Today says how many. Open one to see everything the worker entered, the photos, and for a plant a small map of where it stands; then Approve, Send back with a reason, or Decline. Without a connection you can read them and decide later. Owners' and managers' phones only; the farm's computer needs 0.9.10 or newer for Decline and the details.
+
 ## 0.9.10 (beta)
 
 - **Waiting for your OK** has **See details**: everything the worker entered, the photo, and for a plant its place on the farm's map with what grows near it. A moved plant shows the old place and the new one.

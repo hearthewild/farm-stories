@@ -12,6 +12,7 @@ import { farmCurrency, setCurrency } from './currency'
 import { meta } from '../farm/store.ts'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
+import { OwnersOkCard } from '../screens/ApprovalsScreen'
 import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
 import { anythingKept, people, totals } from './data'
 import { backupDue, autoOn, backupNow, foundAuto, lastBackup, makePassphrase, passphrase, pickBackup, restore } from './backup'
@@ -119,6 +120,7 @@ function Home() {
       <TwoFarms />
       {/* first, while the place is missing: weather, rain and advice all start from it (beta feedback) */}
       <WhereFarm />
+      <OwnersOkCard />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {([['spent', `− ${t('spent')}`], ['earned', `+ ${t('earned')}`], ['work', `+ ${t('work_day')}`], ['harvest', `+ ${t('harvest')}`]] as const).map(([k, l]) => (
           <View key={k} style={{ width: '48%', flexGrow: 1 }}><Button c={c} label={l} onPress={() => setForm(k)} /></View>

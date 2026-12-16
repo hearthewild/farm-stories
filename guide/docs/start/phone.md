@@ -53,4 +53,4 @@ phone alone, open its **Settings** and look for **Lengths and heights**. The rec
 ## Phones that belong to workers
 
 Workers can have the app too. Their phones record the work but never show the farm's money, and you can choose to
-approve what they send before it becomes a record. See [Who may see what](../people/roles.md).
+approve what they send before it becomes a record, on the computer or [from your own phone](../people/approvals.md#from-your-own-phone). See [Who may see what](../people/roles.md).
