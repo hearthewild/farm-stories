@@ -2,6 +2,8 @@
 
 ## Next
 
+## 0.9.10 (beta)
+
 - **Waiting for your OK** has **See details**: everything the worker entered, the photo, and for a plant its place on the farm's map with what grows near it. A moved plant shows the old place and the new one.
 - **Decline…** beside Approve and Send back discards an entry you don't want, with its photos. The worker's phone says it was declined.
 - **Waiting for your OK** keeps **Decided lately**: what you approved, sent back or declined in the last three days, and when. An approved entry used to vanish without a word. The **Undo** note now says what was approved, and a double click can no longer approve the next entry in the list.

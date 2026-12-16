@@ -188,7 +188,7 @@ function WhereSheet({ settings, st, onClose, onChanged, onServerCopy, onSendBack
             <div className="wf-ok">
               <label><input type="checkbox" checked={appr.on} disabled={!canSet} onChange={(e) => setOk({ on: e.target.checked })} />{' '}
                 <b>Workers’ entries wait for my OK</b></label>
-              <p className="hint">Bills, work days and harvests sent from a worker’s phone, or through the farm assistant and WhatsApp,
+              <p className="hint">Bills, work days, harvests, new plants and changes to plants sent from a worker’s phone, or through the farm assistant and WhatsApp,
                 wait on Home until you approve them, then become records. Send one back with a reason and the worker does it again.
                 A trusted worker’s entries are saved straight away.</p>
               {appr.on && groups.filter(({ d }) => roleOf(d) === 'worker').map(({ d }) => (

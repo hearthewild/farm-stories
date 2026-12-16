@@ -27,12 +27,14 @@ phone can reach your own server).
 
 ## In the field
 
-- **Today** shows the day's jobs, the weather and how much is waiting to go to the computer.
+- **Today** shows how many entries are still only on this phone, or **All sent**. Under **Added from this phone** are the
+  plants you added: today, in 7 days, in 30 days or all. Tap one to open it. The week's jobs and the weather are on **Farm**.
 - **Log a moment** takes a photo or video and places it on the map by GPS.
 - **The map** shows your blue dot on the farm. Stand by a tree and add it where you are.
   Tap a plant to open its page; tap open ground to let go of the one that is ringed.
 - **A plant's page** has **Change its details**: what it is, its name, variety, how many, the day it was planted, how
   it is doing and a note. It works with no signal, and goes at the next sync.
+- **Measure its height**, on a plant's page, works out a tree's height with the camera. Type how far from it you stand, then point at its foot and its top.
 - **The farm** has the whole farm offline, from the last sync.
 
 <div class="grid" markdown>

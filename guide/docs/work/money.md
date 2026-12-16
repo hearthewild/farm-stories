@@ -33,6 +33,7 @@ for every input bought and every sale, so each one is kept with its proof.
 - **Search every year**: type a shop's name, what was bought, a bill number or an amount. It lists the lines that match, from
   every year, with their total.
 - **Save as spreadsheet** and **Print** for your accountant.
+- In the computer app, right-click a bill's photo for **Copy picture** or **Save to Downloads**.
 
 !!! note "Workers don't see this page"
     A worker's phone never shows the farm's money. See [Who may see what](../people/roles.md).

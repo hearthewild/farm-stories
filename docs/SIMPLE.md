@@ -14,7 +14,8 @@ nothing to pay.
   is the day wage agreed on that day × the days, a work day with a pay is also a Labour line in the money, harvests get
   their lot codes (H2026-001). A computer opens a phone's farm like any other.
 - **The farm's place first.** Until it is saved, Today asks "Where is your farm?" (`src/simple/WhereFarm.tsx`): the
-  phone's GPS from the farm, or a typed point. Lite mode keeps it in the farm file's `farm_location`, the same key the
+  phone's GPS from the farm, or a typed point (as Google Maps copies it too). On a phone alone the place opens the plants
+  map; weather, rain and season advice need a computer. Lite mode keeps it in the farm file's `farm_location`, the same key the
   engine uses; Advanced saves it on the computer (`PUT /farm/location`). The computer's Home asks too, until it is typed
   in or the map's middle is confirmed.
 - **Lite and Advanced.** One app. Lite shows Today, Money, Work, Harvest and Diary. Advanced shows everything else

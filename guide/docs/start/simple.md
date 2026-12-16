@@ -15,7 +15,9 @@ nothing to pay.
 3. The phone shows your **backup passphrase**. **Write it on paper** and keep it away from the phone. It is the only
    way to open your backups if the phone is lost.
 4. Today asks **Where is your farm?** Stand on the farm and press **I'm on the farm: save this spot**, or type its GPS
-   point (like `12.97, 77.59`). The weather, the rain record, the wildlife nearby and the season advice all start from it.
+   point: like `12.97, 77.59`, or as Google Maps copies it. The map of your plants opens there. Once you pair a computer, its
+   weather, rain record and season advice start from it too.
+5. Outside India, the farm's **money** is counted in your own currency. Change it when you start, or later in **Settings**.
 
 </div>
 

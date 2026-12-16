@@ -30,8 +30,9 @@ waits at the top of **Home** under **Waiting for your OK** instead of becoming a
 1. **Approve** makes it a record, photos and all. Like any change, it can be undone.
 2. **Send back…** asks what to fix ("it was one day, not two"). At its next sync the worker's phone shows it on
    **Today** under **Sent back by the owner**, with your reason. They tap **Got it** and enter it afresh if it needs
-   doing again. Before deciding, **See details** shows all they entered, the photos, and a plant's place on the map.
+   doing again. **Decline…** discards an entry not wanted at all. Before deciding, **See details** shows all they entered, the photos, and a plant's place on the map.
 3. Entries still waiting show on the worker's phone as **Waiting for the owner's OK**.
+4. **Decided lately**, under the list, keeps three days of what was approved, sent back or declined.
 
 A worker you trust can be ticked **Trust … : save straight away**; their entries are saved as before. On WhatsApp,
 each worker number has its own **trusted** tick. Journal notes, to-dos done and map changes never wait: they don't
