@@ -13,7 +13,6 @@ POST /certs/guidelines/check            looks now; POST /certs/guidelines/seen {
 POST /inspection/mark, /inspection/sign, /inspection/seen
 PUT  /certs/item                        the farmer's mark on a requirement {cert, key, status, evidence, notes}
 PUT  /certs/cert                        a certification's status, dates, body, number, organic_since"""
-import datetime as _dt
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -38,7 +37,7 @@ def handle_get(sync: Any, h: Any, url: Any) -> bool:
         if url.path == "/inspection":
             h._send(200, dict(sync.read(_inspection.year_status, y), alerts=sync.read(_inspection.alerts)))
         else:
-            h._send(200, sync.read(_inspection.diary, y or _dt.date.today().year))
+            h._send(200, sync.read(_inspection.diary, y or sync.read(_inspection.usual_year)))
         return True
     if url.path == "/certs/guidelines":
         h._send(200, sync.read(_guidelines.status))

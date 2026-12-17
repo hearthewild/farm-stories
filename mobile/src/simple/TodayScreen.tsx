@@ -3,18 +3,18 @@
 import { useState } from 'react'
 import { Alert, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
-import { today } from '../ui/formBits'
 import { LANGS, dayName, getLang, kg, money, monthName, setLang, useT } from '../i18n/index.ts'
 import { farmDb, hasFarm, paired, setMode, startFarm } from '../farm/phone'
 import { dayString, getSetting } from '../db'
 import { CURRENCIES } from '../lib/currency.ts'
 import { farmCurrency, setCurrency } from './currency'
 import { meta } from '../farm/store.ts'
+import { unsentRows } from '../farm/both.ts'
 import { useSyncStatus } from '../lib/live'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { OwnersOkCard } from '../screens/ApprovalsScreen'
-import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook } from './bits'
+import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook, useMonth } from './bits'
 import { anythingKept, people, totals } from './data'
 import { backupDue, autoOn, backupNow, foundAuto, lastBackup, makePassphrase, passphrase, pickBackup, restore } from './backup'
 import { MoneyForm } from './MoneyScreen'
@@ -111,13 +111,30 @@ function Welcome() {
   )
 }
 
+/** A farm on this phone that the computer takes nothing of (a worker's phone, or an older computer): say so, and how much
+ *  is only here. The Sync page's "all sent" is about the rest. */
+function NotShared() {
+  const { c } = useLook()
+  const t = useT()
+  const shared = paired() ? getSetting('farm_shared') : null
+  if (shared !== 'worker' && shared !== 'old') return null
+  const n = unsentRows(farmDb())
+  return (
+    <Card c={c} tint={c.wash}>
+      <Title c={c}>{t(shared === 'worker' ? 'worker_phone' : 'old_computer')}</Title>
+      <Text style={{ color: c.ink, fontSize: 16, lineHeight: 22 }}>{t(shared === 'worker' ? 'worker_phone_hint' : 'old_computer_hint')}</Text>
+      {n > 0 && <Text style={{ color: c.warn, fontSize: 16, fontWeight: '700' }}>{t('only_here', { n })}</Text>}
+    </Card>
+  )
+}
+
 function Home() {
   const { c } = useLook()
   const t = useT()
   const [form, setForm] = useState<null | 'spent' | 'earned' | 'work' | 'harvest' | 'plant'>(null)
   const [busy, setBusy] = useState(false)
   const [pass, setPass] = useState<string | null>(null)
-  const m = today().slice(0, 7)
+  const [m] = useMonth()
   const tot = totals(`${m}-01`, `${m}-31`)
   const owed = people().filter((p) => p.owed > 0)
   const farm = meta(farmDb(), 'farm_name')
@@ -130,6 +147,7 @@ function Home() {
       <Text style={{ color: c.muted, fontSize: 15 }}>{farm} · {monthName(m)}</Text>
       {/* a computer with another farm: nothing is shared until the owner chooses */}
       <TwoFarms />
+      <NotShared />
       {/* first, while the place is missing: weather, rain and advice all start from it (beta feedback) */}
       <WhereFarm />
       <OwnersOkCard />

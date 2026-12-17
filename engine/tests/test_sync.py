@@ -138,6 +138,25 @@ class SyncTest(unittest.TestCase):
         self.assertIn("Black Pepper #2", labels)  # the phone gets each plant's number with its name
         self.assertNotIn("Rare 1", labels)  # threatened species never leave the computer
 
+    def test_the_code_typed_without_its_dashes(self):
+        for c in (CODE.replace("-", ""), CODE.replace("-", " ")):
+            self.assertEqual(self.req("GET", "/sync/plants", code=c)[0], 200)
+        self.assertEqual(self.req("GET", "/sync/plants", code=CODE[:-1])[0], 401)
+
+    def test_hello_tells_which_farm_and_which_backup(self):
+        """A phone knows its farm by this and not by the name, and sends again what a restored backup is too old for."""
+        from farmstories.backup import mark_restored
+        a = self.req("GET", "/sync/hello", code=None)[1]
+        self.assertRegex(a["farm_id"], "^[0-9a-f]{16}$")
+        self.assertNotIn("restored", a)
+        mark_restored(self.farm, "2026-12-10T09:30+05:30")
+        b = self.req("GET", "/sync/hello", code=None)[1]
+        self.assertEqual((b["farm_id"], b["restored"]["made"]), (a["farm_id"], "2026-12-10T04:00:00Z"))
+        mark_restored(self.farm, "a-snapshot.gpkg.gz")
+        c = self.req("GET", "/sync/hello", code=None)[1]["restored"]
+        self.assertIsNone(c["made"])
+        self.assertNotEqual(c["id"], b["restored"]["id"])
+
     def test_merge_events_media_and_death(self):
         st, body = self.req("POST", "/sync/events", self.payload())
         self.assertEqual(st, 200)

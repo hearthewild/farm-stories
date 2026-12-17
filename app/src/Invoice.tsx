@@ -170,7 +170,7 @@ export function FarmInvoice({ p, year, settings }: { p: Period; year: number; se
   return (
     <section className="fcard invoice">
       <div className="inv-year">
-        <b>{year}</b> so far: <b>{p.kinds ?? wild.length}</b> kinds of wild life recorded, <b>{calls.toLocaleString('en-IN')}</b> calls heard, on <b>{p.heard_days}</b> listening day{p.heard_days === 1 ? '' : 's'} since 1 January.
+        <b>{year}</b>{year === new Date().getFullYear() ? ' so far' : ', the whole year'}: <b>{p.kinds ?? wild.length}</b> kinds of wild life recorded, <b>{calls.toLocaleString('en-IN')}</b> calls heard, on <b>{p.heard_days}</b> listening day{p.heard_days === 1 ? '' : 's'}{year === new Date().getFullYear() ? ' since 1 January' : ''}.
       </div>
       <div className="inv-top">
         <Jar fill={fill} coins={!!pests?.v} sym={symbol(shownIn)} />
@@ -229,7 +229,7 @@ const HELP = [
   ['Give them water and homes', 'A shallow dish with stones, dead stems for solitary bees, and bee boxes for Indian honey bees.'],
 ]
 
-export function Pollinators({ p }: { p: Period }) {
+export function Pollinators({ p, year }: { p: Period; year: number }) {
   const kinds = p.species.filter((k) => k.job?.job === 'nectar').sort((a, b) => b.detections - a.detections || b.times - a.times)
   return (
     <section className="fcard pollinators">
@@ -243,13 +243,13 @@ export function Pollinators({ p }: { p: Period }) {
           <path d="M92 18 c-8 -2 -14 2 -16 8 l-10 4 10 0 c2 8 10 12 18 8 c6 -2 10 -8 8 -14z" fill="#7c3aed" /><path d="M96 22 l14 -6 -8 12z" fill="#4c1d95" /><circle cx="84" cy="24" r="1.6" fill="#fff" />
         </svg>
         <div>
-          <div><span className="poll-n">{kinds.length}</span> <span className="hint">kinds of pollinator recorded this year: sunbirds, bees and butterflies the farm has seen or heard</span></div>
+          <div><span className="poll-n">{kinds.length}</span> <span className="hint">kinds of pollinator recorded in {year}: sunbirds, bees and butterflies the farm has seen or heard</span></div>
           <p className="hint">Bees, flies, moths, beetles and bats do most of the work on crops. A microphone can't hear most of them, so iNaturalist photos and journal notes count too.</p>
         </div>
       </div>
       {kinds.length > 0 ? (
         <div className="poll-kinds">{kinds.slice(0, 10).map((k) => <span key={k.what} className="poll-kind" title={k.job?.text}><SpeciesPic src={k.photo} credit={k.photo_credit} /><span>{k.what}</span></span>)}</div>
-      ) : <p className="hint">No pollinators recorded yet this year. They come to flowering trees and hedges.</p>}
+      ) : <p className="hint">No pollinators recorded in {year}. They come to flowering trees and hedges.</p>}
       <div className="eyebrow" style={{ margin: '14px 0 6px' }}>Crops that yield more with pollinators</div>
       <div className="poll-crops">{CROPS.map((c) => <span key={c} className="chip">{c}</span>)}</div>
       <div className="poll-help">{HELP.map(([t, b]) => <div key={t}><b>{t}</b><span className="hint">{b}</span></div>)}</div>

@@ -106,6 +106,8 @@ export function rows(db: FarmDb, kind: Kind, where = '', args: Val[] = []): Row[
       return d as Row
     })
 }
+/** Every worker's name, also of one whose card was taken away since: what they did still says who did it. */
+export const workerNames = (db: FarmDb) => new Map(db.all<{ uid: string; name: string }>('SELECT uid, name FROM workers').map((w) => [w.uid, w.name]))
 export const one = (db: FarmDb, kind: Kind, uid: string | null | undefined): Row | undefined =>
   uid ? rows(db, kind, 'uid = ?', [uid])[0] : undefined
 
@@ -200,7 +202,7 @@ const TASK_TO_BILL: Record<string, string> = { spraying: 'spray', weeding: 'weed
 /** A work day with a pay is a Labour bill too (book._after_work). */
 function afterWork(db: FarmDb, w: Row): void {
   if (!w.wage) { mirror(db, w.uid, null); return }
-  const who = (w.worker_uid ? (w.person || one(db, 'workers', String(w.worker_uid))?.name) : w.person) as string | null | undefined
+  const who = (w.worker_uid ? (w.person || workerNames(db).get(String(w.worker_uid))) : w.person) as string | null | undefined
   const paid = w.paid ?? 1
   mirror(db, w.uid, {
     day: w.day, kind: 'expense', amount: w.wage, currency: baseCurrency(db), category: 'Labour', supplier: who ?? null,

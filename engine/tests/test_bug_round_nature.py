@@ -213,10 +213,10 @@ class Inspection(Farm):
 
     def test_a_to_do_ticked_before_dawn_is_recorded_on_the_farms_day(self):
         t = tasks.add(self.con, {"title": "dig a pit"}, T)
-        with mock.patch.object(certplan, "_now", lambda: "2026-12-12T20:00:00Z"), \
-                mock.patch("farmstories.counts.tz_minutes", lambda con: 330), \
+        self.con.execute("UPDATE tasks SET created_at='2026-12-01T06:00:00Z'")
+        with mock.patch("farmstories.counts.tz_minutes", lambda con: 330), \
                 mock.patch("farmstories.counts.offset_text", lambda con: "+05:30"):
-            tasks.done(self.con, t["uid"], today=T)          # 01:30 on the 13th in India
+            tasks.done(self.con, t["uid"], today=T, body={"made_at": "2026-12-12T20:00:00Z"})          # 01:30 on the 13th in India
         self.assertEqual(self.con.execute("SELECT at FROM events WHERE kind='work'").fetchone()[0], "2026-12-13T12:00:00+05:30")
 
     def test_a_day_that_isnt_there_is_not_kept(self):

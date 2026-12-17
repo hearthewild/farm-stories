@@ -260,10 +260,16 @@ def one(con: sqlite3.Connection, kind: str, uid: str) -> Optional[Dict[str, Any]
 
 
 # ------------------------------------------------------------------ hooks
+ASSET_NOTE = "From the machines and buildings register."
+
+
 def _expense(con: sqlite3.Connection, link: str, uid: str, line: Optional[Dict[str, Any]]) -> Optional[str]:
     """Keep the one bill that mirrors record `uid` (attrs[link] = uid) as `line`, or remove it when line is None."""
     from . import expenses as _ex
-    r = con.execute("SELECT uid, amount FROM expenses WHERE deleted_at IS NULL AND json_extract(attrs, '$.%s')=?" % link, (uid,)).fetchone()
+    # a repair hangs on a machine too, but is a bill of its own: never the one that says what the machine cost (found by
+    # its category, or by its note where the farmer has put the purchase under another category)
+    own = " AND (category IN ('Machinery and buildings', 'Land') OR notes='%s')" % ASSET_NOTE if link == "asset_uid" else ""
+    r = con.execute("SELECT uid, amount FROM expenses WHERE deleted_at IS NULL AND json_extract(attrs, '$.%s')=?%s" % (link, own), (uid,)).fetchone()
     if line is None:
         if r:
             _ex.remove(con, r[0])
@@ -302,14 +308,16 @@ def _after_asset(con: sqlite3.Connection, a: Dict[str, Any]) -> None:
         "category": "Land" if a["kind"] == "land" else "Machinery and buildings",
         "supplier": a.get("supplier"), "invoice_no": a.get("invoice_no"),
         "what": " ".join(x for x in (a["name"], a.get("make") and "(%s %s)" % (a["make"], a.get("model") or "")) if x).strip(),
-        "notes": "From the machines and buildings register.", "organic": ""})
+        "notes": ASSET_NOTE, "organic": ""})
 
 
 def _after_work(con: sqlite3.Connection, w: Dict[str, Any]) -> None:
     if not w.get("wage"):
         _expense(con, "work_uid", w["uid"], None)
         return
-    who = w.get("person") or (one(con, "workers", w["worker_uid"]) or {}).get("name") if w.get("worker_uid") else w.get("person")
+    # by name, also when the worker's card has been taken away since: the bill must not lose who was paid
+    card = con.execute("SELECT name FROM workers WHERE uid=?", (w["worker_uid"],)).fetchone() if w.get("worker_uid") else None
+    who = w.get("person") or (card[0] if card else None)
     _expense(con, "work_uid", w["uid"], {
         "day": w["day"], "kind": "expense", "amount": w["wage"], "currency": _base(con), "category": "Labour",
         "supplier": who, "what": "%s: %s" % (who or "Work", w.get("task") or "farm work"),
@@ -358,7 +366,8 @@ def _before_lot(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[s
     at = json.loads(d["attrs"]) if isinstance(d.get("attrs"), str) and d["attrs"].startswith("{") else {}
     if "plants" in at:
         ps = lot_plants({"attrs": at})
-        known = {r[0] for r in con.execute("SELECT uid FROM plantings WHERE deleted_at IS NULL AND uid IN (%s)" % ",".join("?" * len(ps)), ps)} if ps else set()
+        # one that has since been taken off the farm still counts: the record must stay open to correction
+        known = {r[0] for r in con.execute("SELECT uid FROM plantings WHERE uid IN (%s)" % ",".join("?" * len(ps)), ps)} if ps else set()
         if set(ps) - known:
             raise ValueError("a plant it came from isn't on the farm")
         d["planting_uid"] = ps[0] if len(ps) == 1 else None
@@ -456,7 +465,8 @@ def _before_work(con: sqlite3.Connection, d: Dict[str, Any], old: Optional[Dict[
     at = json.loads(d["attrs"]) if isinstance(d.get("attrs"), str) and d["attrs"].startswith("{") else {}
     if "areas" in at:
         xs = work_areas({"attrs": at})
-        known = {r[0] for r in con.execute("SELECT uid FROM areas WHERE deleted_at IS NULL AND uid IN (%s)" % ",".join("?" * len(xs)), xs)} if xs else set()
+        # a block joined to another or taken off the map since still counts, as for a harvest's plants
+        known = {r[0] for r in con.execute("SELECT uid FROM areas WHERE uid IN (%s)" % ",".join("?" * len(xs)), xs)} if xs else set()
         if set(xs) - known:
             raise ValueError("a block it was spent on isn't on the farm map")
         at["areas"] = xs

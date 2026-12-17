@@ -293,6 +293,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', key)
   }, [])
 
+  // Another farm: nothing of the one before may stay, above all on the map, which is kept open behind the other pages.
+  // Its Undo went to the new farm's changes, and a drawing begun on one farm was saved into the other.
+  const farmKey = `${settings.address}|${settings.code}`
+  const [farmOnShow, setFarmOnShow] = useState(farmKey)
+  const newestFarm = useRef(farmKey)
+  useEffect(() => { newestFarm.current = farmKey }, [farmKey])
+  if (farmOnShow !== farmKey) { setFarmOnShow(farmKey); setData(null); setPick(null); setPickErr(''); setSelected(null); setShape(null) }
+
   // The desktop app loads its farm only once it has started it; before that a try finds nothing there.
   const hostUp = !hasHost() || !!host?.running
   const shownFarm = useRef('')
@@ -301,9 +309,15 @@ export default function App() {
     const key = JSON.stringify([settings, hostTick])
     setLoading(true)
     loadFarm(settings)
-      .then((r) => { setData(r.data); setLive(r.live); setLoadErr(''); shownFarm.current = key })
+      .then((r) => {
+        if (newestFarm.current !== `${settings.address}|${settings.code}`) return      // another farm was opened meanwhile
+        setData(r.data); setLive(r.live); setLoadErr(''); shownFarm.current = key
+      })
       // out of reach for a moment (a server over a weak line): the farm on the screen stays, with a word about it
-      .catch((e: Error) => { if (shownFarm.current !== key) setData(null); setLoadErr(e.message) })
+      .catch((e: Error) => {
+        if (newestFarm.current !== `${settings.address}|${settings.code}`) return
+        if (shownFarm.current !== key) setData(null); setLoadErr(e.message)
+      })
       .finally(() => setLoading(false))
   }, [settings, hostTick, hostUp])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(refresh, [refresh])
@@ -654,7 +668,7 @@ export default function App() {
         <main className="scroll"><Reports data={data} settings={pageSettings} live={live} /></main>
       )}
       </PageGuard>
-      <PageGuard key="map" quiet={view !== 'map'}>
+      <PageGuard key={`map|${farmKey}`} quiet={view !== 'map'}>
       {data ? (
         <FarmMap data={data} settings={settings} live={live} visible={view === 'map'}
           selected={selected} onPlant={choosePlant} shape={shape} onShape={setShape}

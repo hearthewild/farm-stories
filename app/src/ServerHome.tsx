@@ -5,7 +5,7 @@
 // server and keeps the copy (engine/farmstories/homecopy.py).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { copyRefresh, copyState, farmStatus, homeSend, homeTake, outboxDrop, type CopyState, type FarmDevice, type Settings } from './farm'
+import { copyRefresh, copyState, farmStatus, homeKeep, homeSend, homeTake, outboxDrop, type CopyState, type FarmDevice, type Settings } from './farm'
 import { hostSent, hostServerUse, pickFolder, type FarmHost } from './lib/farmhost'
 import { ask } from './lib/ask'
 
@@ -137,7 +137,7 @@ function CopySheet({ settings, st, onChanged, onClose, onOpen, takeFirst }: { se
     try {
       const r = await homeTake(settings, folder)
       onChanged()
-      if (failed.length) return   // what the farm refused is only listed here: shown before the farm is opened
+      if (failed.length || r.failed) return   // what the farm refused is only listed here: shown before the farm is opened
       onOpen(r.farm)
       onClose()
     } catch (e) { setErr((e as Error).message) } finally { setBusy('') }
@@ -222,16 +222,25 @@ export function SendHome({ settings, path, onDone, onClose }: { settings: Settin
     try {
       await homeSend(settings)
       onDone(await hostSent(path))
-    } catch (e) { setErr((e as Error).message); setBusy(false) }
+    } catch (e) { setErr((e as Error).message); setBusy(false); look() }
+  }
+  // the line dropped at the very end of an earlier try: nobody knows yet which of the two has the farm
+  const [doubt, setDoubt] = useState(false)
+  const look = useCallback(() => { farmStatus(settings).then((x) => setDoubt(!!x.unsettled)).catch(() => {}) }, [settings])
+  useEffect(look, [look])
+  const keep = async () => {
+    if (!await ask('Keep the farm on this computer? Do this only when the server is gone or can’t be started. If it does come back, it stops taking changes by itself, and what phones sent it comes here.', 'Keep it here')) return
+    try { await homeKeep(settings); onClose() } catch (e) { setErr((e as Error).message) }
   }
   return (
     <div className="scrim" onClick={busy ? undefined : onClose}>
       <article className="sheet" onClick={(e) => e.stopPropagation()} aria-label="Send this farm to my server">
         <h2>Send this farm to my server</h2>
         <p>The farm, its new photos and papers, and the vault's locked files go to your server, which becomes the farm's home again. Only the parts it doesn't have travel. This file is then put aside (renamed <code>.on-server</code>) and the app uses the farm on the server, with a copy here.</p>
-        {err && <p className="err">{err}</p>}
+        {err ? <p className="err">{err}</p> : doubt && <p className="err">The line dropped at the very end last time, so it isn’t known yet whether the server has the farm. Send it again: the server says, and it is finished. Until then nothing can be saved here.</p>}
         <div className="set-actions">
-          <button className="solid" disabled={busy} onClick={go}>{busy ? 'Sending…' : 'Send it'}</button>
+          <button className="solid" disabled={busy} onClick={go}>{busy ? 'Sending…' : doubt ? 'Send it again' : 'Send it'}</button>
+          {doubt && <button className="ghost" disabled={busy} onClick={keep}>The server is gone: keep the farm here…</button>}
           <button className="ghost" disabled={busy} onClick={onClose}>Cancel</button>
         </div>
       </article>

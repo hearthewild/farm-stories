@@ -15,6 +15,23 @@
   - Phone: the **Sync** page and the header's sync words are in Kannada, Tamil and Hindi too. They were English only.
   - Phone: when the computer can't be reached, the Sync page says so in plain words. It showed a technical message ("java.net.ConnectException").
   - Phone: Farm, Map, Where is my farm, the diary and the approvals say when something is still on its way or could not be asked for. "Up to date" is said only after a recent sync.
+- A sixth round: the turn of the year, moving the farm between computers, backups, and answers lost on the way:
+  - In January the yearly pages (nature's invoice, the inspection papers, the plants report, My farm, Water) open on the year that just ended. They opened on an empty new year.
+  - Joined blocks: work, harvests, soil tests and bills filed under a block that was later joined to another show under the new one.
+  - Computer: a form open in a list keeps its photo and notes for the record they were chosen for; another record no longer gets them. Money and bills asks **Save it** or **Don't save** when another line is opened over a half-written one.
+  - Computer: a date typed in the planner or on an inspection is saved once it is complete, not at every key.
+  - Computer: when another farm is opened, nothing of the one before stays on the map or in a half-written form, and its late answers are dropped.
+  - Plants report: says how much of the harvest came from plants that aren't named in it.
+  - Moving the farm to a server or back: a connection lost at any point of the move no longer leaves two homes, or none. My farm says when it isn't sure the farm arrived, with **Send it again** and **The server is gone: keep the farm here…**. Changes made offline keep the day they were made. The vault is set up only while the farm answers, so two computers can't each make one.
+  - Phone: the diary stays on the phone when it is paired with a new computer, or the farm came back from an older backup, and is sent there. It was deleted from the phone. After a restore, notes, photos, plants and records newer than the backup are sent again.
+  - Phone: a farm is known by a mark of its own, not only its name: two farms with one name are no longer mixed. The computer needs this version too.
+  - Phone, Lite: with a farm on the phone and another on the computer, the diary waits for your choice like everything else, and stays when you keep them apart.
+  - Phone: one diary page the computer refuses no longer stops the whole sync.
+  - Phone: a page deleted on the computer while you were changing it on the phone is kept as a new page.
+  - Phone, Lite: a backup of another farm, opened on a paired phone, asks before it joins the computer's farm.
+  - Phone, Lite: on a worker's phone, or with an old version on the computer, Today says that money, work and harvests made on the phone stay there, and how many. The Sync page said all was sent.
+  - Pairing: the code is accepted without its dashes, or with spaces. It was refused as wrong.
+  - Phone, Lite: in a new month, Money, Work and Today move on to it by themselves. A task ticked offline counts on the day it was ticked.
 - A fourth round, with many phones and computers working on one farm at once, odd input sent to every address, power cuts and old versions:
   - Work: a work day with a wage could not be saved while the books held a bill in foreign money that still had no exchange rate (with no internet, or a currency the bank doesn't publish).
   - Computer: a page that goes wrong says so in its own place. It left the whole window empty, menu and all.

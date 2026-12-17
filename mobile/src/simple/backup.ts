@@ -196,6 +196,9 @@ export async function restore(b: Uint8Array, pass: string): Promise<{ farm: stri
   setSetting('farm_home', 'phone')
   // an older farm than the last sync's: the next one sends and takes everything, so nothing made in between is missed
   for (const k of ['farm_pushed', 'farm_pulled']) setSetting(k, '')
+  // another farm than the one shared with the computer: the next sync asks, as for any two farms, before it mixes them
+  if (meta(farmDb(), 'farm_name') !== getSetting('farm_with'))
+    for (const k of ['farm_with', 'farm_id', 'farm_shared', 'farm_apart', 'farm_plants', 'farm_copy']) setSetting(k, '')
   farmChanged()
   return { farm: (about.farm as string) ?? null, diary: n }
 }

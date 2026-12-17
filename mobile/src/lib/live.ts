@@ -34,9 +34,9 @@ export async function checkLive(force = false): Promise<boolean> {
     const r = await fetch(p.base + '/sync/hello', { signal: ctrl.signal })
     // "live" only for this farm's own engine: anything else answering at that address (another device on a new
     // Wi-Fi, another farm) is never sent the pairing code by a quiet sync or a live read
-    const b = r.ok ? ((await r.json().catch(() => null)) as { app?: string; farm?: string } | null) : null
-    const known = getSetting('synced_farm')
-    tell(!!b && b.app === 'Farm Stories' && (!known || b.farm === known))
+    const b = r.ok ? ((await r.json().catch(() => null)) as { app?: string; farm?: string; farm_id?: string } | null) : null
+    const known = getSetting('synced_farm'), id = getSetting('synced_id')
+    tell(!!b && b.app === 'Farm Stories' && (!known || b.farm === known) && (!id || !b.farm_id || b.farm_id === id))
   } catch {
     tell(false)
   } finally {

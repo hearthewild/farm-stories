@@ -210,7 +210,8 @@ export const en = {
   where_saved: 'Farm’s place saved', where_saved_hint: '{place}. The weather, the rain record, the wildlife nearby and the season advice now start from here. You can change it in Settings.',
   pass_share: 'Copy or share',
   pill_pair: 'Pair', pill_syncing: 'Syncing…', pill_not_synced: 'Not synced', pill_to_send: '{n} to send', ago_never: 'not yet', ago_now: 'just now', ago_m: '{n}m ago', ago_h: '{n}h ago', ago_d: '{n}d ago', reach_in: 'Your farm is in reach', reach_out: 'Your farm is out of reach', pill_say: '{reach}. Last sync {ago}. Tap to sync now.', settings_btn: 'Settings',
-  worker_phone: 'This is a worker’s phone', worker_phone_hint: 'The farm’s computer keeps money, wages and harvests off workers’ phones, so there is nothing for Lite to show. The farm’s owner can change this on the computer: click the farm’s name, then Where is my farm › Who may see what. Then sync again.',
+  worker_phone: 'This is a worker’s phone', worker_phone_hint: 'The farm’s computer keeps money, wages and harvests off workers’ phones, so Lite on this phone shares none of them. The farm’s owner can change this on the computer: click the farm’s name, then Where is my farm › Who may see what. Then sync again.',
+  only_here: 'Made here and not on the computer: {n}',
   old_computer: 'The computer needs an update', old_computer_hint: 'Farm Stories on the computer is too old to share money, work and harvests with Lite. Update it, then sync again.',
   use_advanced: 'Use Advanced', sync_again: 'Sync again',
   sync_done: 'Sync completed', sync_done_hint: 'Everything on this phone is on the computer, and the farm’s news is here.', done_go: 'Done', write_diary: 'Write in the diary',
@@ -232,7 +233,7 @@ export const en = {
   pair_computer: 'Pair a computer', computer: 'Computer', computer_none: 'No computer', computer_none_hint: 'This phone keeps the whole farm. A computer is only needed for Advanced.',
   computer_paired: 'Shared with {where}', computer_paired_hint: 'Money, work and harvests are on both. If you stop using the computer, this phone carries on with all of them.',
   stop_computer: 'Stop using the computer', stop_computer_q: 'Stop using the computer?',
-  stop_computer_hint: 'This phone keeps everything and carries on in Lite. The computer keeps its copy until you remove it there.',
+  stop_computer_hint: 'This phone keeps everything and carries on in Lite. The computer keeps its copy until you remove it there. Diary photos already sent are only on the computer: save the ones you want from there first.',
   // PGS-India
   pgs_make: 'PGS-India record for {year} (PDF)', pgs_title: 'Farm record for PGS-India', pgs_year: 'Year',
   pgs_about: 'Kept by the farmer on the Farm Stories app, from the day-to-day records of the farm.',

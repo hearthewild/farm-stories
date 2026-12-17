@@ -594,6 +594,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       const whole = cantRedraw(x.geometry)
       if (whole) { setErr(whole); return }
       stopTool(); setTool('reshape'); setErr('')
+      ;(document.activeElement as HTMLElement | null)?.blur?.()       // off the button that began it, so Enter saves the outline
       reshapeFor.current = r
       try {
         ed().edit(x.geometry as unknown as Geom, (g) => setDraftSize(sizeText(g)))
@@ -815,7 +816,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
         return
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !viewOnly) { e.preventDefault(); doUndo(!e.shiftKey) }
-      if (e.key === 'Enter' && tool === 'reshape') saveReshape()
+      if (e.key === 'Enter' && tool === 'reshape' && !(e.target as HTMLElement | null)?.closest?.('button, a, summary')) saveReshape()     // on Cancel, Enter is Cancel
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)

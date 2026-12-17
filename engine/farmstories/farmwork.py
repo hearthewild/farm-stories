@@ -40,6 +40,32 @@ def _areas(con: sqlite3.Connection) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+class Blocks:
+    """Where a past record's blocks are now. One joined to another counts as the joined block; one taken off the map
+    keeps its name, marked as removed. Worked out when reading, so undoing the join or the removal puts all back."""
+
+    def __init__(self, con: sqlite3.Connection, live: Dict[str, Dict[str, Any]]):
+        self.live = live
+        self.gone = {u: (name or layer, into) for u, name, layer, into in con.execute(
+            "SELECT uid, name, layer, json_extract(attrs, '$.merged_into') FROM areas WHERE deleted_at IS NOT NULL")}
+
+    def now(self, uids: List[str]) -> List[str]:
+        """Each block once, in order: a day on two blocks that are one by now is a day on one block."""
+        out = []
+        for u in uids:
+            seen = {u}
+            while u not in self.live and u in self.gone and self.gone[u][1] and self.gone[u][1] not in seen:
+                u = self.gone[u][1]
+                seen.add(u)
+            out.append(u)
+        return list(dict.fromkeys(out))
+
+    def name(self, uid: str) -> str:
+        if uid in self.live:
+            return self.live[uid]["name"]
+        return "%s (removed)" % self.gone[uid][0] if uid in self.gone else "A block no longer on the map"
+
+
 def _lines(con: sqlite3.Connection, first: str, last: str) -> List[Dict[str, Any]]:
     from . import expenses as _ex
     return _ex.lines(con, first, last)["lines"]
@@ -243,6 +269,8 @@ def harvests(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Di
     for l in lots:
         l["dries"] = l.get("dry_kg") is not None or dries(l.get("crop", ""))
     ar = _areas(con)
+    then = Blocks(con, ar)
+    place = {u: then.now([u])[0] for u in {l.get("area_uid") for l in lots} if u}
     plants: Dict[Tuple[str, str], int] = {}
     for area, crop, n in con.execute(
             "SELECT p.area_uid, lower(COALESCE(s.common_name, p.label, '')), sum(p.count) FROM plantings p "
@@ -250,8 +278,9 @@ def harvests(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Di
         plants[(area or "", crop)] = n
     groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for l in lots:
-        k = (l["crop"], l.get("area_uid") or "")
-        g = groups.setdefault(k, {"crop": l["crop"], "area_uid": k[1] or None, "area": (ar.get(k[1]) or {}).get("name"),
+        k = (l["crop"], place.get(l.get("area_uid") or "", ""))
+        l["area"], l["block_uid"] = then.name(k[1]) if k[1] else None, k[1] or None       # the block as it is today
+        g = groups.setdefault(k, {"crop": l["crop"], "area_uid": k[1] or None, "area": l["area"],
                                   "ha": (ar.get(k[1]) or {}).get("ha"), "lots": 0, "kg": 0.0, "count": 0, "dry_kg": None,
                                   "_years": set()})
         g["lots"] += 1
@@ -390,7 +419,8 @@ GENDERS = {"woman": "Women", "man": "Men", "other": "Other"}
 def labour(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Dict[str, Any]:
     days = _book.rows(con, "work_days", "day BETWEEN ? AND ?", (first or "", last))
     people = {w["uid"]: w for w in _book.rows(con, "workers")}
-    ar = _areas(con)
+    names = dict(con.execute("SELECT uid, name FROM workers").fetchall())     # also of one taken away since: they did the work
+    then = Blocks(con, _areas(con))
     bills = [r for r in _lines(con, first, last) if r["kind"] == "expense" and r["category"] == "Labour"]
     from_register = {r.get("work_uid") for r in bills if r.get("work_uid")}
     other_bills = [r for r in bills if not r.get("work_uid")]
@@ -411,13 +441,13 @@ def labour(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Dict
                     x["unpaid"] += (d.get("wage") or 0) / len(ks)
         return [{"name": k, **{kk: round(vv, 2) for kk, vv in v.items()}} for k, v in sorted(t.items(), key=lambda kv: -kv[1]["cost"])]
 
-    who = lambda d: (people.get(d.get("worker_uid") or "") or {}).get("name") or d.get("person")  # noqa: E731
+    who = lambda d: names.get(d.get("worker_uid") or "") or d.get("person")  # noqa: E731
     gender = lambda d: GENDERS.get(((people.get(d.get("worker_uid") or "") or {}).get("attrs") or {}).get("gender") or "")  # noqa: E731
     media = _book.media_of(con, [d["uid"] for d in days])
     for d in days:
         d["who"] = who(d)
         d["media"] = media.get(d["uid"], [])
-        d["areas"] = [n for n in ((ar.get(u) or {}).get("name") for u in _book.work_areas(d)) if n]
+        d["areas"] = [then.name(u) for u in then.now(_book.work_areas(d))]
         d["area"] = ", ".join(d["areas"]) or None
     # which bar of "Where the labour went" each day is in, named as the bars are: a click on a bar shows its days
     for d in days:
@@ -804,6 +834,7 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
     t = _today(today, con)
     lines = _lines(con, first, last)
     ar = _areas(con)
+    then = Blocks(con, ar)
     lots = _book.rows(con, "harvest_lots", "day BETWEEN ? AND ?", (first or "", last))
     crop_of_sale = {c.lower(): c for c in {l["crop"] for l in lots}}
     # Common costs are shared over ONE level of blocks, so outlines drawn inside others (groves inside a plot) are
@@ -837,10 +868,10 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
             capital += v
             continue
         # work on several blocks is shared equally between them, as Work and labour shows it
-        areas, crop = r.get("areas") or ([r["area_uid"]] if r.get("area_uid") else []), r.get("crop")
+        areas, crop = then.now(r.get("areas") or ([r["area_uid"]] if r.get("area_uid") else [])), r.get("crop")
         if r["kind"] == "sale" and not crop:
             crop = crop_of_sale.get((r["category"] or "").lower()) or crop_of_sale.get((r["what"] or "").lower()) or r["category"]
-        targets = [(by_block.setdefault(a, blank((ar.get(a) or {}).get("name") or "?")), v / len(areas)) for a in areas]
+        targets = [(by_block.setdefault(a, blank(then.name(a))), v / len(areas)) for a in areas]
         if crop:
             targets.append((by_crop.setdefault(crop, blank(crop)), v))
         if r["kind"] == "sale":
@@ -853,7 +884,8 @@ def profit(con: sqlite3.Connection, first: str = "", last: str = "9999", spread:
                 x["labour" if r["category"] == "Labour" else "direct"] += part
     for l in lots:
         if l.get("area_uid"):
-            by_block.setdefault(l["area_uid"], blank((ar.get(l["area_uid"]) or {}).get("name") or "?"))["kg"] += l.get("weight_kg") or 0
+            at = then.now([l["area_uid"]])[0]
+            by_block.setdefault(at, blank(then.name(at)))["kg"] += l.get("weight_kg") or 0
         by_crop.setdefault(l["crop"], blank(l["crop"]))["kg"] += l.get("weight_kg") or 0
     pool = shared + depreciation
     if spread and block_ha:

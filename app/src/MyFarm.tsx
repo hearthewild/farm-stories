@@ -3,7 +3,7 @@
 // farm has done for nature. Same cards, order and words as the website, so both read alike.
 // Wording: "measured progress towards", never a certificate; "evidence towards", never "meets".
 import { useEffect, useState } from 'react'
-import { getBiodiversity, getNature, getPeriod, getWeb, type BioMeter, type FarmWeb, type Settings } from './farm'
+import { getBiodiversity, getNature, getWeb, workYear, type BioMeter, type FarmWeb, type Settings } from './farm'
 import { WebOfLife } from './WebOfLife'
 import { BiodiversityTab, Gauge } from './Biodiversity'
 import { RangePicker, preset, rangeWords, type Range } from './RangePicker'
@@ -11,7 +11,7 @@ import { FarmInvoice, LongTermBill, Pollinators } from './Invoice'
 import { FarmStation } from './Station'
 import { Awake, MiniForest, PestPatrol, Raiders, Visitors, WhoWorks, useHelpers } from './Helpers'
 import type { NatureOverview, Period, Target, Trend } from './types'
-import { localDay, nextDay } from './lib/day'
+import { localDay } from './lib/day'
 
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -40,12 +40,11 @@ export function MyFarm({ settings, live, go }: { settings: Settings; live: boole
   const [bio, setBio] = useState<BioMeter | null>(null)
   const [range, setRange] = useState<Range>(() => preset('30'))
   const h = useHelpers(settings, live, range)
-  const year = new Date().getFullYear()
+  const [year, setYear] = useState(() => new Date().getFullYear())
   useEffect(() => {
     if (!live || tab !== 'invoice') return
-    const today = localDay()
-    getPeriod(settings, `${year}-01-01`, nextDay(today)).then((x) => { setYr(x); setYrErr('') }).catch((e: Error) => setYrErr(e.message))   // today included
-  }, [settings, live, tab, year])
+    workYear(settings).then((x) => { setYear(x.year); setYr(x.period); setYrErr('') }).catch((e: Error) => setYrErr(e.message))
+  }, [settings, live, tab])
   useEffect(() => {
     if (!live) return
     getNature(settings).then((x) => { setN(x); setErr('') }).catch((e: Error) => setErr(e.message))
@@ -100,7 +99,7 @@ export function MyFarm({ settings, live, go }: { settings: Settings; live: boole
       {tab === 'web' && (web ? <WebOfLife web={web} /> : <p className={webErr ? 'err' : 'hint'}>{webErr || 'Drawing the web…'}</p>)}
       {tab === 'invoice' && (yr ? <>
         <FarmInvoice p={yr} year={year} settings={settings} />
-        <Pollinators p={yr} />
+        <Pollinators p={yr} year={year} />
         <p className="fcard inv-books hint">The money on this invoice comes from your bills of the last 12 months, and your farm facts: acres, sprays, main crop. <button className="link" onClick={() => go('money')}>See and change them in Money and bills →</button></p>
         <LongTermBill settings={settings} />
       </> : <p className={yrErr ? 'err' : 'hint'}>{yrErr || 'Adding up the year…'}</p>)}

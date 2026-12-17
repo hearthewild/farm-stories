@@ -16,6 +16,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from . import changes as _changes
+from . import counts as _counts
 from . import journal as _j
 from . import plantdb as _db
 from .gpkg import blob_to_geojson
@@ -281,7 +282,8 @@ def edit(con: sqlite3.Connection, uid: str, body: Dict[str, Any], device: str = 
             new["status"] = st
             changes["status"] = [old["status"], st]
             if st in ("dead", "removed") and not (new.get("ended_on") or old["ended_on"]):
-                new["ended_on"] = dt.date.today().isoformat()
+                # the farm's own day when it was said: a server's clock is in UTC, and the word may have waited for it
+                new["ended_on"] = _counts.local_day(_counts.said_at(body), _counts.tz_minutes(con))
                 changes["ended_on"] = [old["ended_on"], new["ended_on"]]
             if st in ("alive", "planned") and (new.get("ended_on") or old["ended_on"]) and "ended_on" not in body:
                 new["ended_on"] = None

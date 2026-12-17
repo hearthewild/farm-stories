@@ -23,3 +23,9 @@ export function readMoney(typed: string): number | null {
   const t = bare(typed)
   return /^[1-9]\d{0,2}\.\d{3}$/.test(t) ? parseFloat(t.replace('.', '')) : readNumber(typed)
 }
+
+/** A pairing code as the farm keeps it, 1234-5678-9012, however it was typed: no dashes, spaces, another script's digits. */
+export function pairingCode(typed: string): string {
+  const d = plainDigits(typed).replace(/[\s\u2010-\u2015-]/g, '')
+  return /^\d{12}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 8)}-${d.slice(8)}` : typed.trim()
+}

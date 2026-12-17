@@ -240,14 +240,37 @@ export function farmSize(db: FarmDb): { money: number; work: number; harvests: n
 }
 export const isBare = (s: ReturnType<typeof farmSize>) => !s.money && !s.work && !s.harvests && !s.plants && !s.map
 
+/** What the computer says about its farm (/sync/hello); an older one says only the name. */
+export type Hello = { farm: string; farm_id?: string; restored?: { id: string; made?: string | null } }
+/** Is it the farm this phone knew? `kept` is what it last heard: the farm's own id (a farm has the same name on a new
+ *  computer, but not the same id) and which restored backup it was ('-': none). 'back': the same farm, from an older copy. */
+export function whichFarm(hello: Hello, kept: { id: string | null; back: string | null; name: string | null }): 'same' | 'back' | 'other' {
+  if (kept.id && hello.farm_id) {
+    if (kept.id !== hello.farm_id) return 'other'
+    return kept.back && kept.back !== (hello.restored?.id ?? '-') ? 'back' : 'same'
+  }
+  return kept.name && kept.name !== hello.farm ? 'other' : 'same'
+}
+
+/** The diary, when the computer's farm may not be the one it last went to. 'send': all of it goes to this farm once more
+ *  (the same farm on a new computer, or the owner said in Lite that the two are one). 'stay': another farm, so the pages
+ *  that went elsewhere stay on the phone and go nowhere. */
+export function diaryGoes(hello: Hello, last: { id?: string; name: string } | null, join: Join): 'same' | 'send' | 'stay' {
+  if (!last) return 'same'
+  const ids = last.id && hello.farm_id
+  if (ids ? last.id === hello.farm_id : last.name === hello.farm) return 'same'
+  return last.name === hello.farm || join === 'share' ? 'send' : 'stay'
+}
+
 export type Join = 'start' | 'share' | 'join' | 'ask' | 'apart'
 /** What a sync does with the phone's farm and this computer's.
  *  start: no farm on the phone yet, so it starts as the computer's.  share: they are the same farm.
  *  join: the phone's farm is bare (a name, nothing in it): it becomes the computer's without asking.
  *  ask: two farms, and nothing chosen.  apart: the owner chose to keep them apart from this computer's farm. */
-export function joinOf(x: { hasFarm: boolean; bare: boolean; computer: string; joined: string | null; apart: string | null }): Join {
+export function joinOf(x: { hasFarm: boolean; bare: boolean; computer: string; joined: string | null; apart: string | null; id?: string; joinedId?: string | null }): Join {
   if (!x.hasFarm) return 'start'
-  if (x.joined === x.computer) return 'share'
+  // the same name on both is not enough: another computer may keep another farm under it
+  if (x.joined === x.computer && !(x.id && x.joinedId && x.id !== x.joinedId)) return 'share'
   if (x.apart === x.computer) return 'apart'
   return x.bare ? 'join' : 'ask'
 }

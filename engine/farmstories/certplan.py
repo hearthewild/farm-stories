@@ -205,7 +205,7 @@ def on_done(con: sqlite3.Connection, task: Dict[str, Any], undo: bool) -> None:
     else:
         uid = str(_ids.uuid4())
         # midday on the farm's own day: ticked before 05:30 in India, the UTC date is still yesterday
-        at = "%sT12:00:00%s" % (_c.local_day(now, _c.tz_minutes(con)), _c.offset_text(con))
+        at = "%sT12:00:00%s" % (_c.local_day(task.get("done_at") or now, _c.tz_minutes(con)), _c.offset_text(con))
         what = (cp or {}).get("option_title")
         con.execute("INSERT INTO events (uid, created_at, updated_at, device_uid, at, kind, subject_type, subject_uid, notes, origin, attrs) "
                     "VALUES (?,?,?,?,?,?,?,?,?, 'manual', ?)",

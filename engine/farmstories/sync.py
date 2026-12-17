@@ -255,6 +255,12 @@ def _set_farm_numbers(con, body: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("%s is not a farm number" % k)
         cur[k] = v
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('farm_numbers', ?)", (json.dumps(cur),))
+    # Which ones the farmer typed: a price that happens to be the starter's is then still theirs (expenses.farm_costs).
+    # An app up to 0.9.9 sends every number at once, the starters among them, so that says nothing.
+    if not set(NUMBER_KEYS) <= set(body):
+        r = con.execute("SELECT value FROM farm_meta WHERE key='farm_numbers_typed'").fetchone()
+        mine = sorted(set(json.loads(r[0]) if r else []) | set(body))
+        con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('farm_numbers_typed', ?)", (json.dumps(mine),))
     con.commit()
     return cur
 from . import station as _station
@@ -485,6 +491,31 @@ class FarmSync:
                 con.close()
         except sqlite3.Error:
             pass
+
+    def farm_mark(self) -> Dict[str, Any]:
+        """Which farm this is, whatever its name (a word made from when and where it was begun), and which restored
+        backup: a phone must not take another farm of the same name, or an older copy, for the one it knows."""
+        con = sqlite3.connect(self.farm_path, timeout=30)
+        try:
+            m = dict(con.execute("SELECT key, value FROM farm_meta WHERE key IN ('created_at', 'created_by_device', 'restored')"))
+        except sqlite3.Error:
+            return {}
+        finally:
+            con.close()
+        out: Dict[str, Any] = {}
+        if m.get("created_at"):
+            out["farm_id"] = hashlib.sha256(("%s|%s" % (m["created_at"], m.get("created_by_device"))).encode()).hexdigest()[:16]
+        try:
+            back = json.loads(m.get("restored") or "{}")
+        except ValueError:
+            back = {}
+        if back.get("id"):
+            try:            # the backup's clock was this computer's; phones compare it with theirs
+                made = _dt.datetime.fromisoformat(str(back.get("made"))).astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                made = None
+            out["restored"] = {"id": back["id"], "made": made}
+        return out
 
     def farm_name(self) -> str:
         con = self._con()
@@ -1358,6 +1389,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
     No background jobs run on it: they run where the farm lives."""
     sync = FarmSync(farm_path)
     ccode = "" if copy else _hc.computer_code(farm_path)
+    codes = sync.codes = {"pairing": code, "computer": ccode}   # what opens this farm; new ones may come with the farm (homecopy.py)
     fails: "collections.deque[float]" = collections.deque()   # when wrong codes came, for the lock-out (_authed)
     fails_mu = threading.Lock()
     big = threading.BoundedSemaphore(1)                         # one big upload in memory at a time (_body)   # the farm-moving routes take only this (homecopy.py)
@@ -1586,9 +1618,9 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if locked:
                 self._send(429, {"error": "Too many wrong pairing codes just now. Wait a minute and try again."})
                 return False
-            given = self.headers.get("X-Farm-Code", "").encode()
-            self.is_computer = bool(ccode) and hmac.compare_digest(given, ccode.encode())
-            if self.is_computer or hmac.compare_digest(given, code.encode()):
+            given = plain_code(self.headers.get("X-Farm-Code")).encode()
+            self.is_computer = bool(codes["computer"]) and hmac.compare_digest(given, codes["computer"].encode())
+            if self.is_computer or hmac.compare_digest(given, codes["pairing"].encode()):
                 try:  # the "Where is my farm" list: which phones and computers have synced, and where
                     h = self.headers
                     name, kind = unquote(str(h.get("X-Device-Name") or "")) or None, h.get("X-Device-Kind")
@@ -1643,7 +1675,7 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
 
         def do_GET(self) -> None:
             if self.path == "/sync/hello":
-                return self._send(200, {"app": "Farm Stories", "farm": sync.farm_name(), "engine": _version, "same_ids": 1})
+                return self._send(200, {"app": "Farm Stories", "farm": sync.farm_name(), "engine": _version, "same_ids": 1, **sync.farm_mark()})
             if _whatsapp.handle_open_get(sync, self):   # Meta's webhook check: its verify token, not a pairing code
                 return
             if self.path == "/station/upload/state":
@@ -1668,13 +1700,15 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
             if url.path == "/sync/computer-code":   # for Settings on this computer's own screen only
                 if not self._here() or copy:
                     return self._send(403, {"error": "only on the farm's own computer"})
-                return self._send(200, {"computer_code": ccode})
+                return self._send(200, {"computer_code": codes["computer"]})
             if url.path == "/sync/status":  # where the farm is, its last backup, and the devices that have synced
                 con = sqlite3.connect(sync.farm_path, timeout=30)
                 try:
                     st = _devices.status(con, sync.farm_path, remote or copy)
                     st["roles"] = _roles.get(con)          # who may see what (roles.py)
                     st["my_role"] = self._role()
+                    if not remote and not copy and _hc._sending_note(sync):
+                        st["unsettled"] = True     # sent to the server, and its last answer never came (homecopy.py)
                     st["waiting_ok"] = _approvals.waiting_count(con) if st["my_role"] != "worker" else 0
                     return self._send(200, st)
                 finally:
@@ -1843,8 +1877,8 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
         """A saving request records what it changes, so it can be undone (Recent changes)."""
         def run(self: Any) -> None:
             path = self.path.split("?", 1)[0]
-            given = str(self.headers.get("X-Farm-Code", "")).encode()
-            if not copy and (hmac.compare_digest(given, code.encode()) or (ccode and hmac.compare_digest(given, ccode.encode()))):
+            given = plain_code(self.headers.get("X-Farm-Code")).encode()
+            if not copy and (hmac.compare_digest(given, codes["pairing"].encode()) or (codes["computer"] and hmac.compare_digest(given, codes["computer"].encode()))):
                 if _hc.write_refused(sync, self, remote):   # the farm's home is elsewhere just now
                     return
                 rid = str(self.headers.get("X-Outbox-Id") or "")[:80]
@@ -1914,6 +1948,12 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
     srv = FarmServer((host, port), Handler)
     srv.farm_sync = sync  # type: ignore[attr-defined]  - closed with the server
     return srv
+
+
+def plain_code(given: Optional[str]) -> str:
+    """A pairing code as it is kept, 1234-5678-9012, however it was typed: without the dashes, or with spaces."""
+    s = re.sub(r"[\s-]", "", given or "")
+    return "%s-%s-%s" % (s[:4], s[4:8], s[8:]) if re.fullmatch(r"[0-9]{12}", s) else given or ""
 
 
 def new_code() -> str:

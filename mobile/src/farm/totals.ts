@@ -2,7 +2,7 @@
 // numbers as the computer's Money, Labour and Harvests pages (engine/farmstories/phonefarm.simple_totals), checked by
 // mobile/tests/farm.test.ts against the engine's answers for the same records.
 import { baseCurrency, type FarmDb, type Val } from './store.ts'
-import { round, rows } from './records.ts'
+import { round, rows, workerNames } from './records.ts'
 
 type Line = { day: string; kind: 'expense' | 'sale'; amount: number; currency: string; category: string | null; attrs: string }
 export type Tally = { name: string; days: number; cost: number; unpaid: number }
@@ -64,8 +64,8 @@ export function simpleTotals(db: FarmDb, first = '', last = '9999'): SimpleTotal
   }
   // ---- work (farmwork.labour)
   const days = rows(db, 'work_days', 'day BETWEEN ? AND ?', [first || '', last] as Val[])
-  const people = new Map(rows(db, 'workers').map((w) => [w.uid, w]))
-  const who = (d: Record<string, unknown>) => (people.get(String(d.worker_uid ?? ''))?.name as string | undefined) || (d.person as string | null) || null
+  const names = workerNames(db)
+  const who = (d: Record<string, unknown>) => names.get(String(d.worker_uid ?? '')) || (d.person as string | null) || null
   const n = (d: Record<string, unknown>) => Number(d.days || (Number(d.hours || 0) / 8))
   const tally = (key: (d: Record<string, unknown>) => string | null): Tally[] => {
     const t = new Map<string, { days: number; cost: number; unpaid: number }>()

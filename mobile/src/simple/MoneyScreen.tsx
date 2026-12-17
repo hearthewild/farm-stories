@@ -8,7 +8,7 @@ import { dayName, money, moneyOf, useT } from '../i18n/index.ts'
 import { ExcelButton } from './ExcelButton'
 import { catName, lineName } from '../i18n/names'
 import { EXPENSE_CATEGORIES, SALE_CATEGORIES } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, Title, useFarmTick, useLook, useMonth, YearMonths, SheetScroll, askLeave } from './bits'
 import { addMoney, dropMoney, moneyLines, totals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -23,7 +23,7 @@ export function MoneyScreen() {
   const { c } = useLook()
   const t = useT()
   useFarmTick()
-  const [month, setMonth] = useState(today().slice(0, 7))
+  const [month, setMonth] = useMonth()
   const [adding, setAdding] = useState<null | 'expense' | 'sale'>(null)
   const [first, last] = monthSpan(month)
   const tot = totals(first, last).money

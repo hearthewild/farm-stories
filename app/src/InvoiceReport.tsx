@@ -65,7 +65,9 @@ const UNPRICED: [string, string, string][] = [
 
 export function InvoiceReport({ data, settings }: { data: FarmData; settings: Settings }) {
   const thisYear = new Date().getFullYear()
-  const [year, setYear] = useState(thisYear)
+  const january = new Date().getMonth() === 0
+  const [year, setYear] = useState(january ? thisYear - 1 : thisYear)      // in January: the year just finished
+  const picked = useRef(!january)
   const [showName, setShowName] = useState(false)
   const [p, setP] = useState<Period | null>(null)
   const [h, setH] = useState<Helpers | null>(null)
@@ -81,7 +83,11 @@ export function InvoiceReport({ data, settings }: { data: FarmData; settings: Se
     let on = true
     if (shownYear.current !== year) { setP(null); setH(null); setErr(''); setHErr('') }     // asked again for the same year: what is shown stays
     shownYear.current = year
-    getPeriod(settings, from, to).then((x) => { if (on) { setP(x); setErr('') } }).catch((e: Error) => on && setErr(e.message))
+    getPeriod(settings, from, to).then((x) => {
+      if (!on) return
+      if (!picked.current && !(x.kinds ?? x.species.length)) { picked.current = true; setYear(thisYear); return }     // nothing recorded last year
+      setP(x); setErr('')
+    }).catch((e: Error) => on && setErr(e.message))
     getHelpers(settings, from, to).then((x) => { if (on) { setH(x); setHErr('') } }).catch((e: Error) => on && setHErr(e.message))
     return () => { on = false }
   }, [settings, year, thisYear])
@@ -96,7 +102,7 @@ export function InvoiceReport({ data, settings }: { data: FarmData; settings: Se
     <>
       <section className="report-controls no-print rp-opts">
         <div className="custom">
-          <label>Year <select value={year} onChange={(e) => setYear(+e.target.value)}>{[thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+          <label>Year <select value={year} onChange={(e) => { picked.current = true; setYear(+e.target.value) }}>{[thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
           <label className="check"><input type="checkbox" checked={showName} onChange={(e) => setShowName(e.target.checked)} /> Show the farm's name</label>
           <button className="solid" onClick={printPage}>Save as PDF</button>
         </div>

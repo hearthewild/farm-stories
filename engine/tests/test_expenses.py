@@ -27,6 +27,18 @@ class ExpensesTest(unittest.TestCase):
         self.assertEqual(out["by_category"][0]["category"], "Manure and compost")
         self.assertIn("urea: synthetic nitrogen fertiliser", expenses.csv_text(self.con))
 
+    def test_a_typed_price_the_same_as_the_rupee_starter_is_still_the_farmers(self):
+        from farmstories import currency, sync
+        currency.save_settings(self.con, {"base": "KES"})
+        sync._set_farm_numbers(self.con, dict({k: 1 for k in sync.NUMBER_KEYS}, wage=500, upkeep=50))     # an older app: all at once
+        c = expenses.farm_costs(self.con, "2026-12-09")
+        self.assertEqual((c["costs"]["wage"]["value"], c["facts"]["upkeep"]), (0, 0))
+        sync._set_farm_numbers(self.con, {"wage": 500})
+        sync._set_farm_numbers(self.con, {"upkeep": 50})
+        c = expenses.farm_costs(self.con, "2026-12-09")
+        self.assertEqual((c["costs"]["wage"]["value"], c["costs"]["wage"]["from"]), (500, "typed"))
+        self.assertEqual((c["facts"]["upkeep"], "upkeep" in c["typed"]), (50, True))
+
     def test_farm_costs_from_bills(self):
         import json
         self.con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('farm_numbers', ?)", (json.dumps({"acres": 2, "sprays": 4}),))

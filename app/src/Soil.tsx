@@ -2,7 +2,7 @@
 // high, with how each moved since the last test of the same place. New reports are typed in (or read in from Farm
 // papers) and the report itself can be attached.
 import { useState } from 'react'
-import { changeBook, uploadDoc, type Settings } from './farm'
+import { changeBook, uploadDoc, type Settings, type BookRow } from './farm'
 import { Feeding, WaterTests, WhatToGrow } from './SoilAdvice'
 import { DocChips, niceDay, RecordForm, removeRecord, today, usePlaces, useWork, type Field } from './Register'
 
@@ -47,26 +47,26 @@ function SoilTests({ settings }: { settings: Settings }) {
     ...S.params.map((p) => ({ key: p.key, label: `${p.label}${p.unit ? ` (${p.unit === 'kg/acre' ? 'kg' : p.unit})` : ''}`, type: 'number', step: 'any', attr: !COLS.includes(p.key) } as Field)),
     { key: 'notes', label: 'Notes', type: 'notes', attr: true },
   ]
+  const keepReport = async (r: BookRow) => {
+    if (!file) return
+    try { const d = await uploadDoc(settings, file, { kind: 'soil_report', day: String(r.day ?? ''), title: `Soil test ${String(r.day ?? '')}` }); await changeBook(settings, 'soil_tests', r.uid, { doc_uid: d.uid }) } catch (e) { setUpErr(`The soil test is saved, but the report couldn’t be added: ${(e as Error).message}. Choose Edit on the test to add it again.`) }
+  }
   const edit = (t: Test) => {
     // N, P and K as the report gives them: its own ranges are kept in the same unit
     const v: Record<string, number | null> = { ...Object.fromEntries(t.values.map((x) => [x.key, x.value])), ...t.npk }
-    setFile(null); setUpErr('')
+    setUpErr('')
     setForm({ uid: t.uid, day: t.day, sample: t.sample, area_uid: t.area_uid, doc_uid: t.doc_uid, ...Object.fromEntries(COLS.map((k) => [k, v[k] ?? null])),
       attrs: { lab: t.lab, report_no: t.report_no, collected_on: t.collected_on, notes: t.notes, npk_unit: t.npk_unit, texture: t.texture, depth_cm: t.depth_cm,
         ...Object.fromEntries(Object.entries(v).filter(([k]) => !COLS.includes(k))) } })
   }
   return (
     <>
-      <div className="row no-print soil-actions"><button className="primary" onClick={() => { setFile(null); setUpErr(''); setForm({ day: today(), attrs: { npk_unit: 'kg/acre' } }) }}>Add a soil test</button></div>
+      <div className="row no-print soil-actions"><button className="primary" onClick={() => { setUpErr(''); setForm({ day: today(), attrs: { npk_unit: 'kg/acre' } }) }}>Add a soil test</button></div>
       {upErr && <p className="err" onClick={() => setUpErr('')}>{upErr}</p>}
       {form && <RecordForm settings={settings} kind="soil_tests" fields={fields} places={places} start={form} title={form.uid ? 'Change the soil test' : 'A soil test report'}
         extra={() => <label className="mf-file">The report itself (PDF, photo or spreadsheet, optional)<input type="file" accept="application/pdf,image/*,.xlsx,.xls,.csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
-        onDone={async (r) => {
-          if (file) {
-            try { const d = await uploadDoc(settings, file, { kind: 'soil_report', day: String(r.day ?? ''), title: `Soil test ${String(r.day ?? '')}` }); await changeBook(settings, 'soil_tests', r.uid, { doc_uid: d.uid }) } catch (e) { setUpErr(`The soil test is saved, but the report couldn’t be added: ${(e as Error).message}. Choose Edit on the test to add it again.`) }
-          }
-          setFile(null); setForm(null); load()
-        }} onCancel={() => { setForm(null); setFile(null) }} />}
+        hasFile={!!file} onMoved={async (r) => { if (r) await keepReport(r); setFile(null) }}
+        onDone={async (r) => { await keepReport(r); setFile(null); setForm(null); load() }} onCancel={() => { setForm(null); setFile(null) }} />}
       {S.tests.length === 0 && <section className="fcard empty-state"><p className="serif">No soil tests yet.</p><p className="hint">Type in a lab report's values (or read one in from Farm papers). Each value is checked against the normal range, and later tests show how the soil changed.</p></section>}
       {S.tests.map((t) => (
         <section key={t.uid} className="fcard soil-test">

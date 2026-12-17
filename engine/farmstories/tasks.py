@@ -270,7 +270,8 @@ def change(con: sqlite3.Connection, uid: str, body: Dict[str, Any]) -> Dict[str,
     return one(con, uid)
 
 
-def done(con: sqlite3.Connection, uid: str, undo: bool = False, today: Optional[dt.date] = None) -> Dict[str, Any]:
+def done(con: sqlite3.Connection, uid: str, undo: bool = False, today: Optional[dt.date] = None,
+         body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Tick a task off. A repeating task comes back on its next date (that is a new row, so the history stays)."""
     t, now = one(con, uid), _now()
     if undo:
@@ -286,7 +287,8 @@ def done(con: sqlite3.Connection, uid: str, undo: bool = False, today: Optional[
     if t["status"] == "done":          # ticked again (a phone sending what got through last time): nothing more to do
         nx = t["attrs"].get("next_uid")
         return {"task": t, "next": one(con, nx) if nx else None}
-    con.execute("UPDATE tasks SET status='done', done_at=?, updated_at=? WHERE uid=?", (now, now, uid))
+    con.execute("UPDATE tasks SET status='done', done_at=?, updated_at=? WHERE uid=?",
+                (_counts.said_at(body or {}, t.get("created_at")), now, uid))
     nxt = None
     if t["repeat"]:
         base = t["due"] or _today(con, today).isoformat()

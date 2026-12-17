@@ -5,6 +5,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useT } from '../i18n/index.ts'
 import { usePalette } from '../theme'
 import { farmPending } from '../farm/phone'
+import { pairingCode } from '../lib/number.ts'
 import { diaryPending, recordsPending, getSetting, mapPending, pendingCount, setSetting, unsentTicks } from '../db'
 import { countWords, keepLast, lastWords, runSync, waiting } from '../lib/live'
 import { appStyles } from '../ui/styles'
@@ -30,11 +31,11 @@ export function SyncScreen() {
     if (!address.trim() || !code.trim()) return Alert.alert(t('sync_need_both'))
     const at = address.trim()
     setSetting('laptop_address', at)
-    setSetting('pairing_code', code.trim())
+    setSetting('pairing_code', pairingCode(code))
     setBusy(true)
     setDone(false)
     try {
-      const r = await runSync(at, code.trim(), setStatus)
+      const r = await runSync(at, pairingCode(code), setStatus)
       keepLast(r, address)
       setStatus(null)
       setDone(true)
@@ -59,7 +60,7 @@ export function SyncScreen() {
       <TextInput style={s.input} value={address} returnKeyType="next" onChangeText={setAddress} onEndEditing={() => { if (address.trim()) setSetting('laptop_address', address.trim()) }} autoCapitalize="none"
         autoCorrect={false} keyboardType="url" placeholder="http://192.168.1.20:8787" />
       <Text style={s.label}>{t('sync_code')}</Text>
-      <TextInput style={s.input} value={code} onChangeText={setCode} onEndEditing={() => { if (code.trim()) setSetting('pairing_code', code.trim()) }} autoCapitalize="none"
+      <TextInput style={s.input} value={code} onChangeText={setCode} onEndEditing={() => { if (code.trim()) setSetting('pairing_code', pairingCode(code)) }} autoCapitalize="none"
         autoCorrect={false} keyboardType="numbers-and-punctuation" placeholder="1234-5678-9012"
         returnKeyType="go" onSubmitEditing={() => { if (!busy) run() }} />
       {done ? <>

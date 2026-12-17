@@ -240,7 +240,13 @@ computer after the move: write them down and enter them again, then let them go.
 
 **A farm restored from a backup** takes changes again, also when it lived on a server when the backup was made. The app and
 `snapshot get` then warn that the farm may still be in use there: two farms that both go on can't be joined later. Phones
-notice the restored farm and send it once more what the backup is too old for.
+notice the restored farm and send it once more what the backup is too old for: money, work, harvests, notes, diary pages,
+photos they still have, plants and shapes. (Phones and the computer both need the version after 0.9.10 for all of it.)
+
+**If the connection is lost while the farm moves**, nothing is sent twice and no farm is lost. Where is my farm says that
+it isn't sure the farm arrived, and offers **Send it again**; or, when the server will not come back, **The server is gone:
+keep the farm here…**. Until you choose, nothing can be saved here, so the
+farm can't go on in two places.
 
 **Working on the copy.** While the server is the home, the desktop makes your changes on its own copy at once and
 sends them behind the scenes (it needs the server to run the same version: the server and the copy then make the same

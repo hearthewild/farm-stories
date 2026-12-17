@@ -25,6 +25,14 @@ class AnimalsTest(unittest.TestCase):
         return book.add(self.con, "animal_groups", {"name": "Pond fish", "kind": "fish", "started_on": "2026-04-02",
                                                     "started_count": 100, "home_area_uid": "pond", **kw})
 
+    def test_a_sale_whose_animals_were_undone_can_be_put_right_in_money(self):
+        g = self.fish()
+        e = book.add(self.con, "animal_events", {"day": "2026-08-01", "group_uid": g["uid"], "what": "sold", "count": 3, "amount": 900})
+        bill = lambda: next(l for l in expenses.lines(self.con)["lines"] if l.get("animal_event_uid") == e["uid"])  # noqa: E731
+        self.assertEqual(bill()["made_by"], "Animals")
+        self.con.execute("UPDATE animal_groups SET deleted_at='x' WHERE uid=?", (g["uid"],))
+        self.assertIsNone(bill()["made_by"])          # Animals no longer shows it: Money may change it
+
     def test_head_count_losses_and_feed(self):
         g = self.fish()
         feed = book.add(self.con, "stock_items", {"name": "Fish pellets 1 mm", "unit": "kg"})

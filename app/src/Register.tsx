@@ -2,7 +2,7 @@
 // forms offer (blocks, crops, people, pumps), a year picker and a paper viewer. The pages (machines, harvests, work,
 // stock, nursery, watering, budget) are built from these.
 import { saveAndSay } from './lib/PictureMenu'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ask, choose } from './lib/ask'
 import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
 import { formBody } from './lib/formBody'
@@ -164,16 +164,20 @@ function PlantsPick({ v, set, places, all, setAll }: { v: string[]; set: (v: unk
   )
 }
 
-export function RecordForm({ settings, kind, fields, places: given, start, title, onDone, onCancel, extra }: {
-  settings: Settings; kind: BookKind; fields: Field[]; places: Places | null; start: BookRow | Record<string, unknown>; title?: string
+export function RecordForm({ settings, kind, fields: asked, places: given, start, title, onDone, onCancel, extra, hasFile = false, onMoved }: {
+  settings: Settings; kind: BookKind; fields: Field[] | ((d: Record<string, unknown>) => Field[]); places: Places | null; start: BookRow | Record<string, unknown>; title?: string
   onDone: (r: BookRow) => void; onCancel: () => void; extra?: (d: Record<string, unknown>, set: (p: Record<string, unknown>) => void) => ReactNode
+  /** A photo or file chosen in `extra` and not sent yet, and what to do with it when the form goes on to another row:
+   *  send it with the row just saved (`was` as it stood in the form), or drop it (no row). Never carry it to the next. */
+  hasFile?: boolean; onMoved?: (saved: BookRow | null, was: Record<string, unknown>) => void | Promise<void>
 }) {
+  const fieldsOf = (v: Record<string, unknown>) => (typeof asked === 'function' ? asked(v) : asked)
   // the farm's plants, people and places as they are now: a plant named or a person added a moment ago is in the form
   const [opened] = useState(() => Date.now())
   const places = usePlaces(settings, opened) ?? given
   const init = (st: Record<string, unknown>) => {
     const a = (st.attrs ?? {}) as Record<string, unknown>
-    return { ...st, ...Object.fromEntries(fields.filter((f) => f.attr).map((f) => [f.key, a[f.key] ?? null])) }
+    return { ...st, ...Object.fromEntries(fieldsOf(st).filter((f) => f.attr).map((f) => [f.key, a[f.key] ?? null])) }
   }
   // the row on show: Edit on another row (or "+ A day" with the form open) hands a new `start`, and the form moves to
   // it. It used to keep the first row's values under the new row's uid, so Save wrote them over the other row.
@@ -183,12 +187,13 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (p: Record<string, unknown>) => setD((x) => ({ ...x, ...p }))
-  const bodyOf = (v: Record<string, unknown>) => formBody(fields, v)
+  const bodyOf = (v: Record<string, unknown>) => formBody(fieldsOf(v), v)
+  const [moves, setMoves] = useState(0)
   const saveOf = (row: Record<string, unknown>, v: Record<string, unknown>) => {
     const uid = row.uid as string | undefined
     return uid ? changeBook(settings, kind, uid, bodyOf(v)) : addBook(settings, kind, bodyOf(v))
   }
-  const dirty = JSON.stringify(d) !== JSON.stringify(base)
+  const dirty = hasFile || JSON.stringify(d) !== JSON.stringify(base)
   useEffect(() => {
     if (start === shown) return
     let live = true
@@ -196,10 +201,10 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
       const said = dirty ? await choose(`You changed ${shown.uid ? 'the one you were editing' : 'the new one'} and haven\u2019t saved it. Save it before opening this one?`, 'Save it', 'Don\u2019t save') : 'no'
       if (said == null) return     // closed the card: stay on the one being edited
       if (said === 'yes') {
-        try { await saveOf(shown, d); window.dispatchEvent(new Event(BOOK_SAVED)) } catch (x) { if (live) setErr(`Not saved: ${(x as Error).message}`); return }
-      }
+        try { const r = await saveOf(shown, d); await onMoved?.(r, shown); window.dispatchEvent(new Event(BOOK_SAVED)) } catch (x) { if (live) setErr(`Not saved: ${(x as Error).message}`); return }
+      } else await onMoved?.(null, shown)
       if (!live) return
-      setErr(''); setShown(start); setD(init(start)); setBase(init(start))
+      setMoves((n) => n + 1); setErr(''); setShown(start); setD(init(start)); setBase(init(start))
     })()
     return () => { live = false }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,7 +220,7 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
     }}>
       {title && <h3 className="serif">{title}</h3>}
       <div className="mf-grid">
-        {fields.map((f) => (
+        {fieldsOf(d).map((f) => (
           <label key={f.key} className={`${f.wide || f.type === 'notes' ? 'wide' : ''} ${f.type === 'bool' ? 'check' : ''}`}>{f.label}
             {f.type === 'notes' ? <textarea rows={2} value={String(d[f.key] ?? '')} onChange={(e) => set({ [f.key]: e.target.value || null })} />
               : <Choice f={f} v={d[f.key]} set={(v) => set({ [f.key]: v, ...(f.clears && v != null ? { [f.clears]: null } : {}) })} places={places} all={d} setAll={set} />}
@@ -223,7 +228,7 @@ export function RecordForm({ settings, kind, fields, places: given, start, title
           </label>
         ))}
       </div>
-      {extra?.(d, set)}
+      <Fragment key={moves}>{extra?.(d, set)}</Fragment>{/* afresh for another row: the box would still show the last file */}
       {err && <p className="err">{err}</p>}
       <div className="mf-actions">
         <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : shown.uid ? 'Save changes' : 'Add it'}</button>

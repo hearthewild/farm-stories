@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { plainDigits, readMoney, readNumber } from '../src/lib/number.ts'
+import { pairingCode, plainDigits, readMoney, readNumber } from '../src/lib/number.ts'
 
 test('numbers as people type them', () => {
   for (const [t, n] of [['1,250', 1250], ['1,20,000', 120000], ['1,250.50', 1250.5], ['12,34,567', 1234567], ['2,5', 2.5], ['2.5', 2.5], ['40', 40],
@@ -19,4 +19,8 @@ test('in a box for money 1.250 is 1250', () => {
   for (const [t, n] of [['1.250', 1250], ['12.500', 12500], ['₹ 1.250', 1250], ['1.25', 1.25], ['1.250,50', 1250.5], ['1,250', 1250], ['0.125', 0.125], ['1250.500', 1250.5], ['600', 600]] as [string, number][])
     assert.equal(readMoney(t), n, t)
   assert.equal(readMoney('lots'), null)
+})
+test('a pairing code typed any way', () => {
+  for (const t of ['1234-5678-9012', '123456789012', ' 1234 5678 9012 ', '1234–5678–9012', '೧೨೩೪೫೬೭೮೯೦೧೨']) assert.equal(pairingCode(t), '1234-5678-9012', t)
+  assert.equal(pairingCode(' 1234-5678 '), '1234-5678')
 })

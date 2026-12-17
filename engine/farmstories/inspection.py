@@ -243,7 +243,7 @@ def year_status(con: sqlite3.Connection, year: Optional[int] = None, today: Opti
     """The checklist for a year: each subject's state, its faults (found by the records or marked), and its plan."""
     from . import tasks as _tasks
     today = today or dt.date.today()
-    year = year or today.year
+    year = year or usual_year(con, today)
     st = _state(con, year)
     subjects = []
     for n, (key, title, faults) in enumerate(SUBJECTS, 1):
@@ -285,6 +285,13 @@ def year_status(con: sqlite3.Connection, year: Optional[int] = None, today: Opti
     return {"year": year, "form": FORM, "subjects": subjects, "counts": counts, "verdict": verdict, "signed": st["signed"],
             "years": _years(con, today), "area_ha": _ha(con),
             "rule": "Faults under 1-6 are minor: PGS Green status can be reduced. Faults under 7-10 are major: no certificate is issued."}
+
+
+def usual_year(con: sqlite3.Connection, today: Optional[dt.date] = None) -> int:
+    """The year to open on: this one, but in January the year just finished, when the farm kept records in it (a year a
+    few days old has nothing to judge, and the inspector asks for the one before)."""
+    today = today or dt.date.today()
+    return today.year - 1 if today.month == 1 and today.year - 1 in _years(con, today) else today.year
 
 
 def _years(con: sqlite3.Connection, today: dt.date) -> List[int]:

@@ -1,4 +1,4 @@
-import { ask } from './lib/ask'
+import { ask, choose as askFirst } from './lib/ask'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addMoney, addReceipt, changeMoney, dropMoney, dropReceipt, getMoney, mediaUrl, saveMoneyCsv, type Settings } from './farm'
 import { printPage, Ring } from './Certs'
@@ -23,13 +23,17 @@ const TASKS = ['spray', 'rat control', 'weeding', 'planting', 'harvest', 'pollin
 type Draft = Partial<MoneyLine> & { amount?: number }
 const blank = (kind: 'expense' | 'sale', currency: string): Draft => ({ day: today(), kind, currency, amount: undefined, category: '', organic: kind === 'expense' ? 'unsure' : null })
 
-function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: Draft; onSave: (d: Draft, file: File | null) => Promise<void>; onCancel: () => void; settings: Settings }) {
+/** What is typed in the open form and not saved yet (null: nothing), for the page to ask about before it opens another. */
+type Held = { d: Draft; file: File | null }
+
+function LineForm({ m, start, onSave, onCancel, settings, held }: { m: Money; start: Draft; onSave: (d: Draft, file: File | null) => Promise<void>; onCancel: () => void; settings: Settings; held: { current: Held | null } }) {
   const places = usePlaces(settings)
   const [d, setD] = useState<Draft>(start)
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (p: Draft) => setD((x) => ({ ...x, ...p }))
+  useEffect(() => { held.current = file || JSON.stringify(d) !== JSON.stringify(start) ? { d, file } : null; return () => { held.current = null } }, [d, file, start, held])
   const kind = d.kind ?? 'expense'
   // a saved bill still waiting for a published rate: the farmer can give one
   const noRate = !!start.uid && start.amount_base == null && d.currency === start.currency && m.money.currencies.includes(d.currency ?? '')
@@ -37,7 +41,7 @@ function LineForm({ m, start, onSave, onCancel, settings }: { m: Money; start: D
   useEffect(() => { formEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, [])   // Edit is far down the list
   const input = kind === 'expense' && ['Seeds and plants', 'Manure and compost', 'Organic sprays', 'Fertiliser', 'Pest control', 'Animal feed'].includes(d.category ?? '')
   return (
-    <form ref={formEl} className="fcard money-form" onSubmit={(e) => {
+    <form ref={formEl} className="fcard money-form no-print" onSubmit={(e) => {
       e.preventDefault(); setBusy(true); setErr('')
       onSave(d, file).catch((x: Error) => setErr(x.message)).finally(() => setBusy(false))
     }}>
@@ -171,6 +175,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const searching = q.trim().length > 0
   const mo = useMoney(settings)
   const attachFor = useRef<string>('')
+  const held = useRef<Held | null>(null)
   const fileEl = useRef<HTMLInputElement>(null)
   const from = year === 'all' ? '' : `${year}-01-01`, to = year === 'all' ? '' : `${year}-12-31`
   const when = year === 'all' ? 'in all' : `in ${year}`
@@ -200,6 +205,16 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
     setTold(year !== 'all' && y !== year ? `Saved. It is dated ${nice(String(d.day))} ${y}, so it is in the books for ${y}.` : '')
     if (lost) void said(`Saved, but the photo of the bill did not go with it: ${lost}\n\nPress Add bill on its line to try again.`)
   }
+  const openForm = async (next: Draft) => {
+    const h = held.current
+    if (form && form.uid === next.uid && (form.uid || form.kind === next.kind)) return      // it is open already
+    if (form && h) {
+      const answer = await askFirst(`You changed ${form.uid ? 'the bill you were editing' : form.kind === 'sale' ? 'the new sale' : 'the new bill'} and haven’t saved it. Save it before opening this one?`, 'Save it', 'Don’t save')
+      if (answer == null) return
+      if (answer === 'yes') try { await save(h.d, h.file) } catch (e) { void said(`Not saved: ${(e as Error).message}`); return }
+    }
+    setForm(next)
+  }
   const isOn = (by: Pick['by'], value = '') => pick?.by === by && pick.value === value
   const choose = (by: Pick['by'], label: string, value = '') => {
     if (isOn(by, value)) return setPick(null)
@@ -211,11 +226,13 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
   const sums = (['expense', 'sale'] as const).map((k) => [k, shown.filter((l) => l.kind === k)] as const).filter(([, ls]) => ls.length > 0)
     .map(([k, ls]) => <span key={k}> · <b>{inr(ls.reduce((n, l) => n + (l.amount_base ?? 0), 0))}</b> {k === 'expense' ? 'spent' : 'sold'}</span>)
   const noRate = shown.some((l) => l.amount_base == null) && ' (bills with no exchange rate yet are not counted)'
+  // what Print puts on paper: the year's books, or only the bills searched or picked out
+  const part = searching ? `“${q.trim()}”` : pick ? pick.label : show !== 'all' ? { expense: 'spent', sale: 'sold', inputs: 'inputs for the certifier', missing: 'missing a bill' }[show] : ''
   const allProved = t.inputs_with_receipt === t.inputs
   const catMax = Math.max(1, ...m.by_category.map((c) => c.amount))
   return (
     <div className={`page money${stale ? ' reading' : ''}`}>
-      <div className="fp-head certs-head">
+      <div className="fp-head certs-head no-print">
         <div>
           <p className="eyebrow">Money and bills</p>
           <h1 className="serif">{stale ? (err || `Opening the books ${year === 'all' ? 'for every year' : `for ${year}`}…`) : t.lines ? `${inr(t.spent)} spent, ${inr(t.sold)} sold ${when}` : year === 'all' ? 'The books' : `The books for ${year}`}</h1>
@@ -226,7 +243,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
             <option value="all">All time</option>
             {[...new Set([new Date().getFullYear(), ...(m.years ?? []), ...(year === 'all' ? [] : [year])])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}</option>)}
           </select></label>
-          <button className="primary" onClick={() => setForm(blank('expense', m.money.base))}>Add a bill</button>
+          <button className="primary" onClick={() => void openForm(blank('expense', m.money.base))}>Add a bill</button>
           <button className="ghost" onClick={() => saveMoneyCsv(settings, from, to).then((r) => setSaved(r.saved)).catch((e: Error) => setErr(e.message))}>Save as spreadsheet</button>
           <button className="ghost" onClick={printPage}>Print</button>
         </div>
@@ -238,7 +255,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
 
       <input type="search" className="money-search no-print" value={q} onChange={(e) => { if (!q) setShow('all'); setQ(e.target.value) }} onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }}
         placeholder="Search every year: a shop, what was bought, a bill number, an amount" aria-label="Search money and bills" />
-      {searching && every && <p className="money-found" role="status">{shown.length === 0 ? `No bill matches “${q.trim()}”.` : <>
+      {searching && every && <p className="money-found no-print" role="status">{shown.length === 0 ? `No bill matches “${q.trim()}”.` : <>
         <b>{shown.length} {shown.length === 1 ? 'line' : 'lines'}</b>{sums}{noRate}</>}</p>}
 
       {!searching && <><section className="money-top no-print">
@@ -276,26 +293,26 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
         <FarmFactsCard settings={settings} />
       </details></>}
 
-      {form && <LineForm key={form.uid ?? `new-${form.kind}`} m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} />}
+      {form && <LineForm key={form.uid ?? `new-${form.kind}`} m={m} start={form} onSave={save} onCancel={() => setForm(null)} settings={settings} held={held} />}
 
       <div ref={listEl} className="money-list-top" />
-      {pick && !searching && <p className="money-found picked" role="status"><b>{pick.label}</b> · {shown.length} {shown.length === 1 ? 'line' : 'lines'}{sums}{noRate}
+      {pick && !searching && <p className="money-found picked no-print" role="status"><b>{pick.label}</b> · {shown.length} {shown.length === 1 ? 'line' : 'lines'}{sums}{noRate}
         <button type="button" className="ghost small no-print" onClick={() => setPick(null)}>Show everything</button></p>}
       <div className="row no-print money-filter">
         <div className="seg" role="radiogroup" aria-label="Show">
           {([['all', 'Everything'], ['expense', 'Spent'], ['sale', 'Sold'], ['inputs', 'Inputs for the certifier'], ['missing', 'Missing a bill']] as const).map(([k, l]) =>
             <button key={k} role="radio" aria-checked={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}
         </div>
-        <button className="ghost" onClick={() => setForm(blank('sale', m.money.base))}>Add a sale</button>
+        <button className="ghost" onClick={() => void openForm(blank('sale', m.money.base))}>Add a sale</button>
       </div>
       <input ref={fileEl} type="file" hidden accept="image/*,.pdf,.heic" onChange={(e) => {
         const f = e.target.files?.[0]; e.target.value = ''
         if (f && attachFor.current) addReceipt(settings, attachFor.current, f).then(load).catch((x: Error) => setErr(x.message))
       }} />
 
-      {shown.length === 0 && !searching && !pick && <section className="fcard empty-state"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
+      {shown.length === 0 && !searching && !pick && <section className="fcard empty-state no-print"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
       {months.map(([month, ls]) => (
-        <section key={month} className="fcard money-month">
+        <section key={month} className="fcard money-month no-print">
           <div className="cardhead"><h2 className="serif">{monthName(month)}</h2>
             <span className="hint">{inr(ls.filter((l) => l.kind === 'expense').reduce((n, l) => n + (l.amount_base ?? 0), 0))} spent · {inr(ls.filter((l) => l.kind === 'sale').reduce((n, l) => n + (l.amount_base ?? 0), 0))} sold</span></div>
           <ul className="money-lines">
@@ -318,7 +335,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
                 <span className={`ml-amt ${l.kind}`}>{l.kind === 'sale' ? '+' : '−'}{plainMoney(l.amount, l.currency, true)}
                   {l.currency !== mo.shownIn && <small>{l.amount_base == null ? 'rate not known yet' : `= ${inr(l.amount_base)}`}</small>}</span>
                 <span className="ml-act no-print">
-                  <button className="ghost small" onClick={() => setForm({ ...l })}>Edit</button>
+                  <button className="ghost small" onClick={() => void openForm({ ...l })}>Edit</button>
                   {!l.made_by && <button className="ghost small" onClick={async () => { if (await ask(`Delete "${l.what || l.category}"? It stays in the farm file, marked deleted.`)) dropMoney(settings, l.uid).then(load).then(() => reloadFarmCosts(settings)).catch((e: Error) => said(`Not deleted: ${e.message}`)) }}>Delete</button>}
                 </span>
               </li>
@@ -328,13 +345,13 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
       ))}
 
       <article className="report cert-sheet print-only">
-        <header className="r-head"><p className="eyebrow">Farm records</p><h1 className="serif">Inputs bought and produce sold, {year === 'all' ? 'all years' : year}</h1>
+        <header className="r-head"><p className="eyebrow">Farm records</p><h1 className="serif">{part ? `Bills: ${part}` : 'Inputs bought and produce sold'}, {searching || year === 'all' ? 'all years' : year}</h1>
           <p>Printed {new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Bills are kept with the farm's records.</p></header>
         {(['expense', 'sale'] as const).map((k) => (
           <section key={k}>
             <h2>{k === 'expense' ? 'Bought' : 'Sold'}</h2>
             <table><thead><tr><th>Date</th><th>What</th><th>Quantity</th><th>{k === 'expense' ? 'Supplier' : 'Buyer'}</th><th>Bill no.</th>{k === 'expense' && <th>Organic status</th>}<th>Amount</th><th>Bill kept</th></tr></thead>
-              <tbody>{[...m.lines].reverse().filter((l) => l.kind === k).map((l) => (
+              <tbody>{[...(part ? shown : m.lines)].reverse().filter((l) => l.kind === k).map((l) => (
                 <tr key={l.uid}><td>{l.day}</td><td>{l.what || l.category}{l.flag ? ` (check: ${l.flag.word})` : ''}</td><td>{l.quantity != null ? `${l.quantity} ${l.unit ?? ''}` : ''}</td><td>{l.supplier}</td><td>{l.invoice_no}</td>
                   {k === 'expense' && <td>{l.organic ? ORGANIC[l.organic] : ''}</td>}<td>{plainMoney(l.amount, l.currency, true)}{l.currency !== m.money.base && l.amount_base != null ? ` (${plainMoney(l.amount_base, m.money.base)})` : ''}</td><td>{l.receipts.length ? 'yes' : 'no'}</td></tr>))}</tbody></table>
           </section>

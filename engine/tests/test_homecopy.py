@@ -488,6 +488,225 @@ class HomeCopyTest(unittest.TestCase):
         self.assertNotIn("old_server_pending", hc.home_of(c, "computer"))
         c.close()
 
+    # ------------------------------------------------------- a line that drops at the worst moment
+    def breaking(self, remote, path, after=True, times=1):
+        """The next answers to `path` are lost on the way (after=True: the server did take the request)."""
+        real, left = remote.request, [times]
+
+        def request(method, p, *a, **k):
+            if p.startswith(path) and left[0]:
+                left[0] -= 1
+                if after:
+                    real(method, p, *a, **k)
+                raise hc.Offline("the line dropped")
+            return real(method, p, *a, **k)
+        return mock.patch.object(remote, "request", request)
+
+    def at_home(self, f):
+        """The farm moved to this computer and is served from here; returns its engine's address and the server's end."""
+        out = f.take_home(os.path.join(self.tmp.name, "home"))
+        self.enterContext(mock.patch.dict(os.environ, {"FARMSTORIES_SERVER_URL": self.url, "FARMSTORIES_SERVER_CODE": self.cc}))
+        local = self.serve(out["farm"], remote=False)
+        return out["farm"], local.farm_sync, "http://127.0.0.1:%d" % local.server_address[1]
+
+    def test_a_vault_is_set_up_only_with_the_farm(self):
+        f, base = self.front()
+        g, base2 = self.front("windows")
+        f.tick()
+        g.tick()
+        self.offline(f)
+        st, out, _h = self.req(base, "POST", "/vault/setup", {"password": PASSWORD})
+        self.assertEqual((st, f.vault_meta()), (503, None), out)
+        self.assertEqual(self.req(base2, "POST", "/vault/setup", {"password": PASSWORD})[0], 200)
+        f.remote.port = self.server.server_address[1]     # back, but the farm is not copied again yet
+        st, out, _h = self.req(base, "POST", "/vault/setup", {"password": PASSWORD + " two"})
+        self.assertEqual(st, 409, out)
+        self.assertIn("another computer", out["error"])
+        self.assertEqual((f.vault_meta(), f.outbox.items()), (None, []))
+        f.tick()
+        self.assertEqual(self.req(base, "POST", "/vault/open", {"password": PASSWORD})[0], 200)
+        # a paper locked with a vault the farm doesn't have never goes in as one nobody can open
+        st, out, _h = self.server_req("POST", "/sync/vault/put", {"row": {"uid": "a" * 32, "vault": 1}, "key": "another"})
+        self.assertEqual(st, 409, out)
+
+    def test_a_proxy_that_answers_for_a_dead_server_is_no_home(self):
+        c = sqlite3.connect(self.farm)
+        hc.set_home(c, {"where": "server", "number": 3, "since": "2026-01-01T00:00:00Z"})
+        c.commit()
+        c.close()
+        self.server.farm_sync.home = None
+        f, _base = self.front()
+        f.tick()
+        real = f.remote.request
+        with mock.patch.object(f.remote, "request", lambda *a, **k: (502, {}, b'{"error": "bad gateway"}')):
+            out = f.take_home(os.path.join(self.tmp.name, "home"))
+        self.assertEqual((out["how"], out["home"]["number"]), ("took over", 4))
+        self.assertTrue(real)
+        # and one that knew too low a number still makes the old server step down
+        c = sqlite3.connect(out["farm"])
+        hc.set_home(c, dict(out["home"], number=1))
+        c.commit()
+        c.close()
+        s = FarmSync(out["farm"])
+        self.addCleanup(s.close)
+        self.assertTrue(hc.step_down_old_server(s, f.remote)["stepped_down"])
+        home = self.server_req("GET", "/sync/home")[1]
+        self.assertEqual((home["where"], home["number"]), ("computer", 4))
+
+    def test_the_farm_sent_to_the_server_by_another_computer_is_left_there(self):
+        f, _base = self.front()
+        f.tick()
+        self.offline(f)
+        out = f.take_home(os.path.join(self.tmp.name, "home"))
+        c = sqlite3.connect(self.farm)
+        hc.set_home(c, {"where": "server", "number": 5, "since": "2099-01-01T00:00:00Z", "from": "computer"})
+        c.commit()
+        c.close()
+        s = FarmSync(out["farm"])
+        self.addCleanup(s.close)
+        self.assertIsNone(hc.step_down_old_server(s, hc.Remote(self.url, self.cc, "computer-test", "test")))
+        self.assertEqual(self.server_req("GET", "/sync/home")[1]["where"], "server")
+
+    def test_nothing_is_saved_while_the_farm_moves_here(self):
+        f, base = self.front()
+        f.tick()
+        real, said = f.copy.fetch_farm, []
+
+        def fetch(*a):
+            got = real(*a)
+            said.append(self.req(base, "POST", "/journal", {"text": "In between"})[0])
+            return got
+        with mock.patch.object(f.copy, "fetch_farm", fetch):
+            out = f.take_home(os.path.join(self.tmp.name, "home"))
+        self.assertEqual(said, [409])
+        self.assertNotIn("In between", self.journal_texts(out["farm"]).values())
+
+    def test_a_move_cut_off_is_finished_with_what_was_saved_since(self):
+        f, base = self.front()
+        f.tick()
+        with mock.patch.object(f.copy, "fetch_farm", side_effect=hc.Offline("the line dropped")):
+            with self.assertRaises(hc.Offline):
+                f.take_home(os.path.join(self.tmp.name, "home"))
+        st, task, _h = self.req(base, "POST", "/tasks", {"title": "Saved meanwhile"})
+        self.assertEqual(st, 200, task)
+        self.assertEqual(f.outbox.waiting(), 1)
+        out = f.take_home(os.path.join(self.tmp.name, "home"))
+        self.assertEqual((out["how"], out["failed"], f.outbox.items()), ("moved", 0, []))
+        self.assertEqual(self.rows(out["farm"], "SELECT title FROM tasks WHERE title='Saved meanwhile'"), [("Saved meanwhile",)])
+
+    def test_the_old_servers_late_photos_come_after_a_dropped_line(self):
+        from farmstories import phonefarm
+
+        def worker(name, at):
+            c = sqlite3.connect(self.farm)
+            phonefarm.take(c, {"tables": {"workers": {"cols": ["uid", "created_at", "updated_at", "name"],
+                                                      "rows": [["worker-0001-aaaa", "2020-01-01T00:00:00Z", at, name]]}}})
+            c.commit()
+            c.close()
+        worker("Lakshmi", "2020-01-01T00:00:00Z")
+        f, _base = self.front()
+        f.tick()
+        self.offline(f)
+        worker("Lakshmi B", "2026-01-01T00:00:00Z")       # a phone that still reached the server
+        with open(os.path.join(self.farm[:-5] + ".media", "late.jpg"), "wb") as p:
+            p.write(b"late photo")
+        out = f.take_home(os.path.join(self.tmp.name, "home"))
+        s = FarmSync(out["farm"])
+        self.addCleanup(s.close)
+        r = hc.Remote(self.url, self.cc, f.remote.device, "mac")
+        with self.breaking(r, "/sync/copy/files", after=False):
+            with self.assertRaises(hc.Offline):
+                hc.step_down_old_server(s, r)
+        self.assertIsNotNone(hc.step_down_old_server(s, r))
+        self.assertTrue(os.path.isfile(os.path.join(out["farm"][:-5] + ".media", "late.jpg")))
+        self.assertIsNone(hc.step_down_old_server(s, r))
+        self.assertEqual(self.rows(out["farm"], "SELECT name FROM workers WHERE uid='worker-0001-aaaa'"), [("Lakshmi B",)])
+
+    def test_sent_to_the_server_and_the_last_answer_lost(self):
+        f, _base = self.front()
+        f.tick()
+        farm, sync, here = self.at_home(f)
+        r = hc.Remote(self.url, self.cc, f.remote.device, "mac")
+        # the server has it and says so a moment later: finished
+        with self.breaking(r, "/sync/home/receive/finish"):
+            self.assertEqual(hc.send_home(sync, r)["home"]["where"], "server")
+        self.assertEqual(self.req(here, "POST", "/journal", {"text": "x"}, code=CODE)[0], 409)
+
+    def test_sent_to_the_server_which_then_stays_silent(self):
+        f, _base = self.front()
+        f.tick()
+        farm, sync, here = self.at_home(f)
+        r = hc.Remote(self.url, self.cc, f.remote.device, "mac")
+        looked = []
+        real = r.request
+
+        def silent(method, p, *a, **k):
+            if p == "/sync/home/receive/finish":
+                real(method, p, *a, **k)
+                looked.append(1)
+            if looked:
+                raise hc.Offline("the line dropped")
+            return real(method, p, *a, **k)
+        with mock.patch.object(r, "request", silent):
+            with self.assertRaises(RuntimeError):
+                hc.send_home(sync, r)
+        st, out, _h = self.req(here, "POST", "/journal", {"text": "x"}, code=CODE)     # two homes never both take changes
+        self.assertEqual((st, out.get("unsettled")), (409, True), out)
+        self.assertTrue(self.req(here, "GET", "/sync/status", code=CODE)[1]["unsettled"])
+        self.assertEqual(hc.send_home(sync, r)["home"]["where"], "server")
+        self.assertNotIn("unsettled", self.req(here, "GET", "/sync/status", code=CODE)[1])
+
+    def test_the_server_never_comes_back_and_the_farm_stays_here(self):
+        f, _base = self.front()
+        f.tick()
+        farm, sync, here = self.at_home(f)
+        hc._note_sending(sync, {"number": 2, "at": "2026-01-01T00:00:00Z"})
+        with mock.patch.object(hc, "watch_old_server"):
+            self.assertEqual(self.req(here, "POST", "/sync/home/keep", {}, code=CODE)[0], 200)
+        self.assertEqual(self.req(here, "POST", "/journal", {"text": "Goes on"}, code=CODE)[0], 200)
+        c = sqlite3.connect(self.farm)        # it did have the farm after all
+        hc.set_home(c, {"where": "server", "number": 2, "since": "2026-01-01T00:00:01Z", "from": "computer"})
+        c.commit()
+        c.close()
+        self.server.farm_sync.home = None
+        self.assertTrue(hc.step_down_old_server(sync, hc.Remote(self.url, self.cc, "computer-test", "test"))["stepped_down"])
+
+    def test_back_on_the_server_the_farm_and_its_codes_are_the_new_ones(self):
+        c = sqlite3.connect(self.farm)
+        c.execute("INSERT OR REPLACE INTO farm_meta (key, value) VALUES ('sync_code', ?)", (CODE,))
+        c.commit()
+        c.close()
+        f, _base = self.front()
+        f.tick()
+        farm, sync, here = self.at_home(f)
+        self.req(here, "POST", "/tasks", {"title": "Written at home"}, code=CODE)
+        c = sqlite3.connect(farm)
+        c.execute("UPDATE farm_meta SET value='' WHERE key='sync_code'")
+        c.commit()
+        c.close()
+        with mock.patch.object(hc, "COPY_MIN_AGE", 60):
+            hc.send_home(sync, hc.Remote(self.url, self.cc, f.remote.device, "mac"))
+            g, base2 = self.front("again")
+            g.tick()
+            self.assertIn("Written at home", json.dumps(self.req(base2, "GET", "/tasks")[1]))
+        self.assertEqual(self.req(self.url, "GET", "/sync/role", code=CODE)[0], 401)
+        self.assertEqual(self.req(self.url, "GET", "/sync/role", code="")[0], 200)
+
+    def test_work_ticked_offline_keeps_its_day(self):
+        f, base = self.front()
+        uid = self.server_req("POST", "/tasks", {"title": "Clear the drain"})[1]["uid"]
+        c = sqlite3.connect(self.farm)
+        c.execute("UPDATE tasks SET created_at='2026-03-01T00:00:00Z'")
+        c.commit()
+        c.close()
+        f.tick()
+        self.offline(f)
+        with mock.patch.object(hc, "_now", return_value="2026-03-05T06:00:00Z"):
+            self.assertEqual(self.req(base, "POST", "/tasks/%s/done" % uid, {})[0], 200)
+        self.online(f)
+        self.assertEqual(self.rows(self.farm, "SELECT done_at FROM tasks WHERE uid='%s'" % uid), [("2026-03-05T06:00:00Z",)])
+        self.assertEqual(self.rows(self.farm, "SELECT substr(at, 1, 10) FROM events WHERE notes='Clear the drain'"), [("2026-03-05",)])
+
 
 if __name__ == "__main__":
     unittest.main()

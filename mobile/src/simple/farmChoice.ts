@@ -27,7 +27,7 @@ export function addMine(): void {
   // one farm from now on, by the computer's name
   if (theirs) farmDb().run("UPDATE farm_meta SET value = ? WHERE key = 'farm_name'", [theirs])
   fresh()
-  setSetting('farm_with', theirs)
+  setSetting('farm_with', theirs); setSetting('farm_id', getSetting('farm_ask_id') ?? '')
 }
 
 /** Leave both as they are; Lite stays on the phone's farm and shares none of it with this computer's. */

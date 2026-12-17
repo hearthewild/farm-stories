@@ -73,7 +73,7 @@ export function FarmScreen() {
   const tick = (uid: string) => { tickTask(uid); setTicked((x) => [...x, uid]) }
   const untick = (uid: string) => { untickTask(uid); setTicked((x) => x.filter((y) => y !== uid)) }
   const st = useSyncStatus()
-  const undo = useMemo(() => new Set(unsentTicks()), [ticked, synced])   // eslint-disable-line react-hooks/exhaustive-deps
+  const undo = useMemo(() => new Set(unsentTicks().map((x) => x.uid)), [ticked, synced])   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!g) {
     return (

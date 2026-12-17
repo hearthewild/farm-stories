@@ -32,6 +32,13 @@ class InspectionTest(unittest.TestCase):
         self.assertEqual((self.subject(r, "habitat")["level"], self.subject(r, "fertility")["level"]), ("minor", "major"))
         self.assertEqual(r["verdict"], "confirm")         # an empty farm: nothing either way yet
 
+    def test_january_opens_on_the_year_just_finished(self):
+        self.assertEqual(inspection.year_status(self.con, None, dt.date(2027, 1, 1))["year"], 2027)      # no records last year
+        self.note("2026-03-02", "note", "Weeded the beds")
+        self.assertEqual(inspection.year_status(self.con, None, dt.date(2027, 1, 1))["year"], 2026)
+        self.assertEqual(inspection.year_status(self.con, None, dt.date(2027, 2, 1))["year"], 2027)
+        self.assertEqual(inspection.year_status(self.con, 2027, dt.date(2027, 1, 1))["year"], 2027)      # a year asked for
+
     def test_a_fault_in_the_diary_makes_a_plan_and_an_alert(self):
         self.note("2026-03-02", "input_applied", "Put urea on the banana patch")
         self.note("2026-04-02", "compost_made", "Prepare manure")

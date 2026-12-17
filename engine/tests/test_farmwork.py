@@ -122,6 +122,57 @@ class FarmWorkTest(unittest.TestCase):
         book.remove(self.con, "work_days", d["uid"])
         self.assertFalse([l for l in expenses.lines(self.con)["lines"] if l["category"] == "Labour"])
 
+    def _take_away(self, table, uid, **attrs):
+        self.con.execute("UPDATE %s SET deleted_at='2026-12-01T00:00:00Z', attrs=? WHERE uid=?" % table, (json.dumps(attrs), uid))
+        self.con.commit()
+
+    def _bill(self, link, uid):
+        return [l for l in expenses.lines(self.con)["lines"] if l.get(link) == uid]
+
+    def test_a_joined_block_keeps_its_past_and_a_removed_one_its_name(self):
+        both = book.add(self.con, "work_days", {"day": "2026-11-02", "person": "R", "days": 1, "wage": 700,
+                                                "attrs": {"areas": ["blockA", "blockB"]}})
+        lot = book.add(self.con, "harvest_lots", {"day": "2026-11-03", "crop": "Pepper", "area_uid": "blockB", "weight_kg": 5})
+        self._take_away("areas", "blockB", merged_into="blockA")
+        p = farmwork.profit(self.con, "2026-01-01", "2026-12-31", spread=False)["blocks"]
+        self.assertEqual([(b["area_uid"], b["labour"], b["kg"]) for b in p], [("blockA", 700, 5)])
+        w = farmwork.labour(self.con, "2026-01-01", "2026-12-31")
+        self.assertEqual([(a["name"], a["days"], a["cost"]) for a in w["by_area"]], [("blockA", 1, 700)])
+        h = farmwork.harvests(self.con)
+        self.assertEqual((h["by_area"][0]["area"], h["lots"][0]["area"]), ("blockA", "blockA"))
+        # both are still open to correction, and keep what was said
+        book.update(self.con, "work_days", both["uid"], {"paid": True, "attrs": {"areas": ["blockA", "blockB"]}})
+        self.assertEqual(book.one(self.con, "work_days", both["uid"])["attrs"]["areas"], ["blockA", "blockB"])
+        with self.assertRaises(ValueError):
+            book.update(self.con, "work_days", both["uid"], {"attrs": {"areas": ["nowhere"]}})
+        self._take_away("areas", "blockB")           # taken off the map, not joined
+        self.assertEqual(farmwork.harvests(self.con)["by_area"][0]["area"], "blockB (removed)")
+        self.assertEqual({b["name"] for b in farmwork.profit(self.con, "2026-01-01", "2026-12-31", spread=False)["blocks"]},
+                         {"blockA", "blockB (removed)"})
+        self.assertEqual(book.one(self.con, "harvest_lots", lot["uid"])["area_uid"], "blockB")
+
+    def test_a_worker_taken_away_stays_on_the_days_and_the_bill(self):
+        w = book.add(self.con, "workers", {"name": "Asha"})
+        d = book.add(self.con, "work_days", {"day": "2026-11-02", "worker_uid": w["uid"], "task": "pruning", "days": 1, "wage": 500})
+        self._take_away("workers", w["uid"])
+        book.update(self.con, "work_days", d["uid"], {"notes": "north side"})
+        self.assertEqual(self._bill("work_uid", d["uid"])[0]["supplier"], "Asha")
+        lab = farmwork.labour(self.con, "2026-01-01", "2026-12-31")
+        self.assertEqual((lab["days"][0]["who"], lab["workers"]), ("Asha", []))
+
+    def test_a_repair_is_never_taken_for_the_machines_price(self):
+        a = book.add(self.con, "assets", {"name": "Pump", "kind": "pump"})
+        fix = expenses.add(self.con, {"day": "2026-10-01", "kind": "expense", "amount": 450, "category": "Repairs and servicing",
+                                      "what": "New seal", "attrs": {"asset_uid": a["uid"]}}, fetch=lambda *x: None)["uid"]
+        book.update(self.con, "assets", a["uid"], {"notes": "by the well"})
+        book.update(self.con, "assets", a["uid"], {"cost": 9000, "bought_on": "2026-09-01"})
+        self.assertEqual(sorted(l["amount"] for l in self._bill("asset_uid", a["uid"])), [450, 9000])
+        # the price moved to another category by hand is still the price
+        self.con.execute("UPDATE expenses SET category='Tools and equipment' WHERE amount=9000")
+        book.update(self.con, "assets", a["uid"], {"cost": 9500})
+        self.assertEqual(sorted(l["amount"] for l in self._bill("asset_uid", a["uid"])), [450, 9500])
+        self.assertTrue(any(l["uid"] == fix for l in self._bill("asset_uid", a["uid"])))
+
     def test_irrigation_water_from_minutes_and_design_flow(self):
         self.con.execute("INSERT INTO areas (uid, created_at, updated_at, layer, name, attrs) VALUES ('z1','x','x','irrigation_zone','Z1',?)",
                          (json.dumps({"design_flow_m3h": 1.2}),))

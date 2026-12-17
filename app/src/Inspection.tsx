@@ -1,6 +1,7 @@
 // The yearly inspection: PGS-India's Format-9 checklist, kept against the farm's records all year.
 // Each subject is green (the records show it's fine, or you said so), amber (confirm before the inspection) or red
 // (a fault: the records show a problem, or someone marked one). A fault gets a plan of to-dos and an alert.
+import { LateInput } from './lib/LateInput'
 import { useEffect, useState } from 'react'
 import { changeTask, getInspection, markInspection, tickTask, seenInspection, signInspection, type InspSubject, type Inspection, type Settings } from './farm'
 import { localDay } from './lib/day'
@@ -118,7 +119,7 @@ function SubjectPanel({ s, mark, settings, reload }: { s: InspSubject; mark: (b:
             <li key={t.uid} className={t.status}>
               <label className="insp-tick"><input type="checkbox" checked={t.status === 'done'} onChange={() => void tickTask(settings, t.uid, t.status === 'done').then(reload)} />
                 <span>{t.title}</span></label>
-              <label className="insp-due">by <input type="date" value={t.due ?? ''} onChange={(e) => void changeTask(settings, t.uid, { due: e.target.value || null }).then(reload)} /></label>
+              <label className="insp-due">by <LateInput type="date" value={t.due} onSave={(due) => void changeTask(settings, t.uid, { due }).then(reload)} /></label>
             </li>))}</ul>
         </div>
       )}

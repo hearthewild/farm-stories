@@ -1,6 +1,6 @@
 // What Simple mode's screens read and write: the farm file on the phone (src/farm), with the computer's rules.
 import { farmDb } from '../farm/phone'
-import { add, addExpense, one, remove, removeExpense, rows, update, wageOn } from '../farm/records.ts'
+import { add, addExpense, one, remove, removeExpense, rows, update, wageOn, workerNames } from '../farm/records.ts'
 import { moneyLines as linesOf, simpleTotals } from '../farm/totals.ts'
 import { deviceUid, diaryStreak } from '../db'
 import { farmChanged } from './bits'
@@ -50,7 +50,7 @@ export const setActive = (uid: string, on: boolean) => changed(update(db(), 'wor
 
 export type WorkDay = { uid: string; day: string; who: string; task: string | null; days: number; wage: number | null; paid: boolean }
 export function workDays(first: string, last: string): WorkDay[] {
-  const names = new Map(rows(db(), 'workers').map((w) => [w.uid, String(w.name)]))
+  const names = workerNames(db())
   return rows(db(), 'work_days', 'day BETWEEN ? AND ?', [first, last]).map((d) => ({
     uid: d.uid, day: String(d.day), who: names.get(String(d.worker_uid)) ?? String(d.person ?? ''), task: (d.task as string) ?? null,
     days: Number(d.days || (d.hours ? Number(d.hours) / 8 : 0)), wage: (d.wage as number | null) ?? null, paid: !!d.paid,

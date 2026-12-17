@@ -13,7 +13,7 @@ import { Bars, cap, MediaStrip, niceDay, noPhoto, num, PeriodPick, periodOf, Rec
 const yearRange = (y: number) => ({ from: `${y}-01-01`, to: `${y}-12-31` })
 
 // ------------------------------------------------------------------ harvests
-type Lot = BookRow & { code: string; day: string; crop: string; area_uid?: string; weight_kg?: number; count?: number; grade?: string; fate?: string; moisture_pct?: number
+type Lot = BookRow & { code: string; day: string; crop: string; area_uid?: string; area?: string | null; block_uid?: string | null; weight_kg?: number; count?: number; grade?: string; fate?: string; moisture_pct?: number
   dry_kg?: number | null; dried_on?: string | null; dries?: boolean; plants: { uid: string; name: string }[]; media: RecordMedia[] }
 type Drying = { lots: { uid: string; code: string; day: string; crop: string; kg: number }[]; kg: number
   kept: { crop: string; lots: number; fresh_kg: number; dry_kg: number; kept_pct: number | null }[] }
@@ -42,11 +42,14 @@ export function HarvestPage({ settings, live, data, forPlant, onForPlant, onChan
     }
     return m
   }, [data])
+  const keepPhoto = async (r: BookRow) => {
+    const bad = file ? await addBookMedia(settings, 'harvest_lots', r.uid, file).then(() => '', (e: Error) => e.message) : ''
+    if (bad) void ask(`The harvest is saved, but its photo didn't go with it: ${bad}`, 'OK')
+  }
   // opened from a plant ("Record a harvest"): the form starts with that plant, its kind and its block
   useEffect(() => {
     if (!forPlant || !places) return
     const p = places.plants?.find((x) => x.uid === forPlant)
-    setFile(null)
     setForm({ day: today(), fate: 'sold', ...(p ? { crop: p.kind, area_uid: p.area_uid } : {}), attrs: { plants: [forPlant] } })
     onForPlant?.()
     window.setTimeout(() => document.querySelector('.reg-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50)
@@ -71,7 +74,7 @@ export function HarvestPage({ settings, live, data, forPlant, onForPlant, onChan
     <div className={`page harvests${stale ? ' reading' : ''}`}>
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Harvests</p><h1 className="serif">Every picking as a lot: what, from where, how much.</h1></div>
-        <div className="row no-print"><YearPick year={year} setYear={setYear} all /><button className="primary" onClick={() => { setFile(null); setForm({ day: today(), fate: 'sold' }) }}>Add a harvest</button></div>
+        <div className="row no-print"><YearPick year={year} setYear={setYear} all /><button className="primary" onClick={() => setForm({ day: today(), fate: 'sold' })}>Add a harvest</button></div>
       </div>
       {stale && <p className="hint page-reading" role="status">{err || `Reading ${year || 'every year'}…`}</p>}
       <HarvestBand h={h} year={year} />
@@ -85,11 +88,8 @@ export function HarvestPage({ settings, live, data, forPlant, onForPlant, onChan
       )}
       {form && <RecordForm settings={settings} kind="harvest_lots" fields={fields} places={places} start={form} title={form.uid ? `Change lot ${String(form.code)}` : 'A harvest'}
         extra={(d, set) => <HarvestPhoto file={file} setFile={setFile} d={d} set={set} plants={places?.plants ?? []} spots={spots} />}
-        onDone={async (r) => {
-          const bad = file ? await addBookMedia(settings, 'harvest_lots', r.uid, file).then(() => '', (e: Error) => e.message) : ''
-          setFile(null); setForm(null); load()
-          if (bad) void ask(`The harvest is saved, but its photo didn't go with it: ${bad}`, 'OK')
-        }}
+        hasFile={!!file} onMoved={async (r) => { if (r) await keepPhoto(r); setFile(null) }}
+        onDone={async (r) => { await keepPhoto(r); setFile(null); setForm(null); load() }}
         onCancel={() => { setForm(null); setFile(null) }} />}
       {h.by_plant.length > 0 && (
         <section className="fcard">
@@ -119,14 +119,14 @@ export function HarvestPage({ settings, live, data, forPlant, onForPlant, onChan
         <div className="cardhead"><h2 className="serif">Lots</h2></div>
         {h.lots.length === 0 ? <p className="hint">No harvests {year ? `in ${year} ` : ''}yet. Add each picking as you weigh it: the lot code follows it to the buyer.</p> : (
           <table className="reg-table hv-lots"><thead><tr><th>Lot</th><th>Day</th><th>Crop</th><th>Block</th><th>Plants</th><th className="n">Kg picked</th><th className="n">Kg dry</th><th>Grade</th><th>Went</th><th>Photos</th><th /></tr></thead>
-            <tbody>{h.lots.map((l) => <tr key={l.uid}><td><b>{l.code}</b></td><td>{niceDay(l.day)}</td><td>{l.crop}</td><td>{areaName(l.area_uid)}</td>
+            <tbody>{h.lots.map((l) => <tr key={l.uid}><td><b>{l.code}</b></td><td>{niceDay(l.day)}</td><td>{l.crop}</td><td>{l.area ?? areaName(l.area_uid)}</td>
               <td className="hv-pl">{l.plants.length > 3 ? `${l.plants.slice(0, 2).map((p) => p.name).join(', ')} and ${l.plants.length - 2} more` : l.plants.map((p) => p.name).join(', ')}</td>
               <td className="n">{l.weight_kg != null ? num(l.weight_kg) : l.count != null ? `${l.count} pcs` : ''}</td>
               <td className="n">{l.dry_kg != null ? <span title={`${l.weight_kg ? `${Math.round((100 * l.dry_kg) / l.weight_kg)}% of its weight when picked` : ''}${l.dried_on ? `, dry by ${niceDay(l.dried_on)}` : ''}`}>{num(l.dry_kg, 2)}</span>
-                : l.dries && l.weight_kg ? <button className="hv-drying no-print" onClick={() => { setFile(null); setForm({ ...l, dried_on: today(), attrs: { ...(l.attrs ?? {}), plants: l.plants.map((p) => p.uid) } }) }} title="Add its dry weight">☀︎ drying</button> : ''}</td>
+                : l.dries && l.weight_kg ? <button className="hv-drying no-print" onClick={() => setForm({ ...l, dried_on: today(), attrs: { ...(l.attrs ?? {}), plants: l.plants.map((p) => p.uid) } })} title="Add its dry weight">☀︎ drying</button> : ''}</td>
               <td>{l.grade ?? ''}</td><td>{l.fate ? cap(l.fate) : ''}</td>
               <td className="hv-media"><MediaStrip settings={settings} kind="harvest_lots" uid={l.uid} media={l.media} onChange={load} /></td>
-              <td className="ml-act no-print"><button className="ghost small" onClick={() => { setFile(null); setForm({ ...l, attrs: { ...(l.attrs ?? {}), plants: l.plants.map((p) => p.uid) } }) }}>Edit</button><button className="ghost small" onClick={() => removeRecord(settings, 'harvest_lots', l.uid, `lot ${l.code}`, load)}>Delete</button></td></tr>)}</tbody></table>
+              <td className="ml-act no-print"><button className="ghost small" onClick={() => setForm({ ...l, attrs: { ...(l.attrs ?? {}), plants: l.plants.map((p) => p.uid) } })}>Edit</button><button className="ghost small" onClick={() => removeRecord(settings, 'harvest_lots', l.uid, `lot ${l.code}`, load)}>Delete</button></td></tr>)}</tbody></table>
         )}
       </section>
     </div>
@@ -229,7 +229,7 @@ function HarvestBand({ h, year }: { h: Harvests; year: number }) {
   const blocks = h.by_area.filter((b) => b.area && (b.ha || b.plants))
   const yr = (b: (typeof blocks)[number]) => (b.kg_per_ha ?? 0) / (year ? 1 : Math.max(1, b.years ?? 1))
   const best = [...blocks].sort((p, q) => yr(q) - yr(p) || q.kg - p.kg)[0]
-  const picked = best ? new Set(h.lots.filter((l) => l.crop === best.crop && (l.area_uid ?? null) === (best.area_uid ?? null)).flatMap((l) => l.plants.map((p) => p.uid))).size : 0
+  const picked = best ? new Set(h.lots.filter((l) => l.crop === best.crop && (l.block_uid ?? null) === (best.area_uid ?? null)).flatMap((l) => l.plants.map((p) => p.uid))).size : 0
   const inBlock = best?.plants ?? 0
   const top = best ? h.by_plant.filter((p) => p.crop === best.crop && p.kg > 0).sort((a, b) => b.kg - a.kg)[0] : undefined
   const acres = u.area !== 'ha' && u.area !== 'm2'
@@ -696,6 +696,14 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
     await addBookMedia(settings, 'workers', uid, f)
     if (old) await dropBookMedia(settings, old.uid).catch(() => {})
   }
+  const keepFace = async (r: BookRow, was: Record<string, unknown>) => { if (face) await setPhoto(r.uid, (was.photo as Face | null) ?? null, face).catch(noPhoto) }
+  // the day's photos go to the day they were chosen for, whether the form closes or goes on to another day
+  const keepPhotos = async (r: BookRow) => {
+    const failed: string[] = []
+    for (const f of files) await addBookMedia(settings, 'work_days', r.uid, f).catch((e: Error) => failed.push(`${f.name}: ${e.message}`))
+    if (failed.length) void ask(`The work day is saved, but ${failed.length === 1 ? 'a photo' : `${failed.length} photos`} didn't go with it:\n${failed.join('\n')}`, 'OK')
+    fillFarmDays(settings).catch(() => {})     // the journal's farm day for it, with the photos
+  }
   const [by, setBy] = useState<'by_person' | 'by_task' | 'by_area' | 'by_crop' | 'by_gender' | 'by_month'>('by_person')
   const [pick, setPick] = useState<string | null>(null)      // a bar clicked: its days in the register, and its breakdown
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep the work register.</p></div>
@@ -721,28 +729,24 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Work and labour</p><h1 className="serif">Who worked, on what, where, and what it cost.</h1></div>
         <div className="row no-print"><PeriodPick p={period} set={(p) => { setPeriod(p); setPick(null) }} />
-          <button className="primary" onClick={() => { setFiles([]); setForm({ day: today(), days: 1, paid: 1, task: 'weeding' }) }}>Add a work day</button>
-          <button className="ghost" onClick={() => { setFace(null); setPerson({ active: 1 }) }}>Add a person</button>
+          <button className="primary" onClick={() => setForm({ day: today(), days: 1, paid: 1, task: 'weeding' })}>Add a work day</button>
+          <button className="ghost" onClick={() => setPerson({ active: 1 })}>Add a person</button>
           {onWages && <button className="ghost" onClick={onWages}>📈 Wages over time</button>}</div>
       </div>
       {stale && <p className="hint page-reading" role="status">{err || `Reading ${period.label}…`}</p>}
       <LabourTiles L={L} year={year} />
       {person && <RecordForm settings={settings} kind="workers" fields={personFields} places={places} start={person} title={person.uid ? `Change ${String(person.name)}` : 'Someone who works on the farm'}
         extra={(d) => <PersonPhoto d={{ ...person, ...d }} file={face} setFile={setFace} settings={settings} />}
-        onDone={async (r) => { if (face) await setPhoto(r.uid, (person.photo as Face | null) ?? null, face).catch(noPhoto); setFace(null); setPerson(null); setBump((b) => b + 1); load() }}
+        hasFile={!!face} onMoved={async (r, was) => { if (r) await keepFace(r, was); setFace(null) }}
+        onDone={async (r) => { await keepFace(r, person); setFace(null); setPerson(null); setBump((b) => b + 1); load() }}
         onCancel={() => { setFace(null); setPerson(null) }} />}
       {form && <RecordForm settings={settings} kind="work_days" fields={dayFields} places={places} start={form} title={form.uid ? 'Change the work day' : 'A work day'}
         extra={() => <WorkPhotos files={files} setFiles={setFiles} />}
-        onDone={async (r) => {
-          const failed: string[] = []
-          for (const f of files) await addBookMedia(settings, 'work_days', r.uid, f).catch((e: Error) => failed.push(`${f.name}: ${e.message}`))
-          setFiles([]); setForm(null); load()
-          if (failed.length) void ask(`The work day is saved, but ${failed.length === 1 ? 'a photo' : `${failed.length} photos`} didn't go with it:\n${failed.join('\n')}`, 'OK')
-          fillFarmDays(settings).catch(() => {})     // the journal's farm day for it, with the photos
-        }} onCancel={() => { setFiles([]); setForm(null) }} />}
-      {L.workers.length > 0 && <People L={L} year={/^\d{4}$/.test(period.key) ? period.key : period.label} settings={settings} onEdit={(w) => { setFace(null); setPerson({ ...w }) }}
+        hasFile={files.length > 0} onMoved={async (r) => { if (r) await keepPhotos(r); setFiles([]) }}
+        onDone={async (r) => { await keepPhotos(r); setFiles([]); setForm(null); load() }} onCancel={() => { setFiles([]); setForm(null) }} />}
+      {L.workers.length > 0 && <People L={L} year={/^\d{4}$/.test(period.key) ? period.key : period.label} settings={settings} onEdit={(w) => setPerson({ ...w })}
         onPhoto={(w, f) => { setPhoto(w.uid, w.photo ?? null, f).then(load).catch((e: Error) => said(`The photo was not saved: ${e.message}`)) }}
-        onDay={(w) => { setFiles([]); setForm({ day: today(), days: 1, paid: 1, task: w.year?.task ?? 'weeding', worker_uid: w.uid }) }} />}
+        onDay={(w) => setForm({ day: today(), days: 1, paid: 1, task: w.year?.task ?? 'weeding', worker_uid: w.uid })} />}
       {L.days.length > 0 && (() => {
         // the bar clicked: its days, the share of each day that is its (a day on two blocks is half each), and what
         // it was made of: a person's work, or the people behind a work, block, crop, gender or month

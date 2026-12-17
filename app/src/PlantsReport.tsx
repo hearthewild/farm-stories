@@ -92,6 +92,13 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
   const living = shown.filter((p) => p.status === 'alive').reduce((a, p) => a + p.count, 0)
   const stressed = shown.filter((p) => p.status === 'alive' && p.stressed).reduce((a, p) => a + p.count, 0)
   const kgYear = shown.reduce((a, p) => a + p.harvest_kg_year, 0)
+  // Picked for a crop and not for named plants (the usual way with coffee and pepper): in the harvest book, not in the sums above
+  const unnamed = useMemo(() => {
+    const named = new Map<string, number>()
+    for (const p of all) named.set(p.kind, (named.get(p.kind) ?? 0) + p.harvest_kg_year)
+    return Object.entries(reg?.harvest_by_kind ?? {}).map(([k, h]) => [k, h.kg_year - (named.get(k) ?? 0)] as const)
+      .filter(([k, n]) => n >= 0.05 && (!kind || k === kind)).sort((a, b) => b[1] - a[1])
+  }, [all, reg, kind])
   const title = kind || 'Every plant'
   const statusName = STATUSES.find(([k]) => k === status)?.[1] ?? ''
 
@@ -161,8 +168,11 @@ export function PlantsReport({ data, settings }: { data: FarmData; settings: Set
             <div className="t-green"><i aria-hidden>🌳</i><b>{living}</b><span>living</span></div>
             <div className="t-amber"><i aria-hidden>🥀</i><b>{stressed}</b><span>looking stressed</span></div>
             <div className="t-lime"><i aria-hidden>🌱</i><b>{kind ? shown.length : byKind.length}</b><span>{kind ? (shown.length === 1 ? 'plant listed' : 'plants listed') : 'kinds'}</span></div>
-            <div className="t-blue"><i aria-hidden>🧺</i><b>{kgYear ? kg(kgYear) : '—'}</b><span>harvested in {year}</span></div>
+            <div className="t-blue"><i aria-hidden>🧺</i><b>{kgYear ? kg(kgYear) : '—'}</b><span>harvested in {year} from named plants</span></div>
           </section>
+          {unnamed.length > 0 && <p className="hint">{area
+            ? 'Harvests written down for a crop, and not for named plants, are not counted here.'
+            : <>Another <b>{kg(unnamed.reduce((n, [, x]) => n + x, 0))}</b> picked in {year} {kind ? 'is written down for the crop' : 'is written down for a crop'}, not for named plants{kind ? '' : `: ${unnamed.slice(0, 5).map(([k, x]) => `${k} ${kg(x)}`).join(', ')}${unnamed.length > 5 ? ' and others' : ''}`}. All of it is under Harvests.</>}</p>}
 
           <WhereMap data={data} plants={shown} />
 

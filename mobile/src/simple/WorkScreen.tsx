@@ -8,7 +8,7 @@ import { today } from '../ui/formBits'
 import { dayName, money, useT } from '../i18n/index.ts'
 import { taskName } from '../i18n/names'
 import { WORK_TASKS } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarmTick, useLook, useMonth, YearMonths, SheetScroll, askLeave } from './bits'
 import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, usualWage, workDays, type Person } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
@@ -17,7 +17,7 @@ export function WorkScreen() {
   const { c } = useLook()
   const t = useT()
   useFarmTick()
-  const [month, setMonth] = useState(today().slice(0, 7))
+  const [month, setMonth] = useMonth()
   const [form, setForm] = useState(false)
   const [old, setOld] = useState(false)      // people who stopped: kept, and can come back
   const [newPerson, setNewPerson] = useState(false)

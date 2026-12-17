@@ -4,6 +4,7 @@
 // Settings live only on this computer (localStorage), never in the farm file.
 import type { Stamp } from './lib/news'
 import type { WaterSummary, WaterTerrain, WaterWork, Catchment } from './waterTypes'
+import { localDay, nextDay } from './lib/day'
 import { baseName } from './lib/paths'
 import type { FarmData, Journal, JournalEntry, JournalMedia, NameIdea, FarmWeather, Helpers, InatStats, NatureOverview, Period, Sightings, Sources, Theme, Plans, Designer, StationSettings, LiveWeather, Birds, Cert, Certs, FarmStory, WxBoard, ForecastSettings, Money, MoneyLine, MoneyReceipt, MoneySettings, KindPage, FarmCosts, HtwCard, DocList, FarmDoc, VaultState, SoilTest, LandParcels, TaskBoard, Task, TaskList, TaskSuggestion, TaskParse, CertPlan, HarvestWhy, OfflineAI } from './types'
 
@@ -81,6 +82,7 @@ export type FarmStatus = {
   devices: FarmDevice[]; now: string
   // who may see what (engine/farmstories/roles.py): each device's role, the role of one not given any, and the asker's
   waiting_ok?: number
+  unsettled?: boolean      // the farm was sent to the server, whose last answer never came
   roles?: { new: 'owner' | 'worker'; devices: Record<string, Role> }; my_role?: Role
 }
 export type Role = 'owner' | 'manager' | 'worker'
@@ -135,8 +137,10 @@ export const copyRefresh = (s: Settings) => call<{ ok: boolean }>(s, '/sync/copy
 export const outboxDrop = (s: Settings, id: string) => call<{ items: OutboxItem[] }>(s, `/sync/copy/outbox/${id}/drop`, { method: 'POST' })
 /** Make this computer the farm's home: the server lets go if it answers, else this copy takes over. */
 export const homeTake = (s: Settings, folder: string) =>
-  call<{ farm: string; how: 'moved' | 'took over'; home: FarmHome }>(s, '/sync/home/take', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) })
+  call<{ farm: string; how: 'moved' | 'took over'; home: FarmHome; failed?: number }>(s, '/sync/home/take', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) })
 /** On the computer that is the home: send the farm to the server, which becomes the home again. */
+/** The server's last answer never came and it doesn't come back: this computer stays the farm's home. */
+export const homeKeep = (s: Settings) => call<{ home: FarmHome }>(s, '/sync/home/keep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
 export const homeSend = (s: Settings) => call<{ home: FarmHome; farm: string }>(s, '/sync/home/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
 
 // ---------------------------------------------------------------- undo for the whole app
@@ -375,6 +379,17 @@ export type InatFeedItem = { id: string; at: string; added: string; what: string
 export type InatFeed = { items: InatFeedItem[]; links: { label: string; url: string }[]; user: string; project: string; checked: string | null; every_min: number; note: string }
 export const getInatFeed = (s: Settings, limit = 24) => call<InatFeed>(s, `/farm/inaturalist/feed?limit=${limit}`)
 export const getPeriod = (s: Settings, from: string, to: string) => call<Period>(s, `/farm/period?from=${from}&to=${to}`)
+
+/** The year to show the wild life's work for, with its records. This year so far; but in January a year of a few days
+ *  says nothing, so the year just finished is shown, when anything was recorded in it. */
+export async function workYear(s: Settings, now = new Date()): Promise<{ year: number; period: Period }> {
+  const y = now.getFullYear()
+  if (now.getMonth() === 0) {
+    const last = await getPeriod(s, `${y - 1}-01-01`, `${y}-01-01`)
+    if (last.kinds ?? last.species.length) return { year: y - 1, period: last }
+  }
+  return { year: y, period: await getPeriod(s, `${y}-01-01`, nextDay(localDay(now))) }
+}
 
 // ---------------------------------------------------------------- one plant
 export type PlantChange = {

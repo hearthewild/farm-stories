@@ -150,7 +150,12 @@ def made_by(con: sqlite3.Connection, d: Dict[str, Any]) -> Optional[str]:
     for link, table, page in MADE_BY:
         if not d.get(link) or (link == "asset_uid" and d.get("category") not in CAPITAL_CATEGORIES):
             continue           # a repair hangs on a machine too, but is a bill of its own
-        if con.execute("SELECT 1 FROM %s WHERE uid=? AND deleted_at IS NULL" % table, (d[link],)).fetchone():
+        if link == "animal_event_uid":       # Animals shows a sale only while its animals are there
+            there = con.execute("SELECT 1 FROM animal_events e JOIN animal_groups g ON g.uid=e.group_uid "
+                                "WHERE e.uid=? AND e.deleted_at IS NULL AND g.deleted_at IS NULL", (d[link],)).fetchone()
+        else:
+            there = con.execute("SELECT 1 FROM %s WHERE uid=? AND deleted_at IS NULL" % table, (d[link],)).fetchone()
+        if there:
             return page
     return None
 
@@ -416,7 +421,10 @@ def farm_costs(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str
     first = (dt.date.fromisoformat(today) - dt.timedelta(days=365)).isoformat()
     start = starter(con)
     # a rupee starter value an older app saved along with another number is still only the starter
-    saved = {k: v for k, v in _facts(con).items() if not (k in RUPEES and v == STARTER[k] and start[k] == 0)}
+    # (one the farmer typed, the same by chance, is theirs: sync._set_farm_numbers keeps which were typed)
+    r = con.execute("SELECT value FROM farm_meta WHERE key='farm_numbers_typed'").fetchone()
+    typed = set(json.loads(r[0])) if r else set()
+    saved = {k: v for k, v in _facts(con).items() if k in typed or not (k in RUPEES and v == STARTER[k] and start[k] == 0)}
     facts = {k: saved.get(k, start[k]) for k in FACT_KEYS}
     rec = records(con, today)
     # what the records give wins over a typed or starter guess

@@ -230,14 +230,15 @@ def facts(con: sqlite3.Connection, first: str, last: str, parts: List[str],
         # the work register: who worked, on what and where, with the day's photos
         from . import book as _book
         names = {u: n for u, n in _q(con, "SELECT uid, name FROM workers")}
-        areas = {u: n for u, n in _q(con, "SELECT uid, name FROM areas WHERE deleted_at IS NULL")}
+        from .farmwork import Blocks
+        then = Blocks(con, {u: {"name": n} for u, n in _q(con, "SELECT uid, name FROM areas WHERE deleted_at IS NULL")})
         wds = _book.rows(con, "work_days", "day BETWEEN ? AND ?", (first, last))
         media = _book.media_of(con, [d["uid"] for d in wds])
         for d in reversed(wds):          # rows come newest first: this is the order they were written down
             lab = put(d["day"], "labour")
             lab.setdefault("days", []).append({
                 "who": names.get(d.get("worker_uid") or "") or d.get("person") or "Someone",
-                "task": d.get("task"), "areas": [areas[u] for u in _book.work_areas(d) if areas.get(u)],
+                "task": d.get("task"), "areas": [n for n in (then.name(u) for u in then.now(_book.work_areas(d))) if n],
                 "days": d.get("days") if d.get("days") is not None else round((d.get("hours") or 0) / 8, 2)})
             for m in media.get(d["uid"], []):
                 lab.setdefault("photos", []).append({**m, "from": "work"})

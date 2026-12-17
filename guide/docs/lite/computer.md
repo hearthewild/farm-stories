@@ -3,7 +3,8 @@
 Farm Stories also runs on a computer, with a bigger farm map, plants, water and sensors: that is **Advanced**. Pair
 the phone with the computer (see [Your phone and your computer](../start/phone.md)) and switch in **Settings › Lite or
 Advanced**. Money, work, harvests, plants and the map are then on both. If you stop using the computer, **Settings ›
-Stop using the computer** and the phone carries on with everything.
+Stop using the computer** and the phone carries on with everything. Diary photos already sent are only on the
+computer: save the ones you want from there first.
 
 ## A new phone for a farm on a computer
 

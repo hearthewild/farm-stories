@@ -424,7 +424,7 @@ export function WaterPage({ settings, live, data }: { settings: Settings; live: 
         <div className="w-tile sky"><span className="w-ico">🏠</span><b>{w ? <Count to={w.roof.litres_year} fmt={litres} /> : '–'}</b><span>roofs can catch a year</span>
           {w && <em>{u.m2(w.roof.m2)} of roof at {u.rain(w.roof.rain_mm)}</em>}</div>
         <div className="w-tile green"><span className="w-ico">🌱</span><b>{w?.land.kept_pct != null ? <Count to={w.land.kept_pct} fmt={(v) => `${v.toFixed(1)}%`} /> : '–'}</b><span>of the rain stays on the land</span>
-          {w && <em>{m3(w.land.kept_m3)} of {m3(w.land.rain_m3)} this year</em>}</div>
+          {w && <em>{m3(w.land.kept_m3)} of {m3(w.land.rain_m3)} in the last 12 months</em>}</div>
         <div className={`w-tile ${ws?.lasts_days != null ? 'red' : 'sun'}`}><span className="w-ico">{!ws ? '💧' : ws.lasts_days != null ? '⚠️' : '☀️'}</span>
           <b>{ws ? (ws.lasts_days != null ? `${ws.lasts_days} days` : ws.rains_month ? `Until ${MONTHS[ws.rains_month - 1]}` : '–') : '–'}</b>
           <span>{!ws ? 'how long the stored water lasts' : ws.lasts_days != null ? 'the stored water lasts' : 'the stored water lasts, to the rains'}</span>

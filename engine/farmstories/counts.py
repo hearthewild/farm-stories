@@ -98,6 +98,20 @@ def today(con: Optional[sqlite3.Connection] = None, now: Optional[dt.datetime] =
     return now.astimezone(farm_tz(con)).date()
 
 
+def said_at(body: Dict[str, Any], after: Optional[str] = None) -> str:
+    """When a change was made, as the phone or computer that made it says (`made_at`): it may have waited days for the
+    farm to answer. Now, when it doesn't say, or says a time still to come or before `after`."""
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    try:
+        t = dt.datetime.fromisoformat(str(body.get("made_at") or "").replace("Z", "+00:00"))
+        first = dt.datetime.fromisoformat(str(after).replace("Z", "+00:00")) if after else None
+        if t.tzinfo and t <= now and (first is None or first.tzinfo is None or t >= first.replace(microsecond=0)):
+            now = t.astimezone(dt.timezone.utc).replace(microsecond=0)
+    except ValueError:
+        pass
+    return now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def local_day(at: Optional[str], minutes: int = DEFAULT_TZ_MIN) -> Optional[str]:
     """The farm's calendar day of a stored time: '2026-12-01T20:00:00Z' -> '2026-12-02' in India. A bare day, or a
     time with no zone, is already the farm's."""

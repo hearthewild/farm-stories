@@ -85,7 +85,7 @@ export function AnimalsPage({ settings, live }: { settings: Settings; live: bool
     { key: 'to_uid', label: 'To', type: 'water', required: true }, { key: 'carries', label: 'Carries', type: 'select', choices: (flow?.carries ?? ['water']).map((c) => [c, cap(c)]) },
     { key: 'how', label: 'How', placeholder: 'pump, pipe, overflow, by hand' }, { key: 'notes', label: 'Notes', type: 'notes' },
   ]
-  const what = String(ev?.what ?? 'note')
+  const keepFile = async (r: BookRow) => { if (file) await addBookMedia(settings, 'animal_events', r.uid, file).catch(noPhoto) }
   return (
     <div className="page animals">
       <div className="fp-head certs-head">
@@ -99,9 +99,10 @@ export function AnimalsPage({ settings, live }: { settings: Settings; live: bool
         onDone={() => { setGroup(null); setBump((b) => b + 1); load(); loadFlow() }} onCancel={() => setGroup(null)} />}
       {link && <RecordForm settings={settings} kind="water_links" fields={linkFields} places={places} start={link} title="Water goes from one place to another"
         onDone={() => { setLink(null); loadFlow() }} onCancel={() => setLink(null)} />}
-      {ev && <RecordForm key={what} settings={settings} kind="animal_events" fields={evFields(what)} places={places} start={ev} title={ev.uid ? 'Change the record' : `What happened to ${String(ev._name)}`}
-        extra={(d, set) => { if (d.what !== ev.what) setTimeout(() => setEv({ ...ev, ...d }), 0); void set; return ev.uid ? null : <label className="mf-file">A photo or video (optional)<input type="file" accept="image/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label> }}
-        onDone={async (r) => { if (file) await addBookMedia(settings, 'animal_events', r.uid, file).catch(noPhoto); setFile(null); setEv(null); load() }} onCancel={() => { setEv(null); setFile(null) }} />}
+      {ev && <RecordForm settings={settings} kind="animal_events" fields={(d) => evFields(String(d.what ?? 'note'))} places={places} start={ev} title={ev.uid ? 'Change the record' : `What happened to ${String(ev._name)}`}
+        extra={(d) => d.uid ? null : <label className="mf-file">A photo or video (optional)<input type="file" accept="image/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
+        hasFile={!!file} onMoved={async (r) => { if (r) await keepFile(r); setFile(null); load() }}
+        onDone={async (r) => { await keepFile(r); setFile(null); setEv(null); load() }} onCancel={() => { setEv(null); setFile(null) }} />}
       {flow && <WaterChain flow={flow} />}
       {A.groups.length === 0 && <section className="fcard empty-state"><p className="serif">No animals yet.</p><p className="hint">Add the fish in the pond, the hens or the cows: how many you got, where from and where they live. Then record what happens: deaths, a snake, some given away, feeding.</p></section>}
       {A.groups.map((g) => (
@@ -109,7 +110,7 @@ export function AnimalsPage({ settings, live }: { settings: Settings; live: bool
           <div className="cardhead">
             <h2 className="serif">{ICON[g.kind] ?? '🐾'} {g.name}{g.breed ? <small> · {g.breed}{g.scientific ? <i> ({g.scientific})</i> : null}</small> : null}</h2>
             <div className="row no-print">
-              <button className="primary small" onClick={() => { setFile(null); setEv({ group_uid: g.uid, _name: g.name, day: today(), what: 'killed', count: 1, cause: 'snake' }) }}>Record what happened</button>
+              <button className="primary small" onClick={() => setEv({ group_uid: g.uid, _name: g.name, day: today(), what: 'killed', count: 1, cause: 'snake' })}>Record what happened</button>
               <button className="ghost small" onClick={() => setEv({ group_uid: g.uid, _name: g.name, day: today(), what: 'fed' })}>Fed</button>
               <button className="ghost small" onClick={() => setEv({ group_uid: g.uid, _name: g.name, day: today(), what: 'counted', count: g.now })}>Count</button>
               <button className="ghost small" onClick={() => setGroup({ ...g })}>Edit</button>

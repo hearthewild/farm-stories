@@ -309,6 +309,11 @@ db.execSync(`
 // the computer can refuse one that would overwrite a newer change made elsewhere (laptop, server, another phone).
 if (!db.getAllSync<{ name: string }>('PRAGMA table_info(journal)').some((c) => c.name === 'base'))
   db.execSync('ALTER TABLE journal ADD COLUMN base TEXT')
+// refused: why the computer didn't take an entry. It stays here, is tried again at each sync, and holds nothing else back.
+if (!db.getAllSync<{ name: string }>('PRAGMA table_info(journal)').some((c) => c.name === 'refused'))
+  db.execSync('ALTER TABLE journal ADD COLUMN refused TEXT')
+/** As `base` of an entry: this computer's farm doesn't have it (it came from another, or a newer copy), and it stays here. */
+const ELSEWHERE = 'elsewhere'
 
 export type RemoteMedia = { uid: string; name: string; kind: 'photo' | 'video'; caption?: string | null }
 /** What the computer said about an entry at the last sync. */
@@ -336,7 +341,7 @@ export function localStamp(d: Date): string {
 function toEntry(r: DiaryRow): DiaryEntry {
   return {
     uid: r.uid, at: r.at, day: r.day, text: r.text, kind: r.kind === 'farm' ? 'farm' : 'written', starred: !!r.starred,
-    pending: (r.pending as DiaryEntry['pending']) ?? null, remote: r.remote ? (JSON.parse(r.remote) as Remote) : null, base: r.base ?? null,
+    pending: (r.pending as DiaryEntry['pending']) ?? null, remote: r.remote ? (JSON.parse(r.remote) as Remote) : null, base: r.base === ELSEWHERE ? null : r.base ?? null,
     photos: db.getAllSync<{ uid: string; kind: 'photo' | 'video'; path: string }>(
       'SELECT uid, kind, path FROM journal_media WHERE entry_uid = ? ORDER BY created_at', r.uid),
     stamp: r.updated_at,
@@ -381,11 +386,12 @@ export function diaryStreak(): number {
 /** Write a new entry or change one: kept here at once, sent at the next sync. */
 export function writeDiary(x: { uid?: string; at: string; text: string; starred: boolean; photos: { uid: string; kind: 'photo' | 'video'; path: string; taken?: string | null }[]; dropPhotos?: string[] }): string {
   const now = new Date().toISOString()
-  const id = x.uid ?? uid()
+  // one deleted on the computer while it was open here: these words are a new entry, not one the computer would refuse
+  const old = x.uid ? db.getFirstSync<{ pending: string | null }>('SELECT pending FROM journal WHERE uid = ?', x.uid) : null
+  const id = old ? x.uid! : uid()
   db.withTransactionSync(() => {
-    const old = db.getFirstSync<{ pending: string | null }>('SELECT pending FROM journal WHERE uid = ?', id)
     if (old) {
-      db.runSync('UPDATE journal SET at = ?, day = ?, text = ?, starred = ?, pending = ?, updated_at = ? WHERE uid = ?',
+      db.runSync('UPDATE journal SET at = ?, day = ?, text = ?, starred = ?, pending = ?, updated_at = ?, refused = NULL WHERE uid = ?',
         x.at, dayOfStamp(x.at), x.text, x.starred ? 1 : 0, old.pending === 'new' ? 'new' : 'change', now, id)
     } else {
       db.runSync('INSERT INTO journal (uid, at, day, text, kind, starred, pending, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
@@ -401,7 +407,7 @@ export function writeDiary(x: { uid?: string; at: string; text: string; starred:
 }
 
 export function starDiary(id: string, on: boolean): void {
-  db.runSync("UPDATE journal SET starred = ?, pending = CASE WHEN pending = 'new' THEN 'new' ELSE 'change' END, updated_at = ? WHERE uid = ?",
+  db.runSync("UPDATE journal SET starred = ?, pending = CASE WHEN pending = 'new' THEN 'new' ELSE 'change' END, updated_at = ?, refused = NULL WHERE uid = ?",
     on ? 1 : 0, new Date().toISOString(), id)
   kept()
 }
@@ -416,7 +422,7 @@ export function dropDiary(id: string): string[] {
     db.runSync('DELETE FROM journal WHERE uid = ?', id)
     return files
   }
-  db.runSync("UPDATE journal SET pending = 'delete', updated_at = ? WHERE uid = ?", new Date().toISOString(), id)
+  db.runSync("UPDATE journal SET pending = 'delete', updated_at = ?, refused = NULL WHERE uid = ?", new Date().toISOString(), id)
   kept()
   return []
 }
@@ -432,6 +438,43 @@ export function rehomeDiary(old: string): string {
   return id
 }
 
+function inOne<T>(f: () => T): T { let r: T; db.withTransactionSync(() => { r = f() }); return r! }
+
+/** The computer said no to this entry, and why. Changed here, it is asked again as a new one. */
+export const diaryRefused = (id: string, why: string) => { db.runSync('UPDATE journal SET refused = ? WHERE uid = ?', why.slice(0, 300), id) }
+
+/** This computer's farm is another one, or an older copy of this one. With `send`, the diary here goes to it once (an
+ *  entry it has already, with the same words, stays one); else it only stays here. Nothing of it is taken for deleted. */
+export function keepDiary(send: boolean): Resent[] {
+  return inOne(() => {
+    db.runSync('UPDATE journal SET remote = NULL, base = ? WHERE kind IS NULL AND pending IS NULL', ELSEWHERE)
+    db.runSync("DELETE FROM journal WHERE kind = 'farm'")      // the farm's own days: this farm brings its own
+    if (!send) return []
+    const photos = db.getAllSync<Resent>("SELECT 'diary' AS of, uid, path FROM journal_media WHERE synced_at IS NOT NULL")
+    db.runSync('UPDATE journal_media SET synced_at = NULL')
+    db.runSync("UPDATE journal SET pending = 'new', base = NULL WHERE base = ? AND (text <> '' OR uid IN (SELECT entry_uid FROM journal_media))", ELSEWHERE)
+    return photos
+  })
+}
+/** A photo that goes to the farm once more: one no longer on the phone went before, so it is not "lost". */
+export type Resent = { of: 'diary' | 'log' | 'record'; uid: string; path: string }
+
+/** The farm came back from a backup made at `made` (null: not known): what went to it after that goes once more. It
+ *  knows each by its uid, so what it still has is not doubled; a plant's change has none there, and only goes when it
+ *  is surely newer than the backup, so it never undoes a later one. */
+export function sendAgain(made: string | null): Resent[] {
+  const ms = made ? Date.parse(made) : 0
+  const from = (min: number) => (ms ? new Date(ms - min * 60000).toISOString() : '')
+  return inOne(() => {
+    const photos = [...db.getAllSync<Resent>("SELECT 'log' AS of, uid, path FROM media WHERE synced_at > ? AND refused IS NULL", from(1440)),
+      ...db.getAllSync<Resent>("SELECT 'record' AS of, uid, photo AS path FROM records WHERE synced_at > ? AND photo_sent = 1 AND photo IS NOT NULL AND refused IS NULL", from(1440))]
+    for (const x of ['events', 'media', 'shapes', 'new_plants']) db.runSync(`UPDATE ${x} SET synced_at = NULL WHERE synced_at > ? AND refused IS NULL`, from(1440))
+    db.runSync("UPDATE records SET synced_at = NULL, photo_sent = 0 WHERE synced_at > ? AND refused IS NULL AND kind <> 'plant_edit'", from(1440))
+    if (ms) db.runSync("UPDATE records SET synced_at = NULL WHERE synced_at > ? AND refused IS NULL AND kind = 'plant_edit'", from(0))
+    return photos
+  })
+}
+
 export function unsentDiary(): DiaryEntry[] {
   return db.getAllSync<DiaryRow>('SELECT * FROM journal WHERE pending IS NOT NULL ORDER BY at').map(toEntry)
 }
@@ -443,24 +486,26 @@ export function diarySent(id: string, gone = false, stamp?: string): void {
     db.runSync('DELETE FROM journal_media WHERE entry_uid = ?', id)
     db.runSync('DELETE FROM journal WHERE uid = ?', id)
   } else if (stamp) {
-    db.runSync("UPDATE journal SET pending = CASE WHEN updated_at = ? THEN NULL WHEN pending = 'new' THEN 'change' ELSE pending END WHERE uid = ?", stamp, id)
-  } else db.runSync('UPDATE journal SET pending = NULL WHERE uid = ?', id)
+    db.runSync("UPDATE journal SET refused = NULL, pending = CASE WHEN updated_at = ? THEN NULL WHEN pending = 'new' THEN 'change' ELSE pending END WHERE uid = ?", stamp, id)
+  } else db.runSync('UPDATE journal SET pending = NULL, refused = NULL WHERE uid = ?', id)
 }
 
 /** Photos to send: only those of entries the computer already has. */
 export function unsentDiaryPhotos(): { uid: string; entry_uid: string; path: string; taken: string | null }[] {
   return db.getAllSync<{ uid: string; entry_uid: string; path: string; taken: string | null }>(
     "SELECT m.uid, m.entry_uid, m.path, m.taken FROM journal_media m JOIN journal j ON j.uid = m.entry_uid " +
-    "WHERE m.synced_at IS NULL AND COALESCE(j.pending, '') NOT IN ('new', 'delete')")
+    "WHERE m.synced_at IS NULL AND COALESCE(j.pending, '') NOT IN ('new', 'delete') AND COALESCE(j.base, '') <> 'elsewhere'")
 }
 
 export function diaryPhotoSent(id: string): void {
   db.runSync('UPDATE journal_media SET synced_at = ? WHERE uid = ?', new Date().toISOString(), id)
 }
 
+/** What waits to go. Not what the computer refused, nor a diary held back until the owner says which farm it belongs to. */
 export function diaryPending(): number {
-  return (db.getFirstSync<{ n: number }>("SELECT (SELECT count(*) FROM journal WHERE pending IS NOT NULL) + " +
-    "(SELECT count(*) FROM journal_media WHERE synced_at IS NULL) AS n")?.n) ?? 0
+  if (getSetting('diary_held') === '1') return 0
+  return (db.getFirstSync<{ n: number }>("SELECT (SELECT count(*) FROM journal WHERE pending IS NOT NULL AND refused IS NULL) + " +
+    "(SELECT count(*) FROM journal_media m JOIN journal j ON j.uid = m.entry_uid WHERE m.synced_at IS NULL AND j.refused IS NULL AND COALESCE(j.base, '') <> 'elsewhere') AS n")?.n) ?? 0
 }
 
 type Pulled = { uid: string; at: string; day: string; text: string; kind: string; starred: boolean; rev?: string; status?: string; reader?: string | null
@@ -486,7 +531,7 @@ export function cacheDiary(list: Pulled[], first: string): string[] {
       files.push(...db.getAllSync<{ path: string }>('SELECT path FROM journal_media WHERE entry_uid = ? AND synced_at IS NOT NULL', e.uid).map((m) => m.path))
       db.runSync('DELETE FROM journal_media WHERE entry_uid = ? AND synced_at IS NOT NULL', e.uid)
     }
-    for (const r of db.getAllSync<{ uid: string }>('SELECT uid FROM journal WHERE day >= ? AND pending IS NULL', first))
+    for (const r of db.getAllSync<{ uid: string }>('SELECT uid FROM journal WHERE day >= ? AND pending IS NULL AND base IS NOT ?', first, ELSEWHERE))
       if (!seen.has(r.uid)) {
         files.push(...db.getAllSync<{ path: string }>('SELECT path FROM journal_media WHERE entry_uid = ?', r.uid).map((m) => m.path))
         db.runSync('DELETE FROM journal_media WHERE entry_uid = ?', r.uid)
@@ -579,7 +624,7 @@ export const recordsPending = () => db.getFirstSync<{ n: number }>('SELECT count
 /** A task ticked done on the phone, told to the computer at the next sync. */
 export const tickTask = (id: string) => { db.runSync('INSERT OR IGNORE INTO done_tasks (uid, at) VALUES (?, ?)', id, new Date().toISOString()); kept() }
 export const tickedTasks = (): string[] => db.getAllSync<{ uid: string }>('SELECT uid FROM done_tasks').map((r) => r.uid)
-export const unsentTicks = (): string[] => db.getAllSync<{ uid: string }>('SELECT uid FROM done_tasks WHERE synced_at IS NULL').map((r) => r.uid)
+export const unsentTicks = (): { uid: string; at: string }[] => db.getAllSync<{ uid: string; at: string }>('SELECT uid, at FROM done_tasks WHERE synced_at IS NULL')
 export const tickSent = (id: string) => db.runSync('UPDATE done_tasks SET synced_at = ? WHERE uid = ?', new Date().toISOString(), id)
 export const untickTask = (id: string) => { db.runSync('DELETE FROM done_tasks WHERE uid = ? AND synced_at IS NULL', id); kept() }
 /** Ticks the farm was told before `asked`: its own list says now what is done, so a task opened again shows again. */

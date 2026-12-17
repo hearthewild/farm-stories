@@ -31,6 +31,9 @@ export function cropIndex(name: string | undefined): number | null {
   return i >= 0 ? i : null
 }
 
+/** The engine's word that the farmer typed this one, though it is the same as the Indian starter price. */
+const theirs = (k: string) => !!costs?.typed?.includes(k) || (costs?.costs as Record<string, { from?: string }> | undefined)?.[k]?.from === 'typed'
+
 const merge = () => {
   const books = Object.fromEntries(Object.entries(costs?.costs ?? {}).filter(([, c]) => c.from === 'books').map(([k, c]) => [k, c.value]))
   // what the records give (the land, young trees come up by themselves, the main crop) wins over a typed guess; bills win for money
@@ -40,7 +43,7 @@ const merge = () => {
   if (r?.seedlings) rec.seedlings = r.seedlings.value
   const ci = cropIndex(r?.crop_name?.value)
   if (ci != null) rec.crop = ci
-  const none = money.base === 'INR' ? {} : Object.fromEntries(RUPEES.filter((k) => typed[k] === FARM_DEFAULTS[k] && !(k in changed)).map((k) => [k, 0]))
+  const none = money.base === 'INR' ? {} : Object.fromEntries(RUPEES.filter((k) => typed[k] === FARM_DEFAULTS[k] && !(k in changed) && !theirs(k)).map((k) => [k, 0]))
   current = { ...typed, ...none, ...rec, ...books }
   current.skip = Math.min(current.skip, current.sprays)     // here, not in what was typed: "1" of "12" sprays would lose it
   listeners.forEach((l) => l())

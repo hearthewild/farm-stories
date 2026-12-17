@@ -194,7 +194,9 @@ class PhoneTroubleTest(_Base):
         b = {"uid": "jour-0001-aaaa", "text": "Rain", "at": "2026-12-15T07:00:00+05:30"}
         self.ask("/journal", body=b)
         self.assertEqual(self.ask("/journal", body={**b, "text": "Rain, 12 mm"})[1]["text"], "Rain, 12 mm")
-        self.assertEqual(self.ask("/journal", device=BOSS, body={**b, "text": "Not mine to change"})[1]["text"], "Rain, 12 mm")
+        # another phone's words under the same name never touch these, and are not lost either: an entry of their own
+        self.assertNotEqual(self.ask("/journal", device=BOSS, body={**b, "text": "Not mine to change"})[1]["uid"], b["uid"])
+        self.assertEqual({e["uid"]: e["text"] for e in self.ask("/journal?from=2026-12-15")[1]["entries"] if e["kind"] != "farm"}[b["uid"]], "Rain, 12 mm")
 
     def test_two_phones_and_one_was_away(self):
         con = sqlite3.connect(self.farm)

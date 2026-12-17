@@ -6,7 +6,7 @@ import { SpeciesPic } from './SpeciesPic'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BUILTIN_LABEL, Board } from './Board'
 import { getUnits, inUnits } from './lib/units'
-import { getBoards, getJournal, getNature, getNatureScore, getPeriod, getTasks, saveLayout, tickTask, type BioPart, type Boards, type NatureScore, type ScoreSub, type Settings } from './farm'
+import { getBoards, getJournal, getNature, getNatureScore, getPeriod, getTasks, saveLayout, tickTask, workYear, type BioPart, type Boards, type NatureScore, type ScoreSub, type Settings } from './farm'
 import { openKind } from './Kind'
 import { Gauge } from './Biodiversity'
 import { WebOfLife } from './WebOfLife'
@@ -558,15 +558,15 @@ const SAVED_ICON: Record<string, string> = { hunters: '🦉', nectar: '🌺', fr
  *  priced job on its own (never added up: the ways of counting overlap), and a story of a place that lost its helpers
  *  and paid. From the year's records and the farm's own numbers; the full working is in the Nature's invoice report. */
 function NatureSaved({ settings, onOpen }: { settings: Settings; onOpen: () => void }) {
-  const year = new Date().getFullYear()
+  const [year, setYear] = useState(() => new Date().getFullYear())
   const [p, setP] = useState<Period | null>(null)
   const [f] = useFarmNumbers(settings)
   const known = useNumbersKnown()
   useMoney(settings)
   const [story, setStory] = useState(0)
   useEffect(() => {
-    getPeriod(settings, `${year}-01-01`, nextDay(localDay())).then(setP).catch(() => undefined)
-  }, [settings, year])
+    workYear(settings).then((x) => { setYear(x.year); setP(x.period) }).catch(() => undefined)
+  }, [settings])
   const rows = useMemo(() => (p ? pricedLines(p, f) : []), [p, f])
   const pests = rows.find((r) => r.id === 'insects')
   const shown = useCountUp(pests?.v?.[0] ?? 0)

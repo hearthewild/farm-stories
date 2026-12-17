@@ -59,6 +59,33 @@ class DiaryTest(unittest.TestCase):
         self.con.commit()
         journal.set_ai_reads(self.con, True)        # off by default for a new farm
 
+    def words(self):
+        return sorted(r[0] for r in self.con.execute("SELECT text FROM journal WHERE deleted_at IS NULL"))
+
+    def test_two_phones_with_one_name_for_an_entry_lose_no_words(self):
+        journal.save_entry(self.con, "The well ran dry", device="p1", uid="dup00001")
+        for _ in range(2):       # sent again when the answer is lost: still one entry
+            journal.save_entry(self.con, "The well ran dry. A new one is drilled", device="p2", uid="dup00001")
+        self.assertEqual(self.words(), ["The well ran dry", "The well ran dry. A new one is drilled"])
+        journal.update_entry(self.con, "dup00001", "The well is fine")
+        journal.save_entry(self.con, "The well ran dry", device="p1", uid="dup00001")        # an old copy of it
+        self.assertEqual(self.words()[0], "The well is fine")
+
+    def test_words_written_while_the_entry_was_deleted_are_kept(self):
+        journal.save_entry(self.con, "Rain", device="p1", uid="gone0001")
+        self.con.execute("UPDATE journal SET deleted_at='x' WHERE uid='gone0001'")
+        journal.save_entry(self.con, "Rain", device="p1", uid="gone0001")
+        self.assertEqual(self.words(), [])
+        journal.save_entry(self.con, "Rain all night, the bund held", device="p1", uid="gone0001")
+        self.assertEqual(self.words(), ["Rain all night, the bund held"])
+
+    def test_a_photo_alone_may_be_starred_before_the_photo_comes(self):
+        journal.save_entry(self.con, "", device="p1", uid="photo001", photos=True)
+        self.assertTrue(journal.update_entry(self.con, "photo001", "", starred=True)["starred"])
+        journal.save_entry(self.con, "Words", device="p1", uid="words001")
+        with self.assertRaises(ValueError):
+            journal.update_entry(self.con, "words001", "")
+
     def tearDown(self):
         self.con.close()
         self.tmp.cleanup()

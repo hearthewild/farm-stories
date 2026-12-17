@@ -1,8 +1,8 @@
 import Constants from 'expo-constants'
 import { t } from './i18n/index.ts'
 import { farmLength } from './ui/useLength'
-import { farmDb, farmPending, hasFarm, startFarm } from './farm/phone'
-import { exchange, farmSize, isBare, joinOf, type Batch } from './farm/both.ts'
+import { farmDb, farmPending, hasFarm, mode, startFarm } from './farm/phone'
+import { diaryGoes, exchange, farmSize, isBare, joinOf, whichFarm, type Batch, type Hello, type Join } from './farm/both.ts'
 import { baseCurrency, meta } from './farm/store'
 import { farmChanged } from './simple/bits'
 import { Platform } from 'react-native'
@@ -13,9 +13,9 @@ import { File, Paths } from 'expo-file-system'
 import { fetchGlance, keepGlance } from './lib/glance'
 import { askOwners } from './lib/ownersOk'
 import {
-  Plant, cacheDiary, cacheFarmMap, eventRefused, forgetTicks, mediaRefused, cachePlants, dayString, diaryPhotoSent, diarySent, localPlants, localShapes, markMapSynced, deviceUid,
+  type Plant, cacheDiary, cacheFarmMap, eventRefused, forgetTicks, mediaRefused, cachePlants, dayString, diaryPhotoSent, diarySent, localPlants, localShapes, markMapSynced, deviceUid, diaryRefused, keepDiary, sendAgain,
   markEventsSynced, markMediaSynced, recordPhotoSent, recordRefused, recordSent, rehomeDiary, unsentRecords, unsentTicks, tickSent, unsentDiary, unsentDiaryPhotos, unsyncedEntries, unsyncedMedia,
-  pendingCount, mapPending, diaryPending, setSetting, getSetting, plantCount,
+  type Resent, pendingCount, mapPending, diaryPending, setSetting, getSetting, plantCount,
 } from './db'
 
 /** A photo or video kept by this app, found again if iOS moved the app's folder: an update or a reinstall (a free
@@ -173,13 +173,13 @@ async function ask(base: string, path: string, code: string, method: string, bod
       headers: { 'X-Farm-Code': code, ...who(), ...extra, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     })
-    if (r.status === 401) throw new Error(t('sync_err_code'))
+    if (r.status === 401) throw Object.assign(new Error(t('sync_err_code')), { status: 401 })
     if (!r.ok) {
       const b = await r.json().catch(() => ({}))
       // 404/409 on a change or delete is the computer's own answer (deleted there, changed there); on a new entry, or
       // from a farm that moved to or from its server (`home`), it is not taken, and the entry stays to send.
       if (b.home || method === 'POST' || (r.status !== 404 && r.status !== 409))
-        throw new Error(t('sync_err_journal', { why: b.error || String(r.status) }))
+        throw Object.assign(new Error(t('sync_err_journal', { why: b.error || String(r.status) })), { status: r.status, home: b.home, why: b.error })
     }
     return r.status
   } catch (e) {
@@ -191,28 +191,18 @@ async function ask(base: string, path: string, code: string, method: string, bod
 }
 
 /** The journal: entries written, changed or deleted here, then their photos, then the computer's recent entries back
- * (the farm's own days included) so the diary can be read offline. Returns how many were sent. */
-async function syncDiary(base: string, code: string, onStep: (s: string) => void): Promise<number> {
+ * (the farm's own days included) so the diary can be read offline. Returns how many were sent; one the farm says no to
+ * is told in `refused` and stays, and the rest goes on. */
+async function syncDiary(base: string, code: string, onStep: (s: string) => void, refused: string[]): Promise<number> {
   const out = unsentDiary()
+  let sent = 0
   if (out.length) onStep(t('step_send_journal', { n: out.length }))
   for (const e of out) {
-    const hasPhotos = e.photos.length > 0
-    if (e.pending === 'new') {
-      await ask(base, '/journal', code, 'POST', { uid: e.uid, text: e.text, at: e.at, starred: e.starred, photos: hasPhotos })
-      diarySent(e.uid, false, e.stamp)
-    } else if (e.pending === 'change') {
-      const st = await ask(base, `/journal/${e.uid}`, code, 'PUT', { text: e.text, at: e.at, starred: e.starred, base: e.base ?? undefined })
-      if (st === 404 || st === 409) {
-        // deleted on the computer (404), or changed there too (409), while it was changed here: nothing is overwritten.
-        // The words written here are kept as a new entry beside the computer's, to read both and keep what's right.
-        const id = rehomeDiary(e.uid)
-        await ask(base, '/journal', code, 'POST', { uid: id, text: e.text, at: e.at, starred: e.starred, photos: hasPhotos })
-        diarySent(id, false, e.stamp)
-      } else diarySent(e.uid, false, e.stamp)
-    } else if (e.pending === 'delete') {
-      const st = await ask(base, `/journal/${e.uid}`, code, 'DELETE', undefined, e.base ? { 'X-Base-Rev': e.base } : {})
-      // 409: changed on the computer since this phone saw it, so it is kept there; the newer words come back below
-      diarySent(e.uid, st !== 409)
+    try { await sendEntry(base, code, e); sent++ } catch (x) {
+      if (later(x)) throw x
+      const why = (x as { why?: string }).why ?? (x as Error).message
+      diaryRefused(e.uid, why)
+      refused.push(`A journal entry (${e.day}): ${why}`)
     }
   }
   onStep(t('step_get_journal'))
@@ -223,7 +213,28 @@ async function syncDiary(base: string, code: string, onStep: (s: string) => void
   for (const path of cacheDiary(got.entries, first)) {
     try { const f = new File(path); if (f.exists) f.delete() } catch { /* already gone */ }
   }
-  return out.length
+  return sent
+}
+
+async function sendEntry(base: string, code: string, e: ReturnType<typeof unsentDiary>[number]): Promise<void> {
+    const hasPhotos = e.photos.length > 0
+    if (e.pending === 'new') {
+      await ask(base, '/journal', code, 'POST', { uid: e.uid, text: e.text, at: e.at, starred: e.starred, photos: hasPhotos })
+      diarySent(e.uid, false, e.stamp)
+    } else if (e.pending === 'change') {
+      const st = await ask(base, `/journal/${e.uid}`, code, 'PUT', { text: e.text, at: e.at, starred: e.starred, base: e.base ?? undefined })
+      if (st === 404 || st === 409) {
+        // deleted on the computer (404), or changed there too (409), while it was changed here: nothing is overwritten.
+        // The words written here are kept as a new entry beside the computer's, to read both and keep what's right.
+        const id = e.uid = rehomeDiary(e.uid)
+        await ask(base, '/journal', code, 'POST', { uid: id, text: e.text, at: e.at, starred: e.starred, photos: hasPhotos })
+        diarySent(id, false, e.stamp)
+      } else diarySent(e.uid, false, e.stamp)
+    } else if (e.pending === 'delete') {
+      const st = await ask(base, `/journal/${e.uid}`, code, 'DELETE', undefined, e.base ? { 'X-Base-Rev': e.base } : {})
+      // 409: changed on the computer since this phone saw it, so it is kept there; the newer words come back below
+      diarySent(e.uid, st !== 409)
+    }
 }
 
 /** The journal's photos and videos, for the entries the farm has. */
@@ -239,10 +250,19 @@ async function syncDiaryPhotos(base: string, code: string, onStep: (s: string) =
   }
 }
 
+/** Photos to send once more that this phone no longer has: they went before, and there is nothing to say about them. */
+function notLost(list: Resent[]): void {
+  for (const m of list) if (!keptFile(m.path).exists) (m.of === 'diary' ? diaryPhotoSent : m.of === 'log' ? markMediaSynced : recordPhotoSent)(m.uid)
+}
+
 export async function syncNow(address: string, code: string, onStep: (s: string) => void): Promise<SyncResult> {
   const base = clean(address)
   onStep(t('step_find'))
-  const hello = await call<{ farm: string }>(base, '/sync/hello', null)
+  const hello = await call<Hello>(base, '/sync/hello', null)
+  const which = whichFarm(hello, { id: getSetting('synced_id'), back: getSetting('synced_back'), name: getSetting('synced_farm') })
+  // another farm than last time, or an older copy: never keep its tags (the copies on the phone are of the old one)
+  if (which !== 'same') { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }
+  if (which === 'back') notLost(sendAgain(hello.restored?.made ?? null))
 
   // New plants go first: a photo or note logged about a plant made on this phone then finds it on the computer.
   // Plants placed and shapes walked on this phone
@@ -285,16 +305,28 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
     sent = res.accepted.length
   }
 
-  const diary = await syncDiary(base, code, onStep)
+  // The diary goes with the farm: in Lite, with two farms and nothing chosen (or kept apart), it stays on the phone.
+  const join = joinNow(hello)
+  const held = mode() === 'simple' && (join === 'apart' || (join === 'ask' && await wouldShare(base, code)))
+  setSetting('diary_held', held ? '1' : '')
+  // which farm it last went to, kept while the question is open
+  const was = getSetting('diary_with') || (getSetting('synced_farm') ? JSON.stringify({ name: getSetting('synced_farm') }) : '')
+  if (held) setSetting('diary_with', was)
+  else {
+    const goes = diaryGoes(hello, was ? JSON.parse(was) : null, join)
+    if (goes !== 'same' || which === 'back') notLost(keepDiary(goes !== 'stay'))
+    setSetting('diary_with', JSON.stringify({ id: hello.farm_id, name: hello.farm }))
+  }
+  const back = hello.restored?.id ?? '-'
+  setSetting('synced_id', hello.farm_id ?? ''); setSetting('synced_back', back)     // what this farm lacked is marked to go
+  const diary = held ? 0 : await syncDiary(base, code, onStep, refused)
   const records = await syncRecords(base, code, onStep, refused)
-  await syncFarm(base, code, hello.farm, onStep)
+  await syncFarm(base, code, hello, join, onStep)
 
   // What waits is asked before the map and kept with it: a plant approved in between is in one or the other, never gone.
   const mine = await askApprovals(base, code)
   await askOwners(base, code).catch(() => null)   // an owner's or manager's phone: what waits for their OK
   onStep(t('step_get_map'))
-  // another farm than last time: never keep its tags (the copies on the phone are of the old one)
-  if (getSetting('synced_farm') && getSetting('synced_farm') !== hello.farm) { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }
   const plants = await callKept<{ plants: Plant[] }>(base, '/sync/plants', code, 90000, (b) => cachePlants(b.plants))
   const keepMine = () => { if (mine) { setSetting('approvals_mine', mine.said); setSetting('approvals_at', mine.at) } }
   const all = await callKept<Record<string, unknown>>(base, '/farm/all.json', code, 120000, (b) => {
@@ -314,7 +346,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   const glance = await fetchGlance((path) => call(base, path, code)).catch(() => null)
   if (glance) { keepGlance(glance); if (glance.tasks) forgetTicks(asked) }       // with the old list kept, its ticks stay too, or done tasks would come back
   // Photos and videos last: a long video on a weak network holds back nothing else, and neither does one the farm refuses
-  await syncDiaryPhotos(base, code, onStep, refused)
+  if (!held) await syncDiaryPhotos(base, code, onStep, refused)
   const media = unsyncedMedia()
   let uploaded = 0
   for (const [i, m] of media.entries()) {
@@ -364,7 +396,7 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
       try {
         if (r.kind === 'plant_edit') {
           const said = await call<{ moves?: boolean }>(base, `/plants/${String(r.body.planting)}`, code, {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(r.body.set as object), edit_uid: r.uid }),
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ made_at: new Date(Date.parse(r.at) - ahead).toISOString().slice(0, 19) + 'Z', ...(r.body.set as object), edit_uid: r.uid }),
           })
           // an older Farm Stories takes the rest and leaves the new place out without a word
           if ('move' in (r.body.set as object) && !said.moves) {
@@ -397,9 +429,11 @@ async function syncRecords(base: string, code: string, onStep: (s: string) => vo
     }
   }
   // tasks ticked done in the Farm tab
-  for (const t of unsentTicks()) {
+  for (const { uid: t, at } of unsentTicks()) {
     try {
-      await call(base, `/tasks/${t}/done`, code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      // the day it was done, by the farm's clock: a tick may wait days for the signal
+      const made_at = new Date(Date.parse(at) - ahead).toISOString().slice(0, 19) + 'Z'
+      await call(base, `/tasks/${t}/done`, code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ made_at }) })
     } catch (e) {
       if (later(e)) throw e        // otherwise gone or already done on the computer: fine
     }
@@ -426,30 +460,47 @@ async function takeMoney(base: string, code: string, db: ReturnType<typeof farmD
     db.run('INSERT OR REPLACE INTO farm_meta (key, value) VALUES (?, ?)', ['money', JSON.stringify({ base: r.base, display: r.base })])
 }
 
+/** What this sync does with the phone's farm and this computer's (farm/both.ts joinOf). */
+function joinNow(hello: Hello): Join {
+  const own = hasFarm() ? farmDb() : null
+  // phones that shared before this check came: the computer's farm they synced with is the one they share
+  if (own && !getSetting('farm_with') && getSetting('farm_shared') === 'yes' && getSetting('synced_farm') === hello.farm) setSetting('farm_with', hello.farm)
+  return joinOf({ hasFarm: !!own, bare: own ? isBare(farmSize(own)) : true, computer: hello.farm, joined: getSetting('farm_with'), apart: getSetting('farm_apart'),
+    id: hello.farm_id, joinedId: getSetting('farm_id') })
+}
+
+/** Would this computer share its farm with this phone? Not with a worker's (403), nor an older computer (404). */
+async function wouldShare(base: string, code: string): Promise<boolean> {
+  try { await call(base, '/phone/farm?since=9999', code, {}, 30000); return true } catch (e) {
+    const st = (e as { status?: number }).status
+    if (st === 403 || st === 404) return false
+    throw e
+  }
+}
+
 /** The Simple records both ways (engine phonefarm.py): this phone's changes go to the computer, the computer's come
  * here. The phone keeps every one of them, so it carries on with the farm if the computer is switched off for good.
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
-async function syncFarm(base: string, code: string, farmName: string, onStep: (s: string) => void): Promise<void> {
+async function syncFarm(base: string, code: string, hello: Hello, j: Join, onStep: (s: string) => void): Promise<void> {
+  const farmName = hello.farm
   onStep(t('step_share'))
   const pull = (since: string) => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(since)}`, code, {}, 60000)
   try {
     // Two farms (a farm made in Lite, then a computer with another): nothing moves until the owner chooses.
     const own = hasFarm() ? farmDb() : null
-    // phones that shared before this check came: the computer's farm they synced with is the one they share
-    if (own && !getSetting('farm_with') && getSetting('farm_shared') === 'yes' && getSetting('synced_farm') === farmName) setSetting('farm_with', farmName)
-    const j = joinOf({ hasFarm: !!own, bare: own ? isBare(farmSize(own)) : true, computer: farmName, joined: getSetting('farm_with'), apart: getSetting('farm_apart') })
     if (j === 'apart') { setSetting('farm_shared', 'apart'); farmChanged(); return }
     if (j === 'ask' || j === 'join') {
       // Would this computer share at all? A worker's phone (403) or an older computer (404) is told so below.
       await call(base, '/phone/farm?since=9999', code, {}, 30000)
-      if (j === 'ask') { setSetting('farm_ask', farmName); setSetting('farm_shared', 'ask'); farmChanged(); return }
+      if (j === 'ask') { setSetting('farm_ask', farmName); setSetting('farm_ask_id', hello.farm_id ?? ''); setSetting('farm_shared', 'ask'); farmChanged(); return }
       // a farm with only a name: it becomes the computer's, name and all
       own!.run("UPDATE farm_meta SET value = ? WHERE key = 'farm_name'", [farmName])
+      for (const k of ['farm_pushed', 'farm_pulled', 'farm_plants', 'farm_copy']) setSetting(k, '')    // of a farm it shared before
     }
     // A phone with no farm yet asks first, so an older computer or a worker's phone never gets an empty farm.
     const first = j === 'start' ? await pull('') : null
     if (first) startFarm(farmName || 'My farm')
-    setSetting('farm_with', farmName)
+    setSetting('farm_with', farmName); setSetting('farm_id', hello.farm_id ?? '')
     const db = farmDb()
     await exchange(db, { get: getSetting, set: setSetting }, {
       pull, push: (b) => call(base, '/phone/farm', code, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }, 60000),

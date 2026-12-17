@@ -34,6 +34,7 @@ On a computer (`serve --copy DIR --server URL`): a small front engine on 127.0.0
   POST /sync/home/take {folder}           make this computer the farm's home (server reachable: it lets go first;
                                           gone: this copy becomes the farm)
 And on a computer that is the home (an ordinary `serve FARM` with FARMSTORIES_SERVER_URL/CODE set):
+  POST /sync/home/keep                    the server's last answer never came: this computer stays the home
   POST /sync/home/send                    send the farm back to the server, which becomes the home again
   and a watcher that tells an old server to step down once it answers, bringing its late phone entries across.
 """
@@ -260,6 +261,11 @@ class ServerCopy:
             self.stamp = st
             return self.info
 
+    def forget(self) -> None:
+        """The farm file was replaced: the copy of the one before is never given out, however young it is."""
+        with self.mu:
+            self.info = None
+
     def read(self, gen: str, start: int, n: int) -> bytes:
         with self.mu:
             if not self.info or gen != self.info["gen"]:
@@ -332,7 +338,8 @@ def rows_since(con: sqlite3.Connection, t: str, limit: int = 20000) -> Dict[str,
 
 
 def take_rows(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
-    """Add rows from rows_since that this farm lacks (by uid). Nothing here is changed or removed."""
+    """Add rows from rows_since that this farm lacks (by uid). A row a phone also keeps (phonefarm.TABLES) that is here
+    already is changed when the one that came was saved later, the same rule as for a phone; nothing is removed."""
     from . import approvals, phonefarm
     added: Dict[str, int] = {}
     if "held_entries" in (got.get("tables") or {}):
@@ -349,16 +356,25 @@ def take_rows(con: sqlite3.Connection, got: Dict[str, Any]) -> Dict[str, int]:
             vals = [row[i] for i in idx]
             vals = [base64.b64decode(v["b64"]) if isinstance(v, dict) and "b64" in v else v for v in vals]
             uid = vals[cols.index("uid")]
-            if con.execute('SELECT 1 FROM "%s" WHERE uid=?' % name, (uid,)).fetchone():
+            rec = dict(zip(cols, vals))
+            both = name in phonefarm.TABLES and "updated_at" in cols and (
+                name != "events" or rec.get("subject_type") == "planting")
+            have = con.execute('SELECT %s FROM "%s" WHERE uid=?' % ("updated_at" if both else "1", name), (uid,)).fetchone()
+            if have and not (both and str(rec["updated_at"] or "") > str(have[0] or "")):
                 continue
             try:
-                con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (name, ",".join('"%s"' % c for c in cols),
+                if have:
+                    sets = [c for c in cols if c != "uid"]
+                    con.execute('UPDATE "%s" SET %s WHERE uid=?' % (name, ",".join('"%s"=?' % c for c in sets)),
+                                [rec[c] for c in sets] + [uid])
+                else:
+                    con.execute('INSERT INTO "%s" (%s) VALUES (%s)' % (name, ",".join('"%s"' % c for c in cols),
                                                                    ",".join("?" * len(cols))), vals)
                 added[name] = added.get(name, 0) + 1
                 if name in phonefarm.TABLES:   # with today's time, so the other phones are sent it too
                     con.execute("INSERT OR REPLACE INTO phone_came VALUES (?,?,?)", (name, uid, _now()))
             except sqlite3.Error as ex:
-                print("late entry in %s not added: %s" % (name, ex))
+                print("late entry in %s not taken: %s" % (name, ex))
     return added
 
 
@@ -436,6 +452,11 @@ def write_refused(sync: Any, h: Any, remote: bool) -> bool:
     if getattr(sync, "sending", None) and sync.sending.get("busy"):
         h._send(409, {"error": "The farm is being sent to your server just now. Wait a minute.", "home": home})
         return True
+    if not remote and home.get("where") != "server" and _sending_note(sync):
+        h._send(409, {"error": "The line dropped just as the farm reached your server, so it isn't known yet which of the two "
+                      "has it now. Choose \"Make the server the home again\" once more: it asks the server, and finishes.",
+                      "home": home, "unsettled": True})
+        return True
     if (home.get("where") == "server") == remote:
         return False
     if remote:
@@ -447,10 +468,83 @@ def write_refused(sync: Any, h: Any, remote: bool) -> bool:
     return True
 
 
+def _sending_note(sync: Any) -> Optional[Dict[str, Any]]:
+    """The farm was sent to the server and its last answer never came: {number, at}. Kept in the farm file, so a
+    restart knows it too; None when nothing is in doubt."""
+    if not hasattr(sync, "sending_note"):
+        con = sqlite3.connect(sync.farm_path, timeout=30)
+        try:
+            r = con.execute("SELECT value FROM farm_meta WHERE key='sending_home'").fetchone()
+        finally:
+            con.close()
+        try:
+            sync.sending_note = json.loads(r[0]) if r and r[0] else None
+        except ValueError:
+            sync.sending_note = None
+    return sync.sending_note
+
+
+def _note_sending(sync: Any, note: Optional[Dict[str, Any]], home: Optional[Dict[str, Any]] = None) -> None:
+    """Keep (or clear) that note, and with `home` say where the farm's home is now, in one go."""
+    with sync.lock:
+        con = sqlite3.connect(sync.farm_path, timeout=60)
+        try:
+            con.execute("DELETE FROM farm_meta WHERE key='sending_home'")
+            if note:
+                con.execute("INSERT INTO farm_meta (key, value) VALUES ('sending_home', ?)", (json.dumps(note),))
+            if home:
+                set_home(con, home)
+            con.commit()
+        finally:
+            con.close()
+        sync.sending_note = note
+        if home:
+            sync.home = home
+
+
 def _receiving(sync: Any) -> Dict[str, Any]:
     if not hasattr(sync, "receiving"):
         sync.receiving = {}
     return sync.receiving
+
+
+def vault_key(meta: Optional[str]) -> str:
+    """Which vault this is: a word for its recovery key as it is kept, which a new password leaves alone. '' for none."""
+    try:
+        k = (json.loads(meta) if meta else {}).get("by_recovery")
+    except (ValueError, AttributeError):
+        return ""
+    return hashlib.sha256(json.dumps(k, sort_keys=True).encode()).hexdigest()[:24] if k else ""
+
+
+def vault_put(con: sqlite3.Connection, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """A locked paper's row from a computer. One locked with another vault's key could never be opened here."""
+    row = body.get("row") or {}
+    uid = str(row.get("uid") or "")
+    if not re.match(r"^[0-9a-f-]{32,36}$", uid) or not row.get("vault"):
+        raise ValueError("a vault paper's row")
+    if con.execute("SELECT 1 FROM docs WHERE uid=?", (uid,)).fetchone():
+        return 200, {"stored": False, "had": True}
+    r = con.execute("SELECT value FROM farm_meta WHERE key='vault'").fetchone()
+    ours = vault_key(r[0] if r else None)
+    if body.get("key") and ours and body["key"] != ours:
+        return 409, {"error": "this paper was locked with another vault's password, so nobody could open it here. "
+                              "Add the paper again"}
+    cols = [c[1] for c in con.execute("PRAGMA table_info(docs)")]
+    keep = [c for c in row if c in cols and c != "fid"]
+    con.execute("INSERT INTO docs (%s) VALUES (%s)" % (",".join(keep), ",".join("?" * len(keep))), [row[c] for c in keep])
+    con.commit()
+    return 200, {"stored": True}
+
+
+def vault_set(con: sqlite3.Connection, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """The vault's password as a computer set or changed it, unless it changed here since."""
+    r = con.execute("SELECT value FROM farm_meta WHERE key='vault'").fetchone()
+    if (body.get("old") or None) != (r[0] if r else None):
+        return 409, {"error": "the vault changed on another computer since this one copied it"}
+    con.execute("INSERT OR REPLACE INTO farm_meta (key, value) VALUES ('vault', ?)", (body.get("new"),))
+    con.commit()
+    return 200, {"ok": True}
 
 
 WRITE_ROUTES = {"/sync/copy/file", "/sync/home/receive/piece", "/sync/vault/put", "/sync/vault/meta",
@@ -512,30 +606,8 @@ def _write(sync: Any, h: Any, remote: bool, path: str) -> bool:
     con = sqlite3.connect(farm, timeout=60)
     try:
         home = home_of(con, "server" if remote else "computer")
-        if path == "/sync/vault/put":
-            row = body.get("row") or {}
-            uid = str(row.get("uid") or "")
-            if not re.match(r"^[0-9a-f-]{32,36}$", uid) or not row.get("vault"):
-                raise ValueError("a vault paper's row")
-            if con.execute("SELECT 1 FROM docs WHERE uid=?", (uid,)).fetchone():
-                h._send(200, {"stored": False, "had": True})
-                return True
-            cols = [r[1] for r in con.execute("PRAGMA table_info(docs)")]
-            keep = [c for c in row if c in cols and c != "fid"]
-            con.execute("INSERT INTO docs (%s) VALUES (%s)" % (",".join(keep), ",".join("?" * len(keep))),
-                        [row[c] for c in keep])
-            con.commit()
-            h._send(200, {"stored": True})
-            return True
-        if path == "/sync/vault/meta":
-            r = con.execute("SELECT value FROM farm_meta WHERE key='vault'").fetchone()
-            now = r[0] if r else None
-            if (body.get("old") or None) != now:
-                h._send(409, {"error": "the vault changed on another computer since this one copied it"})
-                return True
-            con.execute("INSERT OR REPLACE INTO farm_meta (key, value) VALUES ('vault', ?)", (body.get("new"),))
-            con.commit()
-            h._send(200, {"ok": True})
+        if path in ("/sync/vault/put", "/sync/vault/meta"):
+            h._send(*(vault_put if path == "/sync/vault/put" else vault_set)(con, body))
             return True
         if path == "/sync/home/release":
             if not remote:
@@ -599,12 +671,19 @@ def _write(sync: Any, h: Any, remote: bool, path: str) -> bool:
                 h._send(400, {"error": "the farm file did not arrive whole; send it again"})
                 return True
             check_farm(r["path"])
+            before = _codes_in(farm)
             con.close()
             new = {"where": "server" if remote else "computer", "since": _now(),
                    "number": max(int(r.get("number") or 0), int(home.get("number") or 0) + 1), "from": "computer"}
             swap_in(sync, r["path"], new)
             sync.home = new
             sync.receiving = {}
+            sync.server_copy.forget()
+            # a pairing code made while the farm was away: the farm's own codes count from now, not those from the start
+            codes, now_in = getattr(sync, "codes", {}), _codes_in(farm)
+            for k, v in now_in.items():
+                if v and v != before.get(k) and codes.get(k) == before.get(k):
+                    codes[k] = v
             h._send(200, {"home": new})
             return True
     finally:
@@ -613,6 +692,17 @@ def _write(sync: Any, h: Any, remote: bool, path: str) -> bool:
         except sqlite3.Error:
             pass
     return False
+
+
+def _codes_in(farm: str) -> Dict[str, str]:
+    con = sqlite3.connect(farm, timeout=30)
+    try:
+        got = dict(con.execute("SELECT key, value FROM farm_meta WHERE key IN ('sync_code', 'computer_code')"))
+    except sqlite3.Error:
+        got = {}
+    finally:
+        con.close()
+    return {"pairing": str(got.get("sync_code") or ""), "computer": str(got.get("computer_code") or "")}
 
 
 def swap_in(sync: Any, new_file: str, home: Dict[str, Any]) -> None:
@@ -931,6 +1021,13 @@ def give_ids(method: str, path: str, body: bytes, same_ids: bool = False) -> Opt
     """New records get their id here, so the server keeps the same one. None: not a new record (refused offline,
     unless the server makes the same ids for the same change: then changing what is there is fine too)."""
     p = path.split("?", 1)[0]
+    if method == "POST" and re.fullmatch(r"/tasks/[0-9a-f-]{36}/done", p) or method == "PUT" and p.startswith("/plants/"):
+        # when it was done, which is not when the farm hears of it
+        try:
+            b = json.loads(body or b"{}")
+        except ValueError:
+            return body
+        return json.dumps(dict({"made_at": _now()}, **b)).encode() if isinstance(b, dict) else body
     if method != "POST" or p not in ("/journal", "/map/plant", "/map/shapes") and not p.startswith("/book/"):
         return body
     try:
@@ -1044,6 +1141,15 @@ def _label(method: str, path: str) -> str:
     return "%s %s" % (method, p)
 
 
+def _words_again(it: Dict[str, Any]) -> Dict[str, Any]:
+    """A change to a journal entry that changed (or went) on the farm meanwhile, as an entry of its own."""
+    try:
+        words = json.loads(it["body"] or b"{}")
+    except ValueError:
+        words = {}
+    return {"uid": str(uuid.uuid5(uuid.NAMESPACE_URL, it["id"])), "text": words.get("text") or "", "at": words.get("at")}
+
+
 # ====================================================================== the front engine on a computer
 class _Gate:
     """Many requests use the copy at once; refreshing it waits for them, and they wait for it."""
@@ -1105,6 +1211,7 @@ class Front:
         self.busy: Optional[str] = None
         self.mu = threading.Lock()   # one refresh / move at a time
         self.moved: Optional[Dict[str, Any]] = None
+        self.moving = False          # the farm is being moved here: nothing new is saved until it is done
         # local-first: the server makes the same ids for the same change (its /sync/hello says same_ids), kept from
         # the last time it answered so offline changes can go further too
         self.same_ids = bool(self.copy.state.get("same_ids"))
@@ -1302,6 +1409,8 @@ class Front:
 
     def refresh(self) -> None:
         with self.mu:
+            if self.moved:
+                return
             self.busy = "copying"
             try:
                 stamp = None
@@ -1425,12 +1534,7 @@ class Front:
             p = it["path"].split("?", 1)[0]
             if it["method"] == "PUT" and re.fullmatch(r"/journal/[0-9a-zA-Z-]{8,64}", p) and st in (404, 409):
                 # changed (or removed) on the farm meanwhile: these words become an entry of their own
-                try:
-                    words = json.loads(it["body"] or b"{}")
-                except ValueError:
-                    words = {}
-                again = {"uid": str(uuid.uuid5(uuid.NAMESPACE_URL, it["id"])), "text": words.get("text") or "",
-                         "at": words.get("at")}
+                again = _words_again(it)
                 try:
                     st2, _o = self.remote.json("POST", "/journal", again, headers={"X-Outbox-Id": it["id"] + "-new"})
                 except Offline:
@@ -1455,28 +1559,34 @@ class Front:
         if not r or not r["vault"]:
             return
         row = {k: r[k] for k in r.keys() if k != "fid"}
+        key = vault_key(self.vault_meta())
         fname = str(row.get("file") or "")
         p = safe_path(self.copy.root("vault"), fname)
         with open(p, "rb") as f:
             data = f.read()
-        self.queue_or_send("PUT", "/sync/copy/file?set=vault&name=%s" % quote(fname), data,
-                           {"Content-Type": "application/octet-stream"}, "A vault paper (locked)")
-        self.queue_or_send("POST", "/sync/vault/put", json.dumps({"row": row}).encode(),
-                           {"Content-Type": "application/json"}, "A vault paper")
+        self.outbox.add("PUT", "/sync/copy/file?set=vault&name=%s" % quote(fname),
+                        {"Content-Type": "application/octet-stream"}, data, "A vault paper (locked)")
+        self.outbox.add("POST", "/sync/vault/put", {"Content-Type": "application/json"},
+                        json.dumps({"row": row, "key": key}).encode(), "A vault paper")
 
-    def push_vault_meta(self, old: Optional[str]) -> None:
+    def push_vault_meta(self, old: Optional[str]) -> str:
         c = sqlite3.connect(self.copy.farm, timeout=60)
         try:
             r = c.execute("SELECT value FROM farm_meta WHERE key='vault'").fetchone()
         finally:
             c.close()
-        self.queue_or_send("POST", "/sync/vault/meta", json.dumps({"old": old, "new": r[0] if r else None}).encode(),
-                           {"Content-Type": "application/json"}, "The vault's password")
+        return self.outbox.add("POST", "/sync/vault/meta", {"Content-Type": "application/json"},
+                               json.dumps({"old": old, "new": r[0] if r else None}).encode(), "The vault's password")
 
-    def queue_or_send(self, method: str, path: str, body: bytes, headers: Dict[str, str], label: str) -> None:
-        self.outbox.add(method, path, headers, body, label)
-        if self.online:
-            self.send_outbox()
+    def drop_vault(self) -> None:
+        """Take back a vault just made here: the farm has another one already."""
+        self.local("POST", "/vault/lock", b"{}", {"Content-Type": "application/json"})
+        c = sqlite3.connect(self.copy.farm, timeout=60)
+        try:
+            c.execute("DELETE FROM farm_meta WHERE key='vault'")
+            c.commit()
+        finally:
+            c.close()
 
     def vault_meta(self) -> Optional[str]:
         if not os.path.isfile(self.copy.farm):
@@ -1501,20 +1611,28 @@ class Front:
             reached = False
             home_before = self.copy.state.get("home") or {"number": 0}
             try:
-                st, home_before = self.remote.json("GET", "/sync/home", timeout=10)
+                st, got = self.remote.json("GET", "/sync/home", timeout=10)
                 reached = st == 200
+                if reached:     # a proxy's "502" says nothing about the home: the number known from before counts
+                    home_before = got
             except Offline:
                 reached = False
             self.busy = "moving the farm here"
+            self.moving = True
+            self.gate.close()   # a save under way is in the outbox before this goes on; later ones are refused
+            self.gate.open()
             try:
                 if reached:
-                    self.send_outbox()
-                    if self.outbox.waiting():
-                        raise RuntimeError("Some changes from this computer could not be sent yet. Try again in a "
-                                           "minute, or look at the outbox.")
-                    if home_before.get("where") == "computer" and home_before.get("device") == self.remote.device:
-                        home = dict(home_before)   # let go already, the last time this was tried
+                    already = home_before.get("where") == "computer" and home_before.get("device") == self.remote.device
+                    late: List[Dict[str, Any]] = []
+                    if already:     # let go already, the last time this was tried: it takes no changes any more, so what
+                        home = dict(home_before)    # was saved here since is made again on the farm once it is here
+                        late = [x for x in self.outbox.items(with_body=True) if x["state"] == "waiting"]
                     else:
+                        self.send_outbox()
+                        if self.outbox.waiting():
+                            raise RuntimeError("Some changes from this computer could not be sent yet. Try again in a "
+                                               "minute, or look at the outbox.")
                         out = self.remote.ok("POST", "/sync/home/release", {"device": self.remote.device,
                                                                          "name": self.remote.name}, timeout=600)
                         home = dict(out["home"])
@@ -1522,6 +1640,7 @@ class Front:
                     self.swap(new)
                     self.copy.fetch_files(self.remote, "vault", [])
                     self.copy.fetch_files(self.remote, "media", [])
+                    self.play(late)
                     how = "moved"
                 else:
                     home = {"where": "computer", "device": self.remote.device, "name": self.remote.name,
@@ -1554,6 +1673,40 @@ class Front:
                 return self.moved
             finally:
                 self.busy = None
+                self.moving = False
+
+    def play(self, items: List[Dict[str, Any]]) -> None:
+        """Make changes that waited on the farm just fetched, in their order. They stay in the outbox until the move is
+        through (cut short, the farm is fetched and they are made again); one it refuses is marked, as when sending."""
+        for it in items:
+            c = sqlite3.connect(self.copy.farm, timeout=60)
+            try:
+                _requests_table(c)
+                if c.execute("SELECT 1 FROM sync_requests WHERE id=?", (it["id"],)).fetchone():
+                    continue    # the server had taken it; only its answer was lost
+                p = it["path"].split("?", 1)[0]
+                if p == "/sync/copy/file":
+                    continue    # the locked file is here already: only its row is missing
+                if p in ("/sync/vault/put", "/sync/vault/meta"):
+                    try:
+                        st, out = (vault_put if p == "/sync/vault/put" else vault_set)(c, json.loads(it["body"] or b"{}"))
+                    except ValueError as ex:
+                        st, out = 400, {"error": str(ex)}
+                    if st >= 300:
+                        self.outbox.failed(it["id"], str(out.get("error") or st))
+                    continue
+            finally:
+                c.close()
+            st, _h, data = self.local(it["method"], it["path"], it["body"], json.loads(it["headers"] or "{}"))
+            if st in (404, 409) and it["method"] == "PUT" and re.fullmatch(r"/journal/[0-9a-zA-Z-]{8,64}", p):
+                again = _words_again(it)
+                st, _h, data = self.local("POST", "/journal", json.dumps(again).encode(), {"Content-Type": "application/json"})
+            if st >= 300:
+                try:
+                    why = json.loads(data or b"{}").get("error")
+                except (ValueError, AttributeError):
+                    why = None
+                self.outbox.failed(it["id"], why or "the farm said %d" % st)
 
 
 def _send_raw(h: BaseHTTPRequestHandler, status: int, headers: Dict[str, str], data: bytes) -> None:
@@ -1615,10 +1768,11 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
             self.route()
 
         def route(self) -> None:
+            from .sync import plain_code
             path = urlsplit(self.path).path
             if path == "/sync/hello":
                 return _js(self, 200, {"app": "Farm Stories", "copy": True})
-            if not hmac.compare_digest(self.headers.get("X-Farm-Code", "").encode(), code.encode()):
+            if not hmac.compare_digest(plain_code(self.headers.get("X-Farm-Code")).encode(), code.encode()):
                 return _js(self, 401, {"error": "pairing code needed"})
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n) if n > 0 else None
@@ -1629,6 +1783,8 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
                 if front.moved:
                     return _js(self, 409, {"error": "The farm's home is now this computer (%s). Open it from the "
                                            "farm switcher." % front.moved["farm"], "moved": front.moved})
+                if front.moving and m != "GET":
+                    return self.wait_for_the_move()
                 if path == "/vault" or path.startswith("/vault/"):
                     return self.vault(m, path, body)
                 if m == "GET" and front.inner is not None and (
@@ -1656,6 +1812,9 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
                 return self.offline(m, path, body)
             except Exception as ex:  # noqa: BLE001
                 return _js(self, 500, {"error": str(ex)})
+
+        def wait_for_the_move(self) -> None:
+            return _js(self, 409, {"error": "The farm is being moved to this computer just now. Wait a minute, then save again."})
 
         def passed(self) -> Dict[str, str]:
             return {k: v for k, v in self.headers.items() if k.lower() in PASS_HEADERS}
@@ -1687,6 +1846,8 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
             mu = re.fullmatch(r"/changes(?:/(\d{1,12}))?/(undo|redo)", path)
             front.gate.enter()
             try:
+                if front.moving:
+                    return self.wait_for_the_move()
                 if mu:
                     # undo by the change's key: the copy's numbers are not the farm's
                     key = front.undo_key(int(mu.group(1)) if mu.group(1) else None, mu.group(2))
@@ -1718,30 +1879,57 @@ def make_front(front: Front, code: str, host: str = "127.0.0.1", port: int = 878
             return _send_raw(self, st, hd, data)
 
         def vault(self, m: str, path: str, body: Optional[bytes]) -> None:
-            before = front.vault_meta() if m == "POST" else None
+            first = m == "POST" and path == "/vault/setup"
+            if first and front.check() is None:
+                # two computers offline could each make a vault, and the papers locked in one of them were lost
+                return _js(self, 503, {"error": "Setting up the vault needs the farm: you are offline. Do it once the "
+                                       "server answers again.", "offline": True}, {"X-Offline": "1"})
+            oid = ""
             front.gate.enter()
             try:
+                if front.moving and m != "GET":
+                    return self.wait_for_the_move()
+                before = front.vault_meta() if m == "POST" else None
                 st, hd, data = front.local(m, self.path, body, dict(self.headers.items()))
+                if m == "POST" and st < 300 and path in ("/vault/setup", "/vault/password", "/vault/recover"):
+                    if front.vault_meta() != before:
+                        oid = front.push_vault_meta(before)
+                        front.writes += 1
             finally:
                 front.gate.leave()
-            if m == "POST" and st < 300 and path in ("/vault/setup", "/vault/password", "/vault/recover"):
-                if front.vault_meta() != before:
-                    front.push_vault_meta(before)
+            if oid and front.online:
+                front.send_outbox()
+            if oid and first and any(x["id"] == oid and x["state"] == "failed" for x in front.outbox.items()):
+                front.gate.enter()
+                try:
+                    front.drop_vault()
+                finally:
+                    front.gate.leave()
+                front.outbox.done(oid)
+                front.copy.state["want"] = True
+                front.wake.set()
+                return _js(self, 409, {"error": "The farm's vault was set up on another computer already. Wait until this "
+                                       "computer has copied the farm, then open the vault with that password."})
             return _send_raw(self, st, hd, data)
 
         def vault_paper(self, body: Optional[bytes]) -> None:
             front.gate.enter()
             try:
+                if front.moving:
+                    return self.wait_for_the_move()
                 st, hd, data = front.local("PUT", self.path, body, dict(self.headers.items()))
+                if st < 300:
+                    try:
+                        uid = json.loads(data).get("uid")
+                        if uid:
+                            front.push_vault_paper(uid)
+                            front.writes += 1
+                    except (ValueError, OSError) as ex:
+                        print("vault paper not sent yet: %s" % ex)
             finally:
                 front.gate.leave()
-            if st < 300:
-                try:
-                    uid = json.loads(data).get("uid")
-                    if uid:
-                        front.push_vault_paper(uid)
-                except (ValueError, OSError) as ex:
-                    print("vault paper not sent yet: %s" % ex)
+            if st < 300 and front.online:
+                front.send_outbox()
             return _send_raw(self, st, hd, data)
 
         def own(self, m: str, path: str, body: Optional[bytes]) -> None:
@@ -1803,13 +1991,19 @@ def send_home(sync: Any, remote: Remote, progress: Optional[Dict[str, Any]] = No
     st, theirs = remote.json("GET", "/sync/home", timeout=15)
     if st != 200:
         raise RuntimeError("the server didn't answer (%d)" % st)
-    if theirs.get("where") == "server":
-        raise RuntimeError("the server is already the farm's home")
     con = sqlite3.connect(farm, timeout=60)
     try:
         mine = home_of(con, "computer")
     finally:
         con.close()
+    note = _sending_note(sync)
+    if theirs.get("where") == "server":
+        if mine.get("where") == "server" or note and _arrived(theirs, note):   # sent already; only the answer was lost
+            _note_sending(sync, None, dict(theirs, where="server"))
+            return {"home": theirs, "farm": farm}
+        raise RuntimeError("the server is already the farm's home")
+    if note:    # the server never put it in place: this computer is still the home
+        _note_sending(sync, None)
     for which in SETS:
         send_files(remote, which, files_root(farm, which))
     tmp = farm + ".sending"
@@ -1836,20 +2030,54 @@ def send_home(sync: Any, remote: Remote, progress: Optional[Dict[str, Any]] = No
                 if progress is not None:
                     progress["done"] += len(data)
                 i += n
-        out = remote.ok("POST", "/sync/home/receive/finish", {}, timeout=600)
+        # kept before the last step: when its answer is lost, nobody knows which of the two is the home
+        _note_sending(sync, {"number": number, "at": _now()})
+        try:
+            out = remote.ok("POST", "/sync/home/receive/finish", {}, timeout=600)
+        except (Offline, RuntimeError, ValueError):
+            try:
+                s4, now_at = remote.json("GET", "/sync/home", timeout=15)
+            except Offline:
+                s4, now_at = 0, {}
+            if s4 != 200:
+                raise RuntimeError("The line dropped just as the farm reached your server, so it isn't known yet which of "
+                                   "the two has it. Press Send it again once the server answers. Until then nothing can be "
+                                   "saved here, so nothing is lost.")
+            if not _arrived(now_at, {"number": number}):
+                _note_sending(sync, None)
+                raise
+            out = {"home": now_at}
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
     home = dict(out["home"])
-    with sync.lock:
-        con = sqlite3.connect(farm, timeout=60)
-        try:
-            set_home(con, dict(home, where="server"))
-            con.commit()
-        finally:
-            con.close()
-    sync.home = dict(home, where="server")
+    _note_sending(sync, None, dict(home, where="server"))
     return {"home": home, "farm": farm}
+
+
+def _arrived(theirs: Dict[str, Any], note: Dict[str, Any]) -> bool:
+    """Is the server the home because of this very sending?"""
+    return (theirs.get("where") == "server" and theirs.get("from") == "computer"
+            and int(theirs.get("number") or 0) == int(note.get("number") or 0))
+
+
+def keep_here(sync: Any, remote: Optional[Remote]) -> Dict[str, Any]:
+    """The last answer of a sending never came and the server doesn't come back: this computer stays the home. Should
+    the server turn up after all as the home, it steps down and what it took comes here, as after a takeover."""
+    note = _sending_note(sync)
+    if not note:
+        raise ValueError("the farm is on this computer already")
+    con = sqlite3.connect(sync.farm_path, timeout=60)
+    try:
+        mine = home_of(con, "computer")
+    finally:
+        con.close()
+    home = dict(mine, where="computer", number=int(note.get("number") or 0) + 1, since=_now(), copy_of=note.get("at"),
+                old_server_pending=True, **{"from": "takeover"})
+    _note_sending(sync, None, home)
+    if remote is not None:
+        watch_old_server(sync)
+    return {"home": home}
 
 
 def step_down_old_server(sync: Any, remote: Remote) -> Optional[Dict[str, Any]]:
@@ -1869,9 +2097,15 @@ def step_down_old_server(sync: Any, remote: Remote) -> Optional[Dict[str, Any]]:
     if st != 200:
         return None
     result: Dict[str, Any] = {"at": _now()}
-    if theirs.get("where") == "server" and int(theirs.get("number") or 0) < int(mine.get("number") or 0):
+    number = int(mine.get("number") or 0)
+    if theirs.get("where") == "server":
+        if int(theirs.get("number") or 0) >= number:
+            if str(theirs.get("since") or "") >= str(mine.get("since") or ""):
+                print("old server: it is the farm's home again since %s; left alone" % theirs.get("since"))
+                return None     # sent there by another computer after this one took over
+            number = int(theirs.get("number") or 0) + 1     # it was the home before, whatever number this one knew
         remote.ok("POST", "/sync/home/step-down", {"device": remote.device, "name": remote.name,
-                                                    "number": mine["number"], "since": mine.get("since")})
+                                                    "number": number, "since": mine.get("since")})
         result["stepped_down"] = True
     since = str(mine.get("copy_of") or mine.get("since"))
     try:   # some minutes before: the copy took a while to make, and what is here already is left alone
@@ -1883,12 +2117,15 @@ def step_down_old_server(sync: Any, remote: Remote) -> Optional[Dict[str, Any]]:
         con = sqlite3.connect(sync.farm_path, timeout=60)
         try:
             added = take_rows(con, got)
-            mine.pop("old_server_pending", None)
-            mine["old_server"] = dict(result, added=added)
+            mine = home_of(con, "computer")
+            for k, v in ((mine.get("old_server") or {}).get("added") or {}).items():    # from a try the line cut short
+                added[k] = added.get(k, 0) + v
+            mine.update(number=max(number, int(mine.get("number") or 0)), old_server=dict(result, added=added))
             set_home(con, mine)
             con.commit()
         finally:
             con.close()
+    # Only once the files are here too is it done: cut short, it all runs again (rows here already are left alone).
     if True:
         for which in SETS:
             root = files_root(sync.farm_path, which)
@@ -1904,6 +2141,18 @@ def step_down_old_server(sync: Any, remote: Remote) -> Optional[Dict[str, Any]]:
                     with open(p + ".part", "wb") as f:
                         f.write(data)
                     os.replace(p + ".part", p)
+                elif s3 != 404:     # gone from there since the list was made: nothing to wait for
+                    raise RuntimeError("%s not fetched (%d)" % (x["name"], s3))
+    with sync.lock:
+        con = sqlite3.connect(sync.farm_path, timeout=60)
+        try:
+            mine = home_of(con, "computer")
+            mine.pop("old_server_pending", None)
+            set_home(con, mine)
+            con.commit()
+        finally:
+            con.close()
+        sync.home = mine
     result["added"] = added
     print("old server: %s" % json.dumps(result))
     return result
@@ -1935,12 +2184,18 @@ def watch_old_server(sync: Any) -> None:
 def handle_home_post(sync: Any, h: Any) -> bool:
     """POST /sync/home/send on a computer that is the home; GET /sync/home/send for its progress."""
     path = urlsplit(h.path).path
-    if path != "/sync/home/send":
+    if path not in ("/sync/home/send", "/sync/home/keep"):
         return False
     if not h._here():   # the farmer at this computer, never a phone on the farm Wi-Fi
         h._send(403, {"error": "The farm is sent to the server from this computer's own screen."})
         return True
     remote = server_from_env(sync.farm_path)
+    if path == "/sync/home/keep":
+        try:
+            h._send(200, keep_here(sync, remote))
+        except ValueError as ex:
+            h._send(409, {"error": str(ex)})
+        return True
     if remote is None:
         h._send(400, {"error": "This computer doesn't know the server. Use the farm on my server once first."})
         return True

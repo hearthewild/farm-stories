@@ -81,6 +81,18 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | A5 | A farm in South Africa | Rand chosen, its place saved as south | Pass. Lite on a phone alone shows no seasons or weather; on a computer **not run** |
 | A6 | Type or paste the farm's place as Google Maps, a German or an American writes it | The right place, or a clear "can't read that" | Pass (fixed, round 2) |
 
+## The year's end, another computer, a backup (round 6)
+
+| # | Try | Expect | Result |
+|---|---|---|---|
+| Y1 | Open the yearly pages on 1 January | The year just finished | Pass (fixed) |
+| Y2 | Use the farm on 29 February and 31 December | Every page opens, dates right | Pass |
+| Y3 | Pair a phone with a new computer holding the same farm | The diary stays on the phone and goes there | Pass (fixed; automatic test) |
+| Y4 | Restore an older backup, then sync | What came after the backup is sent again, once | Pass (fixed; run against a real engine) |
+| Y5 | Pair with another farm of the same name | Lite asks; nothing is mixed | Pass (fixed; automatic test) |
+| Y6 | Cut the connection at each step of moving the farm | One home, or a plain question | Pass (fixed; automatic test) |
+| Y7 | Type half a date, or open another line over a half-written bill | Nothing saved half; the form asks | Pass (fixed) |
+
 ## What we noticed but did not change
 
 Worth doing, roughly in this order:

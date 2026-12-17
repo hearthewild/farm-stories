@@ -25,6 +25,7 @@ import datetime as _dt
 import json
 import re
 import sqlite3
+import uuid as _uuid
 
 from . import plantdb as _plantdb
 from . import ids as _ids
@@ -169,11 +170,16 @@ def save_entry(con: sqlite3.Connection, text: str, at: Optional[str] = None, dev
     if len(text) > 20000:
         raise ValueError("the entry is too long (20,000 characters at most)")
     uid = uid or _uid()
-    r = con.execute("SELECT text, device_uid, deleted_at FROM journal WHERE uid=?", (uid,)).fetchone()
-    if r:      # sent twice: the answer was lost. More was written on that phone meanwhile: the newer words, the first kept
-        if text and text != r[0] and r[1] == device and not r[2]:
+    r = con.execute("SELECT text, device_uid, deleted_at, attrs FROM journal WHERE uid=?", (uid,)).fetchone()
+    if r:
+        if not text or text == r[0] or any(v.get("text") == text for v in _attrs(r[3]).get("versions") or []):
+            return uid              # sent twice: the answer was lost
+        if r[1] == device and not r[2]:      # more was written on that phone meanwhile: the newer words, the first kept
             update_entry(con, uid, text, at, starred)
-        return uid
+            return uid
+        # other words under a name that is taken: from another phone (both opened the same backup), or an entry deleted
+        # here while it was being changed there. An entry of its own, under a name that stays the same when sent again
+        return save_entry(con, text, at, device, person, str(_uuid.uuid5(_uuid.NAMESPACE_URL, "journal:%s:%s" % (uid, device))), photos, starred)
     now = _now()
     at = _at(at or now)
     quiet = not ai_reads(con) or not text
@@ -782,7 +788,8 @@ def update_entry(con: sqlite3.Connection, uid: str, text: Optional[str] = None, 
     new_at = old_at if at is None else _at(at)
     if len(new_text) > 20000:
         raise ValueError("the entry is too long (20,000 characters at most)")
-    if not new_text and not con.execute("SELECT 1 FROM media WHERE event_uid=? AND deleted_at IS NULL", (uid,)).fetchone():
+    # words rubbed out; one that never had any (its photo is still on the way) may be starred or moved to another day
+    if not new_text and old_text and not con.execute("SELECT 1 FROM media WHERE event_uid=? AND deleted_at IS NULL", (uid,)).fetchone():
         raise ValueError("the entry is empty: delete it instead")
     if starred is not None:
         a["starred"] = bool(starred)

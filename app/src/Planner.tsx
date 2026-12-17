@@ -1,3 +1,4 @@
+import { LateInput } from './lib/LateInput'
 import { ask } from './lib/ask'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PlannerOverview } from './PlannerOverview'
@@ -67,13 +68,15 @@ function TaskRow({ t, lists, settings, today, onChanged, open, setOpen }: {
   const [step, setStep] = useState('')
   const [gone, setGone] = useState(false)
   const [err, setErr] = useState('')
-  useEffect(() => setF(t), [t])
+  // the task as the farm has it now; words being typed in its title or notes stay
+  const [was, setWas] = useState(t)
+  if (was !== t) { setWas(t); setF((x) => ({ ...t, title: x.title !== was.title ? x.title : t.title, notes: x.notes !== was.notes ? x.notes : t.notes })) }
   const l = lists.find((x) => x.uid === t.list_uid)
   const steps = f.attrs.steps ?? []
   const save = async (b: Partial<Task> & { steps?: { text: string; done: boolean }[] }) => run(() => changeTask(settings, t.uid, b))
   const run = async (fn: () => Promise<unknown>) => {
     setErr('')
-    try { await fn(); onChanged(); return true } catch (e) { setErr((e as Error).message); setF(t); return false }
+    try { await fn(); onChanged(); return true } catch (e) { setErr((e as Error).message); return false }
   }
   const tick = async () => {
     if (gone) return
@@ -103,8 +106,8 @@ function TaskRow({ t, lists, settings, today, onChanged, open, setOpen }: {
         <div className="pl-edit" onClick={(e) => e.stopPropagation()}>
           <input className="pl-edit-title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} onBlur={() => f.title !== t.title && save({ title: f.title })} />
           <div className="pl-edit-grid">
-            <label>Date<input type="date" value={f.due ?? ''} onChange={(e) => save({ due: e.target.value || null })} /></label>
-            <label>Time<input type="time" value={f.due_time ?? ''} onChange={(e) => save({ due_time: e.target.value || null })} /></label>
+            <label>Date<LateInput type="date" value={f.due} onSave={(due) => void save({ due })} /></label>
+            <label>Time<LateInput type="time" value={f.due_time} onSave={(due_time) => void save({ due_time })} /></label>
             <label>Repeat<select value={f.repeat ?? ''} onChange={(e) => save({ repeat: e.target.value || null })}>
               {REPEATS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}{f.repeat && !REPEATS.some(([k]) => k === f.repeat) && <option value={f.repeat}>{repeatWord(f.repeat)}</option>}</select></label>
             <label>Priority<select value={f.priority} onChange={(e) => save({ priority: +e.target.value })}>

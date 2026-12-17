@@ -49,6 +49,7 @@ export function CompostPage({ settings, live }: { settings: Settings; live: bool
     { key: 'temp_c', label: 'Heat inside (°C)', type: 'number' }, { key: 'area_uid', label: 'Applied on which block', type: 'area' },
     { key: 'notes', label: 'Notes', type: 'notes' },
   ]
+  const keepFile = async (r: BookRow) => { if (file) await addBookMedia(settings, 'compost_logs', r.uid, file).catch(noPhoto) }
   const shown = C.batches.filter((b) => show === 'all' || b.kind === show)
   return (
     <div className="page compost">
@@ -67,8 +68,9 @@ export function CompostPage({ settings, live }: { settings: Settings; live: bool
       {form && <RecordForm settings={settings} kind="compost_batches" fields={batchFields} places={places} start={form} title={form.uid ? `Change batch ${String(form.code)}` : 'A batch of compost or manure'}
         onDone={() => { setForm(null); load() }} onCancel={() => setForm(null)} />}
       {log && <RecordForm settings={settings} kind="compost_logs" fields={logFields} places={places} start={log} title={`Work on ${String(log._code)}`}
-        extra={() => log.uid ? null : <label className="mf-file">A photo (optional)<input type="file" accept="image/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
-        onDone={async (r) => { if (file) await addBookMedia(settings, 'compost_logs', r.uid, file).catch(noPhoto); setFile(null); setLog(null); load() }} onCancel={() => { setLog(null); setFile(null) }} />}
+        extra={(d) => d.uid ? null : <label className="mf-file">A photo (optional)<input type="file" accept="image/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>}
+        hasFile={!!file} onMoved={async (r) => { if (r) await keepFile(r); setFile(null); load() }}
+        onDone={async (r) => { await keepFile(r); setFile(null); setLog(null); load() }} onCancel={() => { setLog(null); setFile(null) }} />}
       {measure && <CompostMeasure settings={settings} batch={measure} onDone={() => { setMeasure(null); load() }} onCancel={() => setMeasure(null)} />}
       {flow && flow.links.some((l) => l.carries === 'manure water') && <WaterChain flow={flow} title="Where the liquid manure comes from" />}
       {shown.length === 0 && <section className="fcard empty-state"><p className="serif">No batches yet.</p><p className="hint">Start one for each heap, pit or drum: what went in, where it is, and when it should be ready. Turning, stirring and using it go in as work on the batch.</p></section>}

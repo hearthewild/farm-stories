@@ -1,9 +1,9 @@
 // The pieces Simple mode's screens share: big clear numbers, chips to pick from, a money field, a day picker, and a
 // hook that redraws a screen whenever the farm on the phone changes.
 import { readMoney, readNumber } from '../lib/number.ts'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { router } from 'expo-router'
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { router, useFocusEffect } from 'expo-router'
+import { Alert, AppState, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { usePalette, TITLE, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { DayCalendar } from '../ui/DayCalendar'
@@ -36,6 +36,16 @@ export function useFarmTick(): number {
   const [n, set] = useState(0)
   useEffect(() => { const f = () => set((x) => x + 1); watchers.add(f); return () => { watchers.delete(f) } }, [])
   return n
+}
+
+/** The month a page shows. The app stays open for weeks: on coming back to it in a new month, a page that showed the
+ *  month that was then running moves on to the new one; a month the farmer picked stays. */
+export function useMonth(): [string, (m: string) => void] {
+  const [st, set] = useState(() => ({ month: today().slice(0, 7), now: today().slice(0, 7) }))
+  const look = useCallback(() => set((x) => { const now = today().slice(0, 7); return now === x.now ? x : { now, month: x.month === x.now ? now : x.month } }), [])
+  useFocusEffect(look)
+  useEffect(() => { const s = AppState.addEventListener('change', (v) => { if (v === 'active') look() }); return () => s.remove() }, [look])
+  return [st.month, useCallback((month: string) => set((x) => ({ ...x, month })), [])]
 }
 
 export function useLook() {

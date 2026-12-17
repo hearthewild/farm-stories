@@ -49,7 +49,7 @@ def handle_post(sync: Any, h: Any, path: str) -> bool:
         elif path == "/tasks/suggested/dismiss":
             h._send(200, sync.write(_tasks.dismiss, str(body.get("key") or "")))
         else:
-            h._send(200, sync.write(_tasks.done, path.split("/")[2], path.endswith("/undo")))
+            h._send(200, sync.write(_tasks.done, path.split("/")[2], path.endswith("/undo"), None, body))
     except KeyError:
         h._send(404, {"error": "not found"})
     except ValueError as ex:
