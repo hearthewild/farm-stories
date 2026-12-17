@@ -120,7 +120,7 @@ function Photos({ e, computer, big, c }: { e: DiaryEntry; computer: { base: stri
       {/* an app update moves the app's folder on an iPhone: keptFile finds the photo where it is now */}
       {local.map((p) => <Image key={p.uid} source={{ uri: keptFile(p.path).uri }} style={size} />)}
       {remote.map((m) => computer
-        ? <Image key={m.uid} source={{ uri: `${computer.base}/farm/media/${encodeURIComponent(m.name)}`, headers: { 'X-Farm-Code': computer.code } }} style={size} accessibilityLabel={m.caption ?? t('photo')} />
+        ? <Image key={m.uid} source={{ uri: `${computer.base}/farm/media/${encodeURIComponent(m.name)}${big ? '' : '?w=480'}`, headers: { 'X-Farm-Code': computer.code } }} style={size} accessibilityLabel={m.caption ?? t('photo')} />
         : <View key={m.uid} style={[size, s.photoAway]}><Text style={s.faintSmall}>📷</Text></View>)}
     </ScrollView>
   )

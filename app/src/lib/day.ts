@@ -14,3 +14,21 @@ export const daysBefore = (day: string, n: number) => {
   const [y, m, d] = day.slice(0, 10).split('-').map(Number)
   return localDay(new Date(y, m - 1, d - n))
 }
+
+// Making a formatter takes far longer than using it, and a long list asks for thousands: each is made once and kept.
+const dates = new Map<string, Intl.DateTimeFormat>(), numbers = new Map<string, Intl.NumberFormat>()
+/** A YYYY-MM-DD day in the computer's own words. Read and written as UTC, so it is the same day in every time zone. */
+export function dayWords(day: string, o: Intl.DateTimeFormatOptions): string {
+  const t = new Date(day + 'T12:00:00Z'), k = JSON.stringify(o)
+  if (isNaN(t.getTime())) return 'Invalid Date'
+  let f = dates.get(k)
+  if (!f) dates.set(k, f = new Intl.DateTimeFormat(undefined, { ...o, timeZone: 'UTC' }))
+  return f.format(t)
+}
+/** A number formatter, kept as above. */
+export function numberFormat(locale: string | undefined, o: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const k = `${locale}|${JSON.stringify(o)}`
+  let f = numbers.get(k)
+  if (!f) numbers.set(k, f = new Intl.NumberFormat(locale, o))
+  return f
+}

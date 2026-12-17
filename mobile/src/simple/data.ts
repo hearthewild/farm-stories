@@ -1,7 +1,7 @@
 // What Simple mode's screens read and write: the farm file on the phone (src/farm), with the computer's rules.
 import { farmDb } from '../farm/phone'
 import { add, addExpense, one, remove, removeExpense, rows, update, wageOn, workerNames } from '../farm/records.ts'
-import { moneyLines as linesOf, simpleTotals } from '../farm/totals.ts'
+import * as T from '../farm/totals.ts'
 import { deviceUid, diaryStreak } from '../db'
 import { farmChanged } from './bits'
 
@@ -9,8 +9,10 @@ const db = () => farmDb()
 const changed = <T,>(x: T): T => { farmChanged(); return x }
 
 export type { MoneyLine } from '../farm/totals.ts'
-export const moneyLines = (first: string, last: string) => linesOf(db(), first, last)
-export const totals = (first = '', last = '9999') => simpleTotals(db(), first, last)
+export const moneyLines = (first: string, last: string, most?: number) => T.moneyLines(db(), first, last, most)
+export const moneyTotals = (first: string, last: string) => T.moneyTotals(db(), first, last)
+export const workTotals = (first: string, last: string) => T.workTotals(db(), first, last)
+export const harvestTotals = (first: string, last: string) => T.harvestTotals(db(), first, last)
 
 /** Anything written yet? A farm started a minute ago has nothing to back up. */
 export const anythingKept = (): boolean => diaryStreak() > 0 || ['expenses', 'work_days', 'harvest_lots', 'plantings', 'workers']
@@ -24,15 +26,9 @@ export const dropMoney = (uid: string) => changed(removeExpense(db(), uid))
 // ---- people and their work
 export type Person = { uid: string; name: string; day_wage: number | null; active: number; owed: number; days: number; last: string | null }
 export function people(): Person[] {
-  const owed = new Map<string, { owed: number; days: number; last: string }>()
-  for (const d of db().all<{ worker_uid: string; wage: number | null; paid: number; days: number | null; hours: number | null; day: string }>(
-    'SELECT worker_uid, wage, paid, days, hours, day FROM work_days WHERE deleted_at IS NULL AND worker_uid IS NOT NULL')) {
-    const x = owed.get(d.worker_uid) ?? { owed: 0, days: 0, last: '' }
-    if (!d.paid) x.owed += d.wage ?? 0
-    x.days += d.days || (d.hours ? d.hours / 8 : 0)
-    if (d.day > x.last) x.last = d.day
-    owed.set(d.worker_uid, x)
-  }
+  const owed = new Map(db().all<{ uid: string; owed: number; days: number; last: string }>(
+    `SELECT worker_uid AS uid, SUM(CASE WHEN paid = 0 THEN COALESCE(wage, 0) ELSE 0 END) AS owed, SUM(COALESCE(NULLIF(days, 0), hours / 8.0, 0)) AS days,
+       MAX(day) AS last FROM work_days WHERE deleted_at IS NULL AND worker_uid IS NOT NULL GROUP BY worker_uid`).map((x) => [x.uid, x]))
   return rows(db(), 'workers').map((w) => {
     const o = owed.get(w.uid)
     return { uid: w.uid, name: String(w.name), day_wage: (w.day_wage as number | null) ?? null, active: Number(w.active ?? 1),
@@ -49,9 +45,9 @@ export const usualWage = (uid: string, day: string): number | null => wageOn(one
 export const setActive = (uid: string, on: boolean) => changed(update(db(), 'workers', uid, { active: on }))
 
 export type WorkDay = { uid: string; day: string; who: string; task: string | null; days: number; wage: number | null; paid: boolean }
-export function workDays(first: string, last: string): WorkDay[] {
+export function workDays(first: string, last: string, most?: number): WorkDay[] {
   const names = workerNames(db())
-  return rows(db(), 'work_days', 'day BETWEEN ? AND ?', [first, last]).map((d) => ({
+  return rows(db(), 'work_days', 'day BETWEEN ? AND ?', [first, last], most).map((d) => ({
     uid: d.uid, day: String(d.day), who: names.get(String(d.worker_uid)) ?? String(d.person ?? ''), task: (d.task as string) ?? null,
     days: Number(d.days || (d.hours ? Number(d.hours) / 8 : 0)), wage: (d.wage as number | null) ?? null, paid: !!d.paid,
   }))
@@ -76,7 +72,7 @@ export const markPaid = (uid: string, paid: boolean) => changed(update(db(), 'wo
 
 // ---- harvests
 export type Lot = { uid: string; day: string; crop: string; kg: number | null; code: string | null; fate: string | null }
-export const lots = (first: string, last: string): Lot[] => rows(db(), 'harvest_lots', 'day BETWEEN ? AND ?', [first, last])
+export const lots = (first: string, last: string, most?: number): Lot[] => rows(db(), 'harvest_lots', 'day BETWEEN ? AND ?', [first, last], most)
   .map((l) => ({ uid: l.uid, day: String(l.day), crop: String(l.crop), kg: (l.weight_kg as number | null) ?? null, code: (l.code as string) ?? null, fate: (l.fate as string) ?? null }))
 export function crops(): string[] {
   return db().all<{ crop: string }>('SELECT crop, count(*) AS n FROM harvest_lots WHERE deleted_at IS NULL GROUP BY crop ORDER BY n DESC LIMIT 12').map((r) => r.crop)

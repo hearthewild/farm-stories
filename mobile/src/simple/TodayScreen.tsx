@@ -14,8 +14,8 @@ import { useSyncStatus } from '../lib/live'
 import { TwoFarms } from './TwoFarms'
 import { WhereFarm } from './WhereFarm'
 import { OwnersOkCard } from '../screens/ApprovalsScreen'
-import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarmTick, useLook, useMonth } from './bits'
-import { anythingKept, people, totals } from './data'
+import { Big, Button, Card, Chips, Input, Label, Title, farmChanged, useFarm, useFarmTick, useLook, useMonth } from './bits'
+import { anythingKept, harvestTotals, moneyTotals, people, workTotals } from './data'
 import { backupDue, autoOn, backupNow, foundAuto, lastBackup, makePassphrase, passphrase, pickBackup, restore } from './backup'
 import { MoneyForm } from './MoneyScreen'
 import { WorkForm } from './WorkScreen'
@@ -135,8 +135,8 @@ function Home() {
   const [busy, setBusy] = useState(false)
   const [pass, setPass] = useState<string | null>(null)
   const [m] = useMonth()
-  const tot = totals(`${m}-01`, `${m}-31`)
-  const owed = people().filter((p) => p.owed > 0)
+  const tot = useFarm(() => ({ money: moneyTotals(`${m}-01`, `${m}-31`), work: workTotals(`${m}-01`, `${m}-31`), harvest: harvestTotals(`${m}-01`, `${m}-31`) }), [m])
+  const owed = useFarm(people, []).filter((p) => p.owed > 0)
   const farm = meta(farmDb(), 'farm_name')
   const backup = async () => {
     setBusy(true)

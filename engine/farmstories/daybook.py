@@ -181,20 +181,33 @@ def facts(con: sqlite3.Connection, first: str, last: str, parts: List[str],
         from . import counts as _c          # the farm's own day: a time kept in UTC can be the day before
         tz = _c.tz_minutes(con)
         before = (dt.date.fromisoformat(first) - dt.timedelta(days=1)).isoformat()
-        for uid, at, attrs in _q(con, "SELECT uid, at, attrs FROM events e WHERE kind='observation' AND %s "
-                                      "AND uid NOT LIKE 'htw-%%' AND at >= ? AND at < ?" % _c.live_event_sql("e"), before, nxt):
+        known: Dict[str, Optional[Tuple[str, Optional[str]]]] = {}
+
+        def kind_of(said: str) -> Optional[Tuple[str, Optional[str]]]:
+            """The kind a sighting names and the name to show; None when it isn't a kind of the farm's own."""
+            what, sci, rank, where = json.loads(said)
+            if where == "around":
+                return None
+            if (rank or "species") in BROAD:      # "Birds", "Flies": not a kind of its own
+                return None
+            name = what or sci
+            key = (sci or name or "").strip().lower()
+            return (key, None if key in hide or (name or "").lower() in hide else name) if key else None
+
+        # only the words that name a kind: the same ones come back day after day, and are read once. Not through _q: a
+        # sighting that can't be read stops the fill, or every day's wildlife would be taken out of the diary
+        for at, said in con.execute(
+                "SELECT at, json_extract(COALESCE(NULLIF(attrs, ''), '{}'), '$.what', '$.scientific', '$.rank', '$.where') "
+                "FROM events e WHERE kind='observation' AND %s AND uid NOT LIKE 'htw-%%' AND at >= ? AND at < ?"
+                % _c.live_event_sql("e"), (before, nxt)):
             day = _c.local_day(at, tz)
             if not day or day < first or day > last:
                 continue
-            a = json.loads(attrs or "{}")
-            if a.get("where") == "around":
-                continue
-            if (a.get("rank") or "species") in BROAD:      # "Birds", "Flies": not a kind of its own
-                continue
-            name = a.get("what") or a.get("scientific")
-            key = (a.get("scientific") or name or "").strip().lower()
-            if key:
-                seen.setdefault(day, {}).setdefault(key, None if key in hide or (name or "").lower() in hide else name)
+            if said not in known:
+                known[said] = kind_of(said)
+            k = known[said]
+            if k:
+                seen.setdefault(day, {}).setdefault(*k)
         for day, kinds in seen.items():
             put(day, "wildlife").update({"kinds": len(kinds), "names": sorted((n for n in kinds.values() if n), key=str.lower)[:8]})
             hid = sum(1 for n in kinds.values() if not n)

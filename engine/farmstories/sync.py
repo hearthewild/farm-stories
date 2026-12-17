@@ -411,9 +411,10 @@ class FarmSync:
             con.close()
 
     def _con(self) -> sqlite3.Connection:
-        con = sqlite3.connect(self.farm_path, timeout=60)
+        save = _changes.current() and getattr(self, "undo_sql", None)
+        con = sqlite3.connect(self.farm_path, timeout=60, factory=_changes.Recorded if save else sqlite3.Connection)
         con.row_factory = sqlite3.Row
-        if _changes.current() and getattr(self, "undo_sql", None):
+        if save:
             _changes.arm(con, self.undo_sql)  # a saving request: what it changes can be undone
         return con
 
@@ -684,13 +685,17 @@ class FarmSync:
         or offline is filled once the feeds have come back), then every half hour."""
         def loop() -> None:
             import time
+            done = None
             if self.stopping.wait(90):   # the farm is closing
                 return
             while not self.stopping.is_set():
                 try:
-                    r = self.write(_daybook.fill)
-                    if r.get("made") or r.get("changed") or r.get("put_away"):
-                        print("farm's day: %s" % r)
+                    ver = self._version()
+                    if ver != done:   # nothing saved since, on the same day: the days read as they did
+                        r = self.write_late(_daybook.fill)
+                        done = ver
+                        if r.get("made") or r.get("changed") or r.get("put_away"):
+                            print("farm's day: %s" % r)
                 except Exception as ex:  # try again next time
                     print("farm's day: %s" % ex)
                 if self.stopping.wait(1800):   # the farm is closing
@@ -990,24 +995,27 @@ class FarmSync:
         self._watch(go)
         return {"started": True}
 
+    mail_after = 20.0   # seconds: the checklist is a lot of reading, so let the farm open first
+
     def watch_mail(self) -> None:
         """Send the farmer's email alerts that are due, every 15 minutes (only when they are turned on)."""
         def loop() -> None:
             import time
+            done = None
+            if self.stopping.wait(self.mail_after):
+                return
             while not self.stopping.is_set():
                 try:
-                    with self.lock:
-                        con = self._con()
-                        try:
-                            try:
-                                new = _inspection.watch(con)
-                                if new:
-                                    print("inspection: %s" % ", ".join("%s (%s)" % (a["title"], a["level"]) for a in new))
-                            except Exception as ex:  # noqa: BLE001 - never stop the mail watcher
-                                print("inspection: %s" % ex)
-                            look = _guidelines.due(con)
-                        finally:
-                            con.close()
+                    try:
+                        ver = self._version()
+                        if ver != done:   # nothing saved since, on the same day: the checklist reads as it did
+                            new = self.write_if_needed(_inspection.watch)
+                            done = ver
+                            if new:
+                                print("inspection: %s" % ", ".join("%s (%s)" % (a["title"], a["level"]) for a in new))
+                    except Exception as ex:  # noqa: BLE001 - never stop the mail watcher
+                        print("inspection: %s" % ex)
+                    look = self.read(_guidelines.due)
                     # outside the lock: a slow mail server must not keep every save on the farm waiting
                     con = _LockWhileWriting(self._con(), self.lock)
                     try:
@@ -1033,6 +1041,42 @@ class FarmSync:
                 return fn(con, *a)
             finally:
                 con.close()
+
+    def write_late(self, fn: Callable[[Any], Any]) -> Any:
+        """write() for a background job that reads for seconds and then writes a little, all in one go: the farm's lock
+        is taken only at its first change, so no save waits while it reads. It reads the farm as it was when it began;
+        if anything was saved since, SQLite refuses that first change, and the job runs again the usual way.
+        Without the write-ahead log (a network disk) a save can't finish while this reads, and this would wait for
+        that save's lock: there the lock is taken first, as write() does."""
+        raw = self._con()
+        if raw.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            raw.close()
+            return self.write(fn)
+        con = _LockWhileWriting(raw, self.lock)
+        try:
+            raw.execute("BEGIN")
+            return fn(con)
+        except sqlite3.OperationalError:
+            con.rollback()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
+        return self.write(fn)
+
+    def write_if_needed(self, fn: Callable[[Any], Any]) -> Any:
+        """write() for a background job that seldom has anything to write: first on a connection that can only read,
+        without the farm's lock; at its first change it is started again the usual way."""
+        con = self._con()
+        try:
+            con.execute("PRAGMA query_only=ON")
+            return fn(con)
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            con.close()
+        return self.write(fn)
 
     def plan_draft(self, body: Dict[str, Any]) -> Dict[str, Any]:
         """Slow (a minute or two): the model is asked without holding the lock; the answer is stored after."""
@@ -1295,12 +1339,13 @@ class FarmSync:
             geom = _point(lon, lat)
         exists = con.execute("SELECT 1 FROM events WHERE uid=?", (uid,)).fetchone()
         if not exists:
-            stype, suid = self._subject(con, label)
             given = str(e.get("subject_uid") or "")
             if UID_RE.match(given):
                 # the plant it names, or none: never another of the same kind
                 there = con.execute("SELECT 1 FROM plantings WHERE uid=? AND deleted_at IS NULL", (given,)).fetchone()
                 stype, suid = ("planting", given) if there else ("farm", None)
+            else:
+                stype, suid = self._subject(con, label)
             attrs = {"subject_label": label} if label else {}
             nickname = _names.clean(e.get("name")) if kind == "named" else None
             if kind == "named" and not (nickname and stype == "planting"):
@@ -1454,15 +1499,31 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 done = sync.finish_change() if status < 400 else None
             except sqlite3.Error:
                 done = None  # the save itself went through; only its undo entry is missing
+            data, zipped = self._zip(data) if self.command == "GET" else (data, False)
             self.send_response(status)
             self._cors()
             if done:
                 self.send_header("X-Change", str(done["id"]))
                 self.send_header("X-Change-Label", quote(done["label"]))
+            self._say_zipped(zipped)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        def _zip(self, data: bytes) -> Tuple[bytes, bool]:
+            """A big answer gzipped, when the asker takes that and it travels: to a window on this computer, packing and
+            unpacking only takes time. (A phone may look local, behind a proxy on this computer.) Level 3 takes half the
+            time of the usual 6, for an answer about a seventh bigger."""
+            if len(data) <= 1024 or "gzip" not in (self.headers.get("Accept-Encoding") or "") or (
+                    self._here() and self.headers.get("X-Device-Kind") != "phone"):
+                return data, False
+            return gzip.compress(data, 3), True
+
+        def _say_zipped(self, zipped: bool) -> None:
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
 
         def _here(self) -> bool:
             """The vault answers only this computer, never a phone or another machine on the network. A remote
@@ -1531,24 +1592,21 @@ def make_server(farm_path: str, code: str, host: str = "0.0.0.0", port: int = 87
                 self.send_header("ETag", tag)
                 self.end_headers()
                 return
-            zipped = "gzip" in (self.headers.get("Accept-Encoding") or "") and len(data) > 1024
-            if zipped:
-                data = gzip.compress(data, 6)
+            data, zipped = self._zip(data)
             self.send_response(200)
             self._cors()
             self.send_header("ETag", tag)
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            if zipped:
-                self.send_header("Content-Encoding", "gzip")
-                self.send_header("Vary", "Accept-Encoding")
+            self._say_zipped(zipped)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
-        def _send_bytes(self, data: bytes, ctype: str) -> None:
+        def _send_bytes(self, data: bytes, ctype: str, zipped: bool = False) -> None:
             self.send_response(200)
             self._cors()
+            self._say_zipped(zipped)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")

@@ -1,12 +1,13 @@
 import { ask, choose as askFirst } from './lib/ask'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { addMoney, addReceipt, changeMoney, dropMoney, dropReceipt, getMoney, mediaUrl, saveMoneyCsv, type Settings } from './farm'
 import { printPage, Ring } from './Certs'
 import type { Money, MoneyLine } from './types'
 import { inr, plainMoney, reloadFarmCosts, useMoney } from './lib/money'
 import { FarmFactsCard } from './Invoice'
 import { said, usePlaces } from './Register'
-import { localDay } from './lib/day'
+import { dayWords, localDay } from './lib/day'
 import { MORE } from './lib/currency'
 import { findBills } from './lib/billSearch'
 
@@ -14,12 +15,18 @@ import { findBills } from './lib/billSearch'
  *  ask for the input purchase record and the sales record, so every input bought is a line here, its bill attached,
  *  and checked against the inputs organic standards don't allow (a question, never a verdict). */
 
-const nice = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-const monthName = (m: string) => new Date(m + '-01T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+const nice = (d: string) => dayWords(d, { day: 'numeric', month: 'short' })
+const monthName = (m: string) => dayWords(m + '-01', { month: 'long', year: 'numeric' })
 const today = () => localDay()
 const ORGANIC: Record<string, string> = { certified: 'Certified organic', allowed: 'Allowed in organic', not_allowed: 'Not allowed', unsure: 'Organic? not checked' }
 
 const TASKS = ['spray', 'rat control', 'weeding', 'planting', 'harvest', 'pollination', 'other']
+/** About how tall a line of the list is: only for the scroll bar, until the line has been on screen. */
+const ROW_PX = 76
+/** The list starts with about this many lines and grows as it is scrolled: a search over every year can find thousands. */
+const LINES = 600
+/** Up to this many lines the printed list is kept ready; a longer one is made when Print is pressed. */
+const PAPER = 3000
 type Draft = Partial<MoneyLine> & { amount?: number }
 const blank = (kind: 'expense' | 'sale', currency: string): Draft => ({ day: today(), kind, currency, amount: undefined, category: '', organic: kind === 'expense' ? 'unsure' : null })
 
@@ -157,6 +164,17 @@ const picked = (p: Pick, l: MoneyLine) => {
   }
 }
 
+/** The end of the part of the list drawn so far: the next part comes before it is reached (or at a click). */
+function MoreLines({ left, more }: { left: number; more: () => void }) {
+  const el = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const io = new IntersectionObserver((xs) => { if (xs.some((x) => x.isIntersecting)) more() }, { root: el.current!.closest('.scroll'), rootMargin: '2000px' })
+    io.observe(el.current!)
+    return () => io.disconnect()
+  }, [more, left])
+  return <button ref={el} type="button" className="ghost no-print" onClick={more}>Show earlier lines ({left} more)</button>
+}
+
 export function MoneyPage({ settings, live }: { settings: Settings; live: boolean }) {
   const [year, setYear] = useState<number | 'all'>(new Date().getFullYear())
   const [pick, setPick] = useState<Pick | null>(null)
@@ -188,9 +206,31 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
     show === 'all' ? true : show === 'inputs' ? l.input : show === 'missing' ? l.receipts.length === 0 : l.kind === show)), [m, show, pick, searching, found])
   const months = useMemo(() => {
     const g = new Map<string, MoneyLine[]>()
-    for (const l of shown) g.set(l.day.slice(0, 7), [...(g.get(l.day.slice(0, 7)) ?? []), l])
+    for (const l of shown) { const k = l.day.slice(0, 7), ls = g.get(k); if (ls) ls.push(l); else g.set(k, [l]) }
     return [...g.entries()]
   }, [shown])
+  // whole months, so each month's own sums stand over all of its lines
+  const [lines, setLines] = useState(LINES)
+  const listOf = `${year}|${show}|${q}|${pick?.by ?? ''}|${pick?.value ?? ''}`
+  const [linesOf, setLinesOf] = useState(listOf)
+  if (linesOf !== listOf) { setLinesOf(listOf); setLines(LINES) }      // another list starts at its top; the same one after a save stays as long
+  const drawn = useMemo(() => {
+    let n = 0, i = 0
+    while (i < months.length && n < lines) n += months[i++][1].length
+    return { months: months.slice(0, i), left: shown.length - n }
+  }, [months, lines, shown])
+  const more = useCallback(() => setLines((n) => n + 2 * LINES), [])
+  // what Print puts on paper: every line, however much of the list is drawn
+  const onPaper = searching || pick || show !== 'all' ? shown : m?.lines ?? []
+  const [paperOf, setPaperOf] = useState<MoneyLine[] | null>(null)
+  const paper = onPaper.length <= PAPER || paperOf === onPaper
+  const makePaper = useRef(() => {})
+  useEffect(() => { makePaper.current = () => { if (!paper) flushSync(() => setPaperOf(onPaper)) } })
+  useEffect(() => {
+    const f = () => makePaper.current()
+    window.addEventListener('beforeprint', f)
+    return () => window.removeEventListener('beforeprint', f)
+  }, [])
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep its money and bills.</p></div>
   if (err && !m) return <div className="page"><p className="err">{err}</p></div>
   if (!m) return <div className="page"><p className="hint">Opening the books…</p></div>
@@ -245,7 +285,7 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
           </select></label>
           <button className="primary" onClick={() => void openForm(blank('expense', m.money.base))}>Add a bill</button>
           <button className="ghost" onClick={() => saveMoneyCsv(settings, from, to).then((r) => setSaved(r.saved)).catch((e: Error) => setErr(e.message))}>Save as spreadsheet</button>
-          <button className="ghost" onClick={printPage}>Print</button>
+          <button className="ghost" onClick={() => { makePaper.current(); printPage() }}>Print</button>
         </div>
       </div>
       {(t.no_rate > 0 || m.money.credit) && <p className="hint no-print">{t.no_rate > 0 ? `${t.no_rate} bill${t.no_rate === 1 ? ' is' : 's are'} not in the totals yet: no exchange rate for ${t.no_rate === 1 ? 'its' : 'their'} day (give one by editing the bill). ` : ''}{m.money.base !== mo.shownIn ? `Kept in ${m.money.base}, shown in ${mo.shownIn} at the rate of ${m.money.rate_day}. ` : ''}{m.money.credit ?? ''}</p>}
@@ -311,8 +351,8 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
       }} />
 
       {shown.length === 0 && !searching && !pick && <section className="fcard empty-state no-print"><p className="serif">No lines here yet.</p><p className="hint">Add a bill each time you buy seed, manure or sprays, and each time you sell produce. A photo of the bill is enough.</p></section>}
-      {months.map(([month, ls]) => (
-        <section key={month} className="fcard money-month no-print">
+      {drawn.months.map(([month, ls]) => (
+        <section key={month} className="fcard money-month no-print" style={{ containIntrinsicHeight: `auto ${64 + ls.length * ROW_PX}px` }}>
           <div className="cardhead"><h2 className="serif">{monthName(month)}</h2>
             <span className="hint">{inr(ls.filter((l) => l.kind === 'expense').reduce((n, l) => n + (l.amount_base ?? 0), 0))} spent · {inr(ls.filter((l) => l.kind === 'sale').reduce((n, l) => n + (l.amount_base ?? 0), 0))} sold</span></div>
           <ul className="money-lines">
@@ -343,20 +383,21 @@ export function MoneyPage({ settings, live }: { settings: Settings; live: boolea
           </ul>
         </section>
       ))}
+      {drawn.left > 0 && <MoreLines left={drawn.left} more={more} />}
 
-      <article className="report cert-sheet print-only">
+      {paper && <article className="report cert-sheet print-only">
         <header className="r-head"><p className="eyebrow">Farm records</p><h1 className="serif">{part ? `Bills: ${part}` : 'Inputs bought and produce sold'}, {searching || year === 'all' ? 'all years' : year}</h1>
           <p>Printed {new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Bills are kept with the farm's records.</p></header>
         {(['expense', 'sale'] as const).map((k) => (
           <section key={k}>
             <h2>{k === 'expense' ? 'Bought' : 'Sold'}</h2>
             <table><thead><tr><th>Date</th><th>What</th><th>Quantity</th><th>{k === 'expense' ? 'Supplier' : 'Buyer'}</th><th>Bill no.</th>{k === 'expense' && <th>Organic status</th>}<th>Amount</th><th>Bill kept</th></tr></thead>
-              <tbody>{[...(part ? shown : m.lines)].reverse().filter((l) => l.kind === k).map((l) => (
+              <tbody>{[...onPaper].reverse().filter((l) => l.kind === k).map((l) => (
                 <tr key={l.uid}><td>{l.day}</td><td>{l.what || l.category}{l.flag ? ` (check: ${l.flag.word})` : ''}</td><td>{l.quantity != null ? `${l.quantity} ${l.unit ?? ''}` : ''}</td><td>{l.supplier}</td><td>{l.invoice_no}</td>
                   {k === 'expense' && <td>{l.organic ? ORGANIC[l.organic] : ''}</td>}<td>{plainMoney(l.amount, l.currency, true)}{l.currency !== m.money.base && l.amount_base != null ? ` (${plainMoney(l.amount_base, m.money.base)})` : ''}</td><td>{l.receipts.length ? 'yes' : 'no'}</td></tr>))}</tbody></table>
           </section>
         ))}
-      </article>
+      </article>}
     </div>
   )
 }

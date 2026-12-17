@@ -9,7 +9,7 @@ import { steadyFix, today } from '../ui/formBits'
 import { useLength } from '../ui/useLength'
 import { dayName, useT, type Key } from '../i18n/index.ts'
 import { momentName } from '../i18n/names'
-import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarmTick, useLook, SheetScroll, askLeave } from './bits'
+import { Button, Card, Chips, DayPick, Input, Label, Line, num, Title, useFarm, useFarmTick, useLook, ListPage, SheetScroll, askLeave } from './bits'
 import { MapScreen } from '../MapScreen'
 import { addPlant, addPlantNote, onePlant, plantGone, plantKinds, plantNotes, plantsOf, plotList, type PlantForm, type PlantKind } from './data'
 
@@ -25,7 +25,7 @@ export function PlantsScreen() {
   const [find, setFind] = useState('')
   const [form, setForm] = useState(false)
   const [kind, setKind] = useState<PlantKind | null>(null)
-  const ks = plantKinds()
+  const ks = useFarm(plantKinds, [])
   const shown = find.trim() ? ks.filter((k) => k.name.toLowerCase().includes(find.trim().toLowerCase())) : ks
   const alive = ks.reduce((s, k) => s + k.alive, 0)
   // Beta feedback: the plants (and the farm's other things) on a map too, with their names and a filter
@@ -71,22 +71,18 @@ function KindSheet({ kind, onClose }: { kind: PlantKind; onClose: () => void }) 
   const t = useT()
   useFarmTick()
   const [open, setOpen] = useState<string | null>(null)
-  const ps = plantsOf(kind.uid)
+  const ps = useFarm(() => plantsOf(kind.uid), [kind.uid])
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.paper }} edges={['top', 'bottom']}>
-        <SheetScroll gap={12}>
-          <Title c={c}>{ICON[kind.form]} {kind.name}</Title>
-          <Card c={c}>
-            {ps.map((p) => (
-              <Line key={p.uid} c={c}
+        <ListPage c={c} gap={12} rows={ps} top={<Title c={c}>{ICON[kind.form]} {kind.name}</Title>} head={null}
+          foot={<Button c={c} ghost label={t('done_go')} onPress={onClose} />}
+          row={(p) => (
+              <Line c={c}
                 title={`${p.count > 1 ? `${p.count.toLocaleString()} × ` : ''}${p.label || kind.name}${p.number && p.count === 1 ? ` #${p.number}` : ''}`}
                 sub={[p.day ? dayName(p.day) : '', p.plot ?? '', p.at ? '📍' : '', p.status !== 'alive' ? t(endedWord(p.status)) : ''].filter(Boolean).join(' · ')}
                 onPress={() => setOpen(p.uid)} />
-            ))}
-          </Card>
-          <Button c={c} ghost label={t('done_go')} onPress={onClose} />
-        </SheetScroll>
+          )} />
         {open && <PlantSheet uid={open} onClose={() => setOpen(null)} />}
       </SafeAreaView>
     </Modal>

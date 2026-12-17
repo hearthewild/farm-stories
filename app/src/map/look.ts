@@ -144,8 +144,9 @@ function crownOn(p: P, on: string, today: string): [number, number] {
 export type Built = { sources: FarmSources; plantsShown: number; plantsAll: number; visible: Feature[]; areas: Feature[]; lines: Feature[]; points: Feature[] }
 
 /** Everything the map draws, for these filters, this colouring and this day (null: today). `open` is the plant being
- *  looked at: it shows whatever the filters say, or its page would point at empty ground. */
-export function build(data: FarmData, f: Filters, by: ColourBy, on: string | null, spans: TimeSpan[] | null, open?: string | null): Built {
+ *  looked at: it shows whatever the filters say, or its page would point at empty ground. The standing trees (tiers and
+ *  trunks: most of what the map is given) are only made for 3D. */
+export function build(data: FarmData, f: Filters, by: ColourBy, on: string | null, spans: TimeSpan[] | null, open: string | null, threeD: boolean): Built {
   const today = localDay()
   const day = on ?? today
   const kinds = kindsOf(data)
@@ -203,12 +204,13 @@ export function build(data: FarmData, f: Filters, by: ColourBy, on: string | nul
     if (status === 'dead') {
       // died: a grey stump where it stood, until it is taken out; in 3D a short cut trunk
       spots.push({ type: 'Feature', geometry: x.geometry as GeoJSON.Geometry, properties: { ...p, c: STUMP, status, base: 0, top: 0.6, w: 0.5, icon: `stump:${STUMP}` } })
-      if (!climber) trunks.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(c, Math.max(0.12, w * 0.05), 8)] }, properties: { base: 0.6 } })
+      if (threeD && !climber) trunks.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(c, Math.max(0.12, w * 0.05), 8)] }, properties: { base: 0.6 } })
       continue
     }
     const props = { ...p, c: colour, status, base, top: Math.max(base + 0.3, h), w, icon: `${icon}:${colour}` }
     spots.push({ type: 'Feature', geometry: x.geometry as GeoJSON.Geometry, properties: props })
     crowns.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(c, climber ? Math.min(w, 1.2) : w)] }, properties: props })
+    if (!threeD) continue
     const tree = standing(icon, c, w, h)
     for (const t of tree.tiers) tiers.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [t.ring] }, properties: { ...props, c: shadeHex(colour, t.light), base: t.base, top: t.top } })
     if (tree.trunk) trunks.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(c, tree.trunk.w, 8)] }, properties: { base: tree.trunk.top } })

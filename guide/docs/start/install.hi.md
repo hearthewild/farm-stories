@@ -44,7 +44,7 @@
     Android 8 या नए पर चलता है।
 
     1. फ़ोन पर [सबसे नया संस्करण](https://github.com/hearthewild/farm-stories/releases/latest) खोलें और
-       **FarmStories-<version>.apk** डाउनलोड करें।
+       **Farm-Stories-android.apk** डाउनलोड करें।
     2. डाउनलोड हुई फ़ाइल खोलें। Android पूछेगा कि ब्राउज़र से इंस्टॉल की अनुमति दें: **Settings** दबाएँ,
        **Allow from this source** चालू करें, फिर वापस आएँ।
     3. **Install** दबाएँ। अगर Play Protect किसी अनजान ऐप की चेतावनी दे, तो **More details › Install anyway** दबाएँ।
@@ -74,4 +74,4 @@
 नया संस्करण डाउनलोड करें और पुराने के ऊपर इंस्टॉल करें। आपका खेत बना रहता है, और कुछ भी बदलने से पहले
 फ़ार्म स्टोरीज़ उसकी अपनी कॉपी बना लेता है।
 
-<!-- en: 9ab62d60bc7b -->
+<!-- en: 599f7f13cb65 -->

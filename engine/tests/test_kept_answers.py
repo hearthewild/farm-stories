@@ -53,12 +53,16 @@ class KeptAnswersTest(unittest.TestCase):
     def test_big_answers_travel_gzipped_when_asked(self):
         for i in range(12):   # enough to be worth zipping
             self.ask("POST", "/map/plant", body={"lon": 76.0 + i / 1e4, "lat": 10.0, "what": "Mango", "planted_on": "2026-12-09"})
-        st, hd, data = self.ask("GET", "/farm/all.json", {"Accept-Encoding": "gzip"})
-        self.assertEqual((st, hd.get("content-encoding")), (200, "gzip"))
-        plain = json.loads(gzip.decompress(data))
-        st, hd, data = self.ask("GET", "/farm/all.json")
-        self.assertIsNone(hd.get("content-encoding"))
-        self.assertEqual(plain, json.loads(data))
+        phone = {"Accept-Encoding": "gzip", "X-Device-Kind": "phone"}
+        for path in ("/farm/all.json", "/phone/farm?since="):
+            st, hd, data = self.ask("GET", path, phone)
+            self.assertEqual((st, hd.get("content-encoding")), (200, "gzip"))
+            plain = json.loads(gzip.decompress(data))
+            st, hd, data = self.ask("GET", path)
+            self.assertIsNone(hd.get("content-encoding"))
+            self.assertEqual(plain, json.loads(data))
+            # this computer's own window: nothing travels, so nothing is packed
+            self.assertIsNone(self.ask("GET", path, {"Accept-Encoding": "gzip"})[1].get("content-encoding"))
 
     def test_the_stamp_moves_with_a_change(self):
         a = json.loads(self.ask("GET", "/sync/stamp")[2])["stamp"]

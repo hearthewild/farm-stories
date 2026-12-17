@@ -72,8 +72,8 @@ def animals(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[st
     for e in evs:
         by_group[e["group_uid"]].append(e)
     stock = {s["uid"]: s for s in _book.rows(con, "stock_items")}
-    from .farmwork import _lines
-    bills = [b for b in _lines(con, "", "9999")]
+    from . import expenses as _ex
+    bills = _ex.bills(con, where=_ex.linked("group_uid"))
     media = _book.media_of(con, [e["uid"] for e in evs] + [g["uid"] for g in groups])
     out = []
     for g in groups:

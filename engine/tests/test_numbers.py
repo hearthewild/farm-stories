@@ -118,6 +118,40 @@ class NumbersTest(unittest.TestCase):
         s = farmwork.sustainability(c, 2026, dt.date(2026, 12, 10))
         self.assertEqual(s["nature"]["bird_species"], 2)                    # birds on the farm only: koel, the hidden one
 
+    def test_kinds_grow_year_by_year(self):
+        # a bird too unsure to count one year counts from the year it is heard well; adding a year gives the same list as
+        # starting again, and looking at the list doesn't change it
+        c = self.con
+        _heard(c, "2024-06-01", "Unsurus avis", "Unsure bird", 2, 0.5)
+        _heard(c, "2025-06-01", "Unsurus avis", "Unsure bird", 3, 0.7)
+        _heard(c, "2025-06-01", "Eudynamys scolopaceus", "Asian Koel", 30, 0.92)
+        _event(c, "inat-1", "2024-06-01T10:00:00+05:30", "observation", origin="import",
+               attrs={"what": "Beetles", "scientific": "Coleoptera", "group": "Insecta", "rank": "order"})
+        _event(c, "inat-2", "2026-06-01T10:00:00+05:30", "observation", origin="import",
+               attrs={"what": "Asian honey bee", "scientific": "Apis cerana", "group": "Insecta", "rank": "species"})
+        c.commit()
+        recs, grown = nature.wild_records(c), {}
+        for y in ("2024", "2025", "2026"):
+            nature.add_kinds(grown, [r for r in recs if r["day"][:4] == y])
+            whole = nature.wild_kinds([r for r in recs if r["day"][:4] <= y])
+            self.assertEqual(nature.shown_kinds(grown), whole)
+            self.assertEqual(nature.shown_kinds(grown), whole)
+        self.assertEqual([(x["year"], x["so_far"], x["new"]) for x in nature.by_year(c)["years"]],
+                         [(2024, 1, 1), (2025, 3, 2), (2026, 3, 1)])     # the beetle order gives way to the bee
+
+    def test_a_heard_kinds_picture_is_the_first_with_one(self):
+        c = self.con
+        koel = {"what": "Asian Koel", "scientific": "Eudynamys scolopaceus", "group": "Aves"}
+        _heard(c, "2026-12-01", "Eudynamys scolopaceus", "Asian Koel", 30, 0.92)
+        _event(c, "bng-1", "2025-01-01", "observation", attrs={**koel, "photo": ""}, origin="birds")
+        _event(c, "bng-2", "2025-01-02", "observation", attrs={**koel, "photo": "https://x/own.jpg"}, origin="birds")
+        c.commit()
+        pic = lambda: sightings.period(c, "2026-12-01", "2026-12-02")["species"][0]["photo"]  # noqa: E731
+        self.assertEqual(pic(), "https://x/own.jpg")
+        _event(c, "htw-2025-02-01-k", "2025-02-01", "observation", attrs={**koel, "photo": "https://x/htw.jpg"}, origin="birds")
+        c.commit()
+        self.assertEqual(pic(), "https://x/htw.jpg")          # Hear The Wild's comes first
+
     def test_period_has_no_record_limit(self):
         for i in range(5100):
             _event(self.con, "jr-%d" % i, "2026-11-01T06:00:00Z", "observation",

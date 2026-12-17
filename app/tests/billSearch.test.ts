@@ -16,3 +16,12 @@ test('a bill number, a note, an amount, a month, a file name', () => {
   assert.deepEqual(found('₹3,650'), [3650]); assert.deepEqual(found('june 2026'), [900]); assert.deepEqual(found('worms'), [900])
 })
 test('nothing typed finds nothing', () => assert.deepEqual(found('  '), []))
+
+test('a bill changed or given a photo is found by its new words, and no longer by the old', () => {
+  const was = { day: '2026-02-28', amount: 100, kind: 'expense', what: 'Neem cake', receipts: [] }
+  assert.equal(findBills([was], 'neem february').length, 1)
+  const now = { ...was, day: '2026-03-01', what: 'Bone meal', receipts: [{ caption: 'shop-bill.jpg' }] }     // the farm sends the line again
+  assert.equal(findBills([now], 'bone march shop-bill').length, 1)
+  assert.equal(findBills([now], 'neem').length, 0)
+  assert.equal(findBills([now], 'february').length, 0)
+})

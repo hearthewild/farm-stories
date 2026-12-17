@@ -257,8 +257,8 @@ class HomeCopyTest(unittest.TestCase):
         f.tick()
         real = f.copy.fetch_farm
 
-        def slow_fetch(remote, seeds):
-            got = real(remote, seeds)
+        def slow_fetch(*a):
+            got = real(*a)
             self.req(base, "POST", "/journal", {"text": "Made while copying"})   # lands on the old copy
             return got
         with mock.patch.object(f.copy, "fetch_farm", slow_fetch):

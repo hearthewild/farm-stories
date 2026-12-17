@@ -66,7 +66,7 @@ For most 64-bit Linux desktops.
 Works on Android 8 or newer. Farm Stories is not on the Play Store yet.
 
 1. On the phone, open the [latest release](https://github.com/hearthewild/farm-stories/releases/latest) and download
-   `FarmStories-<version>.apk`.
+   `Farm-Stories-android.apk`.
 2. Open the downloaded file. Android asks to allow installs from your browser: press **Settings**, turn on
    **Allow from this source**, then go back.
 3. Press **Install**. If Play Protect warns about an unknown app, press **More details › Install anyway**.

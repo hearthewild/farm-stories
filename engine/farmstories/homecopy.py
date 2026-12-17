@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import gzip
 import hashlib
 import http.client
 import json
@@ -407,7 +408,8 @@ def handle_get(sync: Any, h: Any, remote: bool) -> bool:
             except LookupError as ex:
                 h._send(410, {"error": str(ex)})
                 return True
-            h._send_bytes(data, "application/octet-stream")
+            zipped = "gzip" in (h.headers.get("Accept-Encoding") or "")   # most of a farm file packs to a fifth
+            h._send_bytes(gzip.compress(data, 3) if zipped else data, "application/octet-stream", zipped)
             return True
         if path == "/sync/copy/files":
             h._send(200, {"files": list_files(files_root(sync.farm_path, _q(h).get("set", "")))})
@@ -856,14 +858,17 @@ class Copy:
         return files_root(self.farm, which)
 
     # -------------------------------------------------- the farm file, by pieces
-    def fetch_farm(self, remote: Remote, seeds: List[str]) -> Tuple[str, Dict[str, Any]]:
-        """A new copy of the farm file into DIR/farm.gpkg.incoming, built from pieces already here (this copy, the
-        seeds) and those fetched. Checked whole. Returns (path, info)."""
+    def fetch_farm(self, remote: Remote, seeds: List[str], but: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
+        """A new copy of the farm file into DIR/farm.gpkg.incoming, built from pieces already here (this copy, or for
+        the first one the seeds) and those fetched. Checked whole. Returns (path, info); no path when the server still
+        gives the copy `but` (its gen), which is not wanted."""
         self.progress = {"stage": "farm", "done": 0, "total": 0}
         info = remote.ok("GET", "/sync/copy/pieces", timeout=300)
+        if but and info["gen"] == but:
+            return "", info
         hashes: List[str] = info["hashes"]
         have: Dict[str, Tuple[str, int]] = {}
-        for src in [self.farm] + seeds:
+        for src in [self.farm] if os.path.isfile(self.farm) else seeds:   # a copy here is newer than any seed
             if src and os.path.isfile(src):
                 for i, x in enumerate(piece_hashes(src)):
                     have.setdefault(x, (src, i))
@@ -892,11 +897,14 @@ class Copy:
                             start, n = runs[ri]
                             ri += 1
                             st, _h, data = remote.request("GET", "/sync/copy/piece?gen=%s&from=%d&n=%d"
-                                                          % (info["gen"], start, n), timeout=300)
+                                                          % (info["gen"], start, n),
+                                                          headers={"Accept-Encoding": "gzip"}, timeout=300)
                             if st == 410:
                                 raise RuntimeError("the farm changed while it was being copied; trying again soon")
                             if st != 200:
                                 raise RuntimeError("the server said %d for a piece" % st)
+                            if _h.get("content-encoding") == "gzip":   # an older server sends them as they are
+                                data = gzip.decompress(data)
                             for k in range(n):
                                 got[start + k] = data[k * PIECE:(k + 1) * PIECE]
                             self.progress["done"] += len(data)
@@ -1079,19 +1087,22 @@ class Outbox:
         return oid
 
     def items(self, with_body: bool = False) -> List[Dict[str, Any]]:
+        # without the bodies unless asked: photos and videos that wait can be hundreds of MB, and the app asks for this
+        # list every few seconds
         c = self._c()
         try:
-            rows = c.execute("SELECT * FROM outbox ORDER BY at, rowid").fetchall()
+            return [dict(r) for r in c.execute("SELECT %s FROM outbox ORDER BY at, rowid" % (
+                "*" if with_body else "id, at, method, path, state, error, label"))]
         finally:
             c.close()
-        out = []
-        for r in rows:
-            d = dict(r)
-            if not with_body:
-                d.pop("body", None)
-                d.pop("headers", None)
-            out.append(d)
-        return out
+
+    def one(self, oid: str) -> Optional[Dict[str, Any]]:
+        c = self._c()
+        try:
+            r = c.execute("SELECT * FROM outbox WHERE id=?", (oid,)).fetchone()
+            return dict(r) if r else None
+        finally:
+            c.close()
 
     def done(self, oid: str) -> None:
         c = self._c()
@@ -1118,11 +1129,18 @@ class Outbox:
         finally:
             c.close()
 
+    def _count(self, state: str) -> int:
+        c = self._c()
+        try:
+            return int(c.execute("SELECT count(*) FROM outbox WHERE state=?", (state,)).fetchone()[0])
+        finally:
+            c.close()
+
     def waiting(self) -> int:
-        return sum(1 for x in self.items() if x["state"] == "waiting")
+        return self._count("waiting")
 
     def failed_count(self) -> int:
-        return sum(1 for x in self.items() if x["state"] == "failed")
+        return self._count("failed")
 
 
 def _label(method: str, path: str) -> str:
@@ -1218,6 +1236,7 @@ class Front:
         self.again = 0.0                        # when to copy again though the stamp is the same (an older server)
         # changes the farm took that no copy here has shown yet: id -> when (kept, so a restart knows them too)
         self.sent: Dict[str, float] = self.copy.state.setdefault("sent", {})
+        self.lacking: Optional[str] = None      # the server's copy (its gen) that lacks a change sent from here
         self.writes = 0                         # changes made on the copy: a refresh started before one is dropped
         # a change made on the copy is shown to the app as TOKEN_BASE + n, tied to its key (the same on the farm): the
         # copy's own numbers become the farm's at the next copy, so a number kept for "Undo" must not depend on them
@@ -1261,10 +1280,13 @@ class Front:
 
     def stop_inner(self) -> None:
         if self.inner is not None:
-            self.inner.shutdown()
-            self.inner.server_close()
-            self.inner.farm_sync.close()
-            self.inner = None
+            inner, self.inner = self.inner, None
+            inner.farm_sync.close()   # its jobs have ended and nothing holds the file
+
+            def end() -> None:        # its loop only looks twice a second whether to stop: every page would wait for it
+                inner.shutdown()
+                inner.server_close()
+            threading.Thread(target=end, daemon=True).start()
 
     def local(self, method: str, path: str, body: Optional[bytes], headers: Dict[str, str]
               ) -> Tuple[int, Dict[str, str], bytes]:
@@ -1420,11 +1442,15 @@ class Front:
                 except Offline:
                     pass
                 made = self.writes
-                new, info = self.copy.fetch_farm(self.remote, self.seeds)
+                new, info = self.copy.fetch_farm(self.remote, self.seeds, self.lacking if self.lately_sent() else None)
+                if not new:
+                    self.copy.state["want"] = True   # the server has not made a newer copy yet
+                    return
                 if self.lacks_sent(new):
                     # the server's copy is from before a change it took from here (it makes one a minute at most):
                     # putting it in place would take that change off the screen. This one stays; the next look asks again.
                     os.remove(new)
+                    self.lacking = info["gen"]
                     self.copy.state["want"] = True
                     return
                 if not self.swap(new, made):
@@ -1450,10 +1476,13 @@ class Front:
                 self.busy = None
                 self.copy.progress = {}
 
+    def lately_sent(self) -> List[str]:
+        return [k for k, at in list(self.sent.items()) if 0 <= time.time() - at < 5 * max(COPY_MIN_AGE, 60)]
+
     def lacks_sent(self, new: str) -> bool:
         """Is a change this computer sent missing from the fetched copy? The farm keeps the ids of the changes it took
         (sync_requests). After some minutes a change counts as there: a server that keeps no id must not stop the copies."""
-        sent = [k for k, at in list(self.sent.items()) if 0 <= time.time() - at < 5 * max(COPY_MIN_AGE, 60)]
+        sent = self.lately_sent()
         if not sent:
             self.sent.clear()
             return False
@@ -1507,8 +1536,9 @@ class Front:
 
     def _send_outbox(self) -> int:
         n = 0
-        for it in self.outbox.items(with_body=True):
-            if it["state"] != "waiting":
+        for it in self.outbox.items():
+            it = self.outbox.one(it["id"]) or it   # one body in memory at a time
+            if it["state"] != "waiting" or "body" not in it:
                 continue
             hd = json.loads(it["headers"] or "{}")
             hd["X-Outbox-Id"] = it["id"]

@@ -7,7 +7,7 @@ import { exportMap, plantRegister, type PlantRegister, type RegisterPlant, type 
 import { heightText } from './plant/PlantTools'
 import { useUnits } from './lib/units'
 import { csv } from './map/geo'
-import { localDay } from './lib/day'
+import { dayWords, localDay } from './lib/day'
 import type { FarmData } from './types'
 
 type Status = 'all' | 'living' | 'well' | 'stressed' | 'check' | 'planned' | 'gone'
@@ -22,7 +22,7 @@ const fits = (p: RegisterPlant, s: Status) =>
 const statusText = (p: RegisterPlant) =>
   p.status === 'alive' ? (p.stressed ? 'Stressed' : 'Growing well') : p.status === 'dead' ? 'Died' : p.status === 'removed' ? 'Taken out' : p.status === 'planned' ? 'Planned' : p.status
 const statusClass = (p: RegisterPlant) => p.status === 'alive' ? (p.stressed ? 'stressed' : 'well') : p.status
-export const nice = (d: string) => new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+export const nice = (d: string) => dayWords(d.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' })
 /** "6½ yrs", "8 months" */
 function age(from: string | null, to: string | null): string {
   if (!from) return ''

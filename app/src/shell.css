@@ -668,6 +668,8 @@ button.mb-month:focus-visible { outline: 2px solid var(--brand); outline-offset:
 .amt-cur { display: flex; gap: 6px; } .amt-cur input { flex: 1; min-width: 0; } .amt-cur select { width: 84px; }
 .mf-actions { display: flex; gap: 8px; }
 .money-month { margin-bottom: 14px; }
+/* months far down are drawn when scrolled to (Money.tsx gives their height); not while a bill is open in one, as above */
+.money-month:not(:has(.scrim)) { content-visibility: auto; }
 .money-lines { list-style: none; margin: 0; padding: 0; }
 .ml { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 140px auto; gap: 12px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--line); }
 .ml:first-child { border-top: 0; }
@@ -3525,6 +3527,9 @@ p.where.away { cursor: default; }
 /* the register scrolls within its card, headings kept in view, so every day can be reached */
 .reg-count { margin: 0; display: flex; gap: 8px; align-items: center; }
 .reg-scroll { max-height: min(70vh, 720px); overflow: auto; margin: 0 -4px; padding: 0 4px; }
+/* a long register is worked out apart from its page (a number counting up above it went through every row each frame);
+   not while a photo is open in it: that one covers the whole window */
+.reg-scroll:not(:has(.scrim)) { contain: content; }
 .reg-scroll .reg-table thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
 
 /* Where is my farm: the home first, then the copies */

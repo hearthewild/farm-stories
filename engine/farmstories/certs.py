@@ -14,10 +14,11 @@ Wording: "towards", "looks like", never "meets" or "certified" unless the certif
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import re
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import ids as _ids
 
@@ -43,6 +44,20 @@ PROHIBITED = [
     ("carbendazim", "synthetic fungicide"), ("chemical fertiliser", "synthetic fertiliser"), ("chemical fertilizer", "synthetic fertiliser"),
     ("chemical spray", "synthetic pesticide"),
 ]
+_WHOLE = r"(?<![a-z0-9])(?:%s)(?![a-z0-9])"
+_ANY_PROHIBITED = re.compile(_WHOLE % "|".join(re.escape(w) for w, _ in PROHIBITED))
+
+
+@functools.lru_cache(maxsize=4096)
+def not_allowed(text: str) -> Optional[Tuple[str, str]]:
+    """The first of PROHIBITED written as a whole word in the text, and what it is. One search for them all first: few
+    texts have any, and a farm has tens of thousands. The answer hangs on the text alone, so it can be remembered."""
+    low = " %s " % text.lower()
+    if not _ANY_PROHIBITED.search(low):
+        return None
+    return next((word, what) for word, what in PROHIBITED if re.search(_WHOLE % re.escape(word), low))
+
+
 INPUT_KINDS = ("input_applied", "pest", "disease", "work", "maintenance", "observation", "compost_made")
 
 # Each item: key, what, proof (what a certifier looks for), how ("auto" or "manual"), source key.
@@ -121,8 +136,12 @@ def _add_months(a: str, n: int) -> str:
 def flags(con: sqlite3.Connection, since: str = "") -> List[Dict[str, Any]]:
     """Inputs in the farm's records that organic standards do not allow: a question for the farmer, never a verdict."""
     out = []
-    rows = list(con.execute("SELECT uid, at, kind, notes FROM events WHERE deleted_at IS NULL AND notes IS NOT NULL AND at >= ? "
-                            "AND kind IN (%s)" % ",".join("?" * len(INPUT_KINDS)), (since,) + INPUT_KINDS))
+    where = ("FROM events WHERE deleted_at IS NULL AND notes IS NOT NULL AND at >= ? AND kind IN (%s)"
+             % ",".join("?" * len(INPUT_KINDS)))
+    # each different note once: the birds heard alone are hundreds of thousands of rows with the same few words
+    asked = [t for (t,) in con.execute("SELECT DISTINCT notes " + where, (since,) + INPUT_KINDS) if not_allowed(t)]
+    rows = [tuple(r) for r in con.execute("SELECT uid, at, kind, notes %s AND notes IN (SELECT value FROM json_each(?))" % where,
+                                          (since,) + INPUT_KINDS + (json.dumps(asked),))] if asked else []
     try:
         rows += [(u, a, "journal", t) for u, a, t in con.execute(
             "SELECT uid, at, text FROM journal WHERE deleted_at IS NULL AND kind IS NULL AND at >= ?", (since,))]
@@ -133,13 +152,11 @@ def flags(con: sqlite3.Connection, since: str = "") -> List[Dict[str, Any]]:
     for uid, at, kind, text in rows:
         if kind == "work" and (text or "").strip() in own:
             continue
-        low = " %s " % (text or "").lower()
-        for word, what in PROHIBITED:
-            if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(word), low):
-                i = low.find(word)
-                out.append({"uid": uid, "at": at[:10], "kind": kind, "word": word, "what": what,
-                            "words": (text or "")[max(0, i - 60): i + 60].strip()})
-                break
+        hit = not_allowed(text or "")
+        if hit:
+            i = (" %s " % text.lower()).find(hit[0])
+            out.append({"uid": uid, "at": at[:10], "kind": kind, "word": hit[0], "what": hit[1],
+                        "words": text[max(0, i - 60): i + 60].strip()})
     return sorted(out, key=lambda f: f["at"], reverse=True)
 
 

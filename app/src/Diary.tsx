@@ -4,10 +4,11 @@
 import { useEffect, useState } from 'react'
 import { getDiary, type Diary, type Settings } from './farm'
 import { printPage } from './Certs'
+import { dayWords } from './lib/day'
 import type { FarmData } from './types'
 
-const nice = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const short = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+const nice = (d: string) => dayWords(d, { day: 'numeric', month: 'short', year: 'numeric' })
+const short = (d: string) => dayWords(d, { day: 'numeric', month: 'short' })
 const monthName = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 const FIND = { ok: 'Fine', check: 'To confirm', fault: 'Fault' } as const
 

@@ -2,6 +2,14 @@
 
 ## Next
 
+## 0.9.11 (beta)
+
+- **Faster**, above all on a farm with many plants, bills and birds. On a made-up farm twenty times the demo farm:
+  - Computer: opening the app took 7 seconds before Home was complete and now takes 2. Certifications went from 9 seconds to under half a second; stock, animals, machines and budget from 2 seconds to under half a second.
+  - Computer: the window no longer freezes for a moment at each click, while typing in a search, or when the farm has news. The map stays ready between pages, at the place you left it.
+  - Computer: saving takes a fraction of the time, and no save waits for the work the farm does in the background.
+  - Sync over the internet, and a computer's first copy of a farm on a server, send about a fifth to a seventh as much.
+  - Phone: looking for what still has to be sent, opening a plant's story and the totals of Money, Work and Harvest are many times quicker. Long lists show at once and go on as you scroll. A sync with nothing new no longer redraws every page or makes another backup, which spares the battery.
 - **Animals and Compost** save again: **Fed**, **Count** and **Record what happened** for animals, and **Turned**, **Stirred**, **Used on a block** and **Other work** for a batch, were refused ("group uid is needed"). No version until now could save them on the computer.
 - Phone: **Say it** in English works when the phone has another kind of English than the one asked for. It said "This phone can't hear this language yet".
 - Phone: **approve workers' entries from your own phone**, in Lite and Advanced. When entries wait for your OK, Today says how many. Open one to see everything the worker entered, the photos, and for a plant a small map of where it stands; then Approve, Send back with a reason, or Decline. Without a connection you can read them and decide later. Owners' and managers' phones only; the farm's computer needs 0.9.10 or newer for Decline and the details.

@@ -17,6 +17,7 @@ import datetime as dt
 import re
 import sqlite3
 from collections import Counter
+from functools import lru_cache
 from typing import Any, Dict, Optional
 
 DEFAULT_TZ_MIN = 330          # India Standard Time, +05:30
@@ -112,6 +113,7 @@ def said_at(body: Dict[str, Any], after: Optional[str] = None) -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+@lru_cache(maxsize=8192)         # from its two words alone, never the clock; a day's records share a handful of times
 def local_day(at: Optional[str], minutes: int = DEFAULT_TZ_MIN) -> Optional[str]:
     """The farm's calendar day of a stored time: '2026-12-01T20:00:00Z' -> '2026-12-02' in India. A bare day, or a
     time with no zone, is already the farm's."""

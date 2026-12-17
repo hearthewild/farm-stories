@@ -2,7 +2,8 @@
 
 How it works
 - While the server answers a request that saves something (POST, PUT, DELETE), each connection it opens gets
-  TEMP triggers on every farm table with a uid (and on the settings in farm_meta). They copy each row a statement
+  TEMP triggers on every farm table with a uid (and on the settings in farm_meta), each table's when it is first
+  written to (Recorded). They copy each row a statement
   changes, as it was before and after, into `change_rows`, under one key for the whole request. TEMP triggers live
   only in that connection: QGIS, the phone's own copy and background imports never see them, and nothing is
   logged for them. Nothing is added to the file's own schema except the two log tables.
@@ -93,9 +94,11 @@ def row_expr(cols: List[str], pre: str = "") -> str:
     return "json_object(%s)" % ",".join("'%s',%s" % (c.replace("'", "''"), enc(c)) for c in cols)
 
 
-def trigger_sql(w: Watched) -> str:
-    sql = ["CREATE TEMP TABLE IF NOT EXISTS change_now (action TEXT NOT NULL);"]
+def trigger_sql(w: Watched) -> Dict[str, List[str]]:
+    """The statements that make each table's three triggers."""
+    out: Dict[str, List[str]] = {}
     for t, (key, cols, _d, _u) in w.items():
+        sql = out[t] = []
         guard = {"NEW": "", "OLD": ""}
         if t == "farm_meta":
             for side in guard:
@@ -111,7 +114,84 @@ def trigger_sql(w: Watched) -> str:
                                                        ins % ("NEW.%s" % _q(key), "u", old, new)))
         sql.append("CREATE TEMP TRIGGER IF NOT EXISTS fsu_%s_d AFTER DELETE ON %s WHEN EXISTS (SELECT 1 FROM change_now)%s "
                    "BEGIN %s END;" % (t, _q(t), guard["OLD"], ins % ("OLD.%s" % _q(key), "d", old, "NULL")))
-    return "\n".join(sql)
+    return out
+
+
+class _Cursor(sqlite3.Cursor):
+    def execute(self, sql: str, *a: Any) -> Any:
+        return self.connection.watched(super().execute, sql, *a)
+
+    def executemany(self, sql: str, rows: Any) -> Any:
+        # a list: after a rollback SQLite may refuse it only once the first row is taken, and it is run again from the start
+        return self.connection.watched(super().executemany, sql, list(rows))
+
+    def executescript(self, sql: str) -> Any:
+        self.connection.watch_all()   # a script refused half way can't be started again
+        return super().executescript(sql)
+
+
+class Recorded(sqlite3.Connection):
+    """A saving request's connection. A table gets its triggers when it is first written to: making them for every
+    table, on every connection, took longer than the save itself. SQLite asks (the authorizer) as it prepares each
+    statement; one that would write to a table without its triggers is refused before it does anything, the triggers
+    are made, and it is run again. So no write can slip past unrecorded, whichever code makes it."""
+
+    _todo: Dict[str, List[str]] = {}   # the tables without triggers yet
+    _new: Dict[str, List[str]] = {}    # those made inside a transaction: a rollback takes them away again
+    _need: List[str] = []
+
+    def record(self, sql: Dict[str, List[str]]) -> None:
+        self._todo, self._new, self._need = dict(sql), {}, []
+        self.set_authorizer(self._ask)
+
+    def _ask(self, action: int, table: Optional[str], _col: Optional[str], db: Optional[str], _by: Optional[str]) -> int:
+        if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE) and table in self._todo and db == "main":
+            self._need.append(table)
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    def _unsure(self) -> None:
+        self._todo.update(self._new)   # asked for again at the next write (CREATE ... IF NOT EXISTS)
+        self._new = {}
+
+    def _make(self, tables: List[str]) -> None:
+        for t in tables:
+            sql = self._todo.pop(t, None)
+            for x in sql or ():
+                sqlite3.Cursor(self).execute(x)
+            if sql and self.in_transaction:
+                self._new[t] = sql
+
+    def watch_all(self) -> None:
+        self._make(list(self._todo))
+
+    def watched(self, run: Any, sql: str, *a: Any) -> Any:
+        if self._new and not self.in_transaction:
+            self._unsure()
+        while True:
+            self._need = []
+            try:
+                out = run(sql, *a)
+                break
+            except sqlite3.DatabaseError:
+                if not self._need:
+                    raise
+            self._make(self._need)
+        if self._new and sql.lstrip()[:8].upper() == "ROLLBACK":   # to a savepoint
+            self._unsure()
+        return out
+
+    def cursor(self, factory: Any = _Cursor) -> Any:
+        return super().cursor(factory)
+
+    def execute(self, *a: Any) -> Any:          # sqlite3's own go past the cursor's
+        return self.cursor().execute(*a)
+
+    def executemany(self, *a: Any) -> Any:
+        return self.cursor().executemany(*a)
+
+    def executescript(self, *a: Any) -> Any:
+        return self.cursor().executescript(*a)
 
 
 # ------------------------------------------------------------------ one request = one action
@@ -133,15 +213,20 @@ def current() -> Optional[Dict[str, Any]]:
     return getattr(_local, "ctx", None)
 
 
-def arm(con: sqlite3.Connection, sql: str) -> None:
+def arm(con: sqlite3.Connection, sql: Dict[str, List[str]]) -> None:
     """Called for each connection a saving request opens: its changes are recorded under the request's key."""
     ctx = current()
     if not ctx:
         return
-    con.executescript(sql)
+    con.execute("CREATE TEMP TABLE IF NOT EXISTS change_now (action TEXT NOT NULL)")
     con.execute("DELETE FROM change_now")
     con.execute("INSERT INTO change_now VALUES (?)", (ctx["key"],))
     con.commit()  # only the TEMP table changed: the farm file itself is not touched
+    if isinstance(con, Recorded):
+        con.record(sql)   # each table's triggers when it is first written to
+    else:
+        for x in (x for xs in sql.values() for x in xs):
+            con.execute(x)
 
 
 def finish(con: sqlite3.Connection) -> Optional[Dict[str, Any]]:

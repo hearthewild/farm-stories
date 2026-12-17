@@ -105,11 +105,10 @@ def facts(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str,
     for r in recs:
         by[int(r["day"][:4])].append(r)
     so_far: set = set()
-    upto: List[Dict[str, Any]] = []
+    upto: Dict[str, Dict[str, Any]] = {}
     for y in sorted(by):
         ks = _nature.wild_kinds(by[y])
-        upto += by[y]
-        cum = _nature.wild_kinds(upto)
+        cum = _nature.shown_kinds(_nature.add_kinds(upto, by[y]))
         new = [cum[k] for k in sorted(set(cum) - so_far)]
         so_far = set(cum)
         years[y]["first_count"] = len(new)
@@ -122,7 +121,9 @@ def facts(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str,
     # Work, and the farmer's own words (short excerpts, never documents).
     tz = _c.tz_minutes(con)
     for at, kind, notes in con.execute(
-            "SELECT at, kind, notes FROM events e WHERE %s AND kind IN (%s) ORDER BY at"
+            # a sighting's first line is only its name: one without a second line has no words to tell
+            "SELECT at, kind, notes FROM events e WHERE %s AND kind IN (%s) "
+            "AND (kind != 'observation' OR instr(notes, char(10))) ORDER BY at"
             % (_c.live_event_sql("e"), ",".join("'%s'" % k for k in set(WORK) | set(NOTE_KINDS)))):
         y = int(_c.local_day(at, tz)[:4])
         if kind in WORK:
@@ -339,8 +340,13 @@ def pictures(con: sqlite3.Connection, per_year: int = 6) -> Dict[int, Dict[str, 
         out[y]["photos"] = [ps[int(i * step)] for i in range(min(per_year, len(ps)))]
         out[y]["photo_count"] = len(ps)
     seen: set = set()
-    for at, notes, attrs in con.execute(
-            "SELECT at, notes, attrs FROM events WHERE kind='observation' AND deleted_at IS NULL ORDER BY at"):
+    done: set = set()                    # words already dealt with: a bird heard every day says the same each time
+    for at, notes, said, attrs in con.execute(
+            "SELECT at, notes, json_extract(COALESCE(NULLIF(attrs, ''), '{}'), '$.what', '$.scientific', '$.where'), attrs "
+            "FROM events WHERE kind='observation' AND deleted_at IS NULL ORDER BY at"):
+        if (notes, said) in done:
+            continue
+        done.add((notes, said))
         a = json.loads(attrs or "{}")
         name = (a.get("what") or (notes or "").split("\n")[0]).strip()
         if not name or a.get("where") == "around" or name.lower() in hide or (a.get("scientific") or "").lower() in hide:

@@ -27,6 +27,7 @@ import datetime as dt
 import json
 import re
 import sqlite3
+from collections import Counter
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from . import biodiversity as _bio
@@ -210,19 +211,25 @@ def web(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, Any]:
 
     # wildlife seen or written down on the farm
     from . import counts as _c   # the farm's own day (a time kept in UTC is still the day before before 05:30)
-    for uid, attrs in q("SELECT uid, attrs FROM events e WHERE kind='observation' AND %s "
-                        "AND uid NOT LIKE 'htw-%%' AND %s BETWEEN ? AND ?"
-                        % (_c.live_event_sql("e"), _c.local_day_sql("e.at", _c.tz_minutes(con))), first, last):
-        a = json.loads(attrs or "{}")
-        if a.get("where") == "around":
+    # `at` a day either side first, so the index leaves out the other years; then the farm's own day exactly
+    near = ((end - dt.timedelta(days=366)).isoformat(), (end + dt.timedelta(days=2)).isoformat())
+    said: Counter = Counter()     # the same kind comes again and again: its words are sorted once, and count for each
+    for inat, words in con.execute(       # not q(): a sighting that can't be read is an error, not a web without wildlife
+            "SELECT substr(uid, 1, 5) = 'inat-', json_extract(COALESCE(NULLIF(attrs, ''), '{}'), '$.where', "
+            "'$.scientific', '$.what', '$.group') FROM events e WHERE kind='observation' AND e.at >= ? AND e.at < ? AND %s "
+            "AND uid NOT LIKE 'htw-%%' AND %s BETWEEN ? AND ? ORDER BY e.fid"
+            % (_c.live_event_sql("e"), _c.local_day_sql("e.at", _c.tz_minutes(con))), (*near, first, last)):
+        said[(inat, words)] += 1
+    for (inat, words), n in said.items():
+        where, sci, what, grp = json.loads(words)
+        if where == "around":
             continue
-        sci, what, grp = a.get("scientific"), a.get("what"), a.get("group")
         key = (sci or what or "").strip().lower()
         if not key:
             continue
         name = what or sci
         text = " ".join(x for x in (what, sci) if x).lower()
-        how = "seen" if uid.startswith("inat-") else "noted"
+        how = "seen" if inat else "noted"
         node = None
         if grp == "Aves":
             node = JOB_NODE.get((tr.get(sci or "", {}) or {}).get("job") or "")
@@ -235,9 +242,9 @@ def web(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, Any]:
         elif grp in ("Insecta", "Arachnida", "Animalia", "Chilopoda", "Diplopoda"):
             node = ("pollinators" if POLLINATORS.search(text) and not re.search(r"beetle", text) else
                     "bughunters" if BUG_HUNTERS.search(text) else "pests" if PESTS.search(text) else None)
-            N["insects"].add("o:" + key, name, how)
+            N["insects"].add("o:" + key, name, how, n)
         if node:
-            N[node].add("o:" + key, name, how)
+            N[node].add("o:" + key, name, how, n)
 
     # living plants, by what their kind gives
     for uid, sci, common, form, attrs, pattrs, n, hidden in q(

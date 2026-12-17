@@ -24,7 +24,7 @@ const STAND: Record<string, string> = {
   'react-native': `export const Platform = { OS: 'android', constants: {} }, AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) }`,
   react: `export const useState = (x) => [x, () => {}], useEffect = () => {}, useCallback = (f) => f, useSyncExternalStore = (a, b) => b()`,
   'expo-router': `export const useFocusEffect = () => {}`,
-  './simple/bits': `export const farmChanged = () => {}`,
+  './simple/bits': `export const farmChanged = () => { globalThis.drawn = (globalThis.drawn ?? 0) + 1 }`,
   './bits': `export const farmChanged = () => {}`,
 }
 const src = new URL('../src/', import.meta.url).href

@@ -23,19 +23,33 @@ export type Planting = {
 /** The farm's plants as the last sync brought them, with this phone's own changes on top: those still to send, and those
  * that wait for the owner's OK. */
 export function plantings(): Record<string, Planting> {
-  const all = farmMap<Record<string, Planting>>('plantings') ?? {}
-  for (const e of waitingEdits()) if (all[e.planting]) all[e.planting] = changed(all[e.planting], e.set, e.waits)
+  const farm = farmMap<Record<string, Planting>>('plantings')
   // what this phone logged about a plant and the farm hasn't shown yet: it is in the plant's story at once
-  const mine = new Set(freshMoments(getSetting('approvals_at')).map((m) => m.planting))
-  for (const uid of mine) {
-    const p = all[uid]
-    if (!p) continue
-    const have = new Set(p.events?.map((e) => e.uid))
-    const more = plantMoments(uid).filter((m) => !have.has(m.uid))
-    if (more.length) all[uid] = { ...p, events: [...(p.events ?? []), ...more].sort((a, b) => a.at.localeCompare(b.at)), ...(p.status === 'alive' && !p.waits && more.some((m) => m.kind === 'died') ? { waits: 'send' as const } : {}) }
-  }
-  return all
+  const edits = waitingEdits(), mine = [...new Set(freshMoments(getSetting('approvals_at')).map((m) => m.planting))].map((uid) => [uid, plantMoments(uid)] as const)
+  return plantsNow(farm, JSON.stringify([edits, mine]), () => {
+    const all = { ...farm }
+    for (const e of edits) if (all[e.planting]) all[e.planting] = changed(all[e.planting], e.set, e.waits)
+    for (const [uid, said] of mine) {
+      const p = all[uid]
+      if (!p) continue
+      const have = new Set(p.events?.map((e) => e.uid))
+      const more = said.filter((m) => !have.has(m.uid))
+      if (more.length) all[uid] = { ...p, events: [...(p.events ?? []), ...more].sort((a, b) => a.at.localeCompare(b.at)), ...(p.status === 'alive' && !p.waits && more.some((m) => m.kind === 'died') ? { waits: 'send' as const } : {}) }
+    }
+    return all
+  })
 }
+
+/** Keeps the last answer, and gives that same one back while what it is made from is the same: a page that asks again
+ *  after every sync or save then has nothing to work out again (a big farm's map, say, or its list). */
+function same<T>(): (farm: unknown, rest: string, make: () => T) => T {
+  let last: { farm: unknown; rest: string; made: T } | null = null
+  return (farm, rest, make) => {
+    if (!last || last.farm !== farm || last.rest !== rest) last = { farm, rest, made: make() }
+    return last.made
+  }
+}
+const plantsNow = same<Record<string, Planting>>(), everyNow = same<Record<string, Planting>>()
 
 /** This phone's new plants that the farm doesn't have yet. */
 export function newPlants(farm: Record<string, Planting>): Record<string, WaitingPlant> {
@@ -46,8 +60,8 @@ export function newPlants(farm: Record<string, Planting>): Record<string, Waitin
 
 /** Every plant this phone can show: the farm's, and its own new ones that wait. */
 export function everyPlant(): Record<string, Planting> {
-  const farm = plantings()
-  return { ...newPlants(farm), ...farm }
+  const farm = plantings(), mine = newPlants(farm)
+  return everyNow(farm, JSON.stringify(mine), () => ({ ...mine, ...farm }))
 }
 
 /** Where something this phone sent stands with the owner: waiting, sent back (and why), or null when that isn't known. */
@@ -118,14 +132,33 @@ export function age(p: Planting): string | null {
 }
 
 /** Search the kept stories by nickname, kind, number ("14", "#14", "oak 14") or Latin name. */
-export function findPlants(q: string, limit = 30, all = everyPlant()): [string, Planting][] {
+export const findPlants = (q: string, limit = 30, all = everyPlant()): [string, Planting][] => lookFor(q, limit, all).best
+
+// The words a plant is found by, made once for each: it is asked at every key pressed.
+const hays = new WeakMap<Planting, string>()
+const hayOf = (p: Planting): string => {
+  let h = hays.get(p)
+  if (h === undefined) hays.set(p, h = [p.nickname, p.common_name, p.label, p.scientific_name, p.area, p.number != null ? `#${p.number} ${p.number}` : ''].filter(Boolean).join(' ').toLowerCase())
+  return h
+}
+/** The first `limit` found, and how many there are in all; `farms`: only plants the farm has. */
+export function lookFor(q: string, limit: number, all: Record<string, Planting>, farms = false): { best: [string, Planting][]; n: number } {
   const s = q.trim().toLowerCase()
-  if (!s) return []
+  if (!s) return { best: [], n: 0 }
   const words = s.replace('#', ' ').split(/\s+/).filter(Boolean)
-  const out: [string, Planting][] = []
-  for (const [uid, p] of Object.entries(all)) {
-    const hay = [p.nickname, p.common_name, p.label, p.scientific_name, p.area, p.number != null ? `#${p.number} ${p.number}` : ''].filter(Boolean).join(' ').toLowerCase()
-    if (words.every((w) => (/^\d+$/.test(w) ? p.number === Number(w) || hay.includes(w) : hay.includes(w)))) out.push([uid, p])
+  const gone = (p: Planting) => (p.status === 'alive' ? 0 : 1)
+  // the living first, then by name. Only the best few are kept in order: sorting every plant that has an "a" in it took
+  // longer than a key press.
+  const best: { uid: string; p: Planting; name: string }[] = []
+  let n = 0
+  for (const uid in all) {
+    const p = all[uid], hay = hayOf(p)
+    if ((farms && p.isNew) || !words.every((w) => hay.includes(w) || (/^\d+$/.test(w) && p.number === Number(w)))) continue
+    n++
+    const name = plantName(p)
+    let i = best.length
+    while (i > 0 && (gone(p) - gone(best[i - 1].p) || name.localeCompare(best[i - 1].name)) < 0) i--
+    if (i < limit) { best.splice(i, 0, { uid, p, name }); if (best.length > limit) best.pop() }
   }
-  return out.sort((a, b) => (a[1].status === 'alive' ? 0 : 1) - (b[1].status === 'alive' ? 0 : 1) || plantName(a[1]).localeCompare(plantName(b[1]))).slice(0, limit)
+  return { best: best.map((b) => [b.uid, b.p]), n }
 }

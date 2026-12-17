@@ -2,12 +2,12 @@
 // Money as a sale. The same harvest lots (H2026-001…) the computer keeps.
 import { ExcelButton } from './ExcelButton'
 import { useState } from 'react'
-import { Alert, Modal, ScrollView, Text, View } from 'react-native'
+import { Alert, Modal, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, kg, money, useT } from '../i18n/index.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarmTick, useLook, YearMonths, SheetScroll, askLeave } from './bits'
-import { addHarvest, crops, dropLot, lots, totals } from './data'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarm, useFarmTick, useLook, useRows, ListPage, YearMonths, SheetScroll, askLeave } from './bits'
+import { addHarvest, crops, dropLot, harvestTotals, lots, moneyTotals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
 
@@ -18,17 +18,18 @@ export function HarvestScreen() {
   const [month, setMonth] = useState('all')
   const [form, setForm] = useState(false)
   const [first, last] = monthSpan(month)
-  const all = totals(first, last)
-  const h = all.harvest
-  const ls = lots(first, last)
+  const h = useFarm(() => harvestTotals(first, last), [first, last])
+  const sold = useFarm(() => moneyTotals(first, last).sold, [first, last])
+  const [ls, more] = useRows((most) => lots(first, last, most), month)
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <>
+    <ListPage c={c} rows={ls} more={more} top={<>
       <MonthPick c={c} month={month} set={setMonth} />
       <ExcelButton period={month} />
       <Card c={c}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Big c={c} label={t('picked')} value={kg(h.kg)} />
-          <Big c={c} label={t('money_in')} value={money(all.money.sold)} tone="good" />
+          <Big c={c} label={t('money_in')} value={money(sold)} tone="good" />
         </View>
         {h.by_crop.map((x) => (
           <View key={x.crop} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -38,22 +39,23 @@ export function HarvestScreen() {
         ))}
       </Card>
       {month.length === 4 && <YearMonths c={c} year={month} pick={setMonth} say={(a, b) => {
-        const x = totals(a, b)
-        return x.harvest.kg || x.money.sold ? { right: kg(x.harvest.kg), sub: x.money.sold ? `${t('money_in')} ${money(x.money.sold)}` : undefined } : null
+        const got = harvestTotals(a, b).kg, earned = moneyTotals(a, b).sold
+        return got || earned ? { right: kg(got), sub: earned ? `${t('money_in')} ${money(earned)}` : undefined } : null
       }} />}
       <Button c={c} label={`+ ${t('harvest')}`} onPress={() => setForm(true)} />
-      <Card c={c}>
+      </>}
+      head={<>
         <Title c={c}>{t('harvests')}</Title>
         {ls.length === 0 && <Text style={{ color: c.muted }}>{t('nothing_yet')}</Text>}
-        {ls.map((l) => (
-          <Line key={l.uid} c={c} title={`${l.crop}${l.fate === 'sold' ? ' · ' + t('sold') : ''}`} sub={`${dayName(l.day)}${l.code ? ' · ' + l.code : ''}`}
+      </>}
+      row={(l) => (
+          <Line c={c} title={`${l.crop}${l.fate === 'sold' ? ' · ' + t('sold') : ''}`} sub={`${dayName(l.day)}${l.code ? ' · ' + l.code : ''}`}
             right={l.kg != null ? kg(l.kg) : undefined}
             onPress={() => Alert.alert(t('remove_q'), `${l.crop} ${l.kg != null ? kg(l.kg) : ''}\n${t('sale_stays')}`, [
               { text: t('cancel'), style: 'cancel' }, { text: t('remove'), style: 'destructive', onPress: () => dropLot(l.uid) }])} />
-        ))}
-      </Card>
+      )} />
       <HarvestForm open={form} onClose={() => setForm(false)} />
-    </ScrollView>
+    </>
   )
 }
 

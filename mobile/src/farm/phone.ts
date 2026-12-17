@@ -15,6 +15,7 @@ export const farmDir = () => new Directory(Paths.document, 'SQLite')
 export const farmFile = () => new File(farmDir(), FARM_FILE)
 
 let open: (FarmDb & { raw: SQLite.SQLiteDatabase }) | null = null
+let opens = 0
 
 function wrap(db: SQLite.SQLiteDatabase): FarmDb & { raw: SQLite.SQLiteDatabase } {
   let depth = 0
@@ -46,10 +47,18 @@ export function farmDb(): FarmDb & { raw: SQLite.SQLiteDatabase } {
     const db = SQLite.openDatabaseSync(FARM_FILE)
     db.execSync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;')
     open = wrap(db)
+    opens++
     // what is changed here is marked to send (farm/both.ts); a file with no farm yet gets it with the farm
     if (open.get("SELECT 1 AS x FROM sqlite_master WHERE name = 'farm_meta'")) watch(open)
   }
   return open
+}
+
+/** Goes up with every row written to the farm file, whoever writes it (a save, a sync), and when another file takes its
+ *  place (a backup opened): the same answer means nothing read from it since has changed. */
+export function farmVersion(): string {
+  const n = farmDb().get<{ n: number }>('SELECT total_changes() AS n')!.n
+  return `${opens}:${n}`
 }
 
 /** Close the farm file (before a restore replaces it). */

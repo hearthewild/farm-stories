@@ -5,6 +5,8 @@ import { Component, type ReactNode } from 'react'
 export class PageGuard extends Component<{ children: ReactNode; quiet?: boolean }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) { return { error } }
+  // the map stays behind the other pages: coming back to it tries again, as the words below say
+  componentDidUpdate(was: { quiet?: boolean }) { if (was.quiet && !this.props.quiet && this.state.error) this.setState({ error: null }) }
   render() {
     const { error } = this.state
     if (!error) return this.props.children

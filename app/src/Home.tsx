@@ -19,6 +19,14 @@ import { STORIES, money, pricedLines } from './Invoice'
 import { POLL_CLASS, POLL_CROPS, inr, useCountUp, useFarmNumbers, useMoney, useNumbersKnown } from './lib/money'
 import { BrandIcon } from './brand/BrandIcon'
 
+// The farm works its heavy answers out one beside the other, and each then takes as long as all of them. So the one the
+// page opens with, the nature score, is asked first; the rest waits for it, and is not asked at all once the page is left.
+let scoreAsked: Promise<unknown> = Promise.resolve()
+function afterScore(ask: () => void): () => void {
+  let left = false
+  void Promise.resolve().then(() => scoreAsked).then(() => { if (!left) ask() })      // a step later: the cards ask in the order they stand in
+  return () => { left = true }
+}
 
 const HOW: Record<JournalItem['kind'], [string, string]> = {
   sighting: ['Seen', 'seen'], weather: ['Weather', 'said'], planted: ['Planted', 'said'],
@@ -40,16 +48,17 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
     if (!live) return
     getJournal(settings).then((j) => { setEntries(j.entries); setLost((x) => ({ ...x, journal: false })) }).catch(() => setLost((x) => ({ ...x, journal: true })))
   }, [settings, live, data])
-  const [month, setMonth] = useState<Period | null>(null)
-  useEffect(() => {
-    if (!live) return
-    // the last 30 days, today included (the engine's end is exclusive: tomorrow)
-    const today = localDay()
-    getPeriod(settings, daysBefore(today, 29), nextDay(today)).then((m) => { setMonth(m); setLost((x) => ({ ...x, month: false })) }).catch(() => setLost((x) => ({ ...x, month: true })))
-  }, [settings, live, data])
-
   const [boards, setBoards] = useState<Boards | null>(null)
   const [noBoards, setNoBoards] = useState(false)
+  const laidOut = !!boards || noBoards          // the cards are there, and the score is asked
+  const [month, setMonth] = useState<Period | null>(null)
+  useEffect(() => {
+    if (!live || !laidOut) return
+    // the last 30 days, today included (the engine's end is exclusive: tomorrow)
+    const today = localDay()
+    return afterScore(() => void getPeriod(settings, daysBefore(today, 29), nextDay(today)).then((m) => { setMonth(m); setLost((x) => ({ ...x, month: false })) }).catch(() => setLost((x) => ({ ...x, month: true }))))
+  }, [settings, live, data, laidOut])
+
   const [screen, setScreen] = useState<'home' | 'phone'>('home')
   const [arr, setArr] = useState(false)   // still arranging after switching screens
   const pick = (
@@ -64,9 +73,9 @@ export function Home({ data, settings, live, onOpenPlant, go }: {
 
   const [nature, setNature] = useState<NatureOverview | null>(null)
   useEffect(() => {
-    if (!live) return
-    getNature(settings).then(setNature).catch(() => undefined)   // the last one stays
-  }, [settings, live, data])
+    if (!live || !laidOut) return
+    return afterScore(() => void getNature(settings).then(setNature).catch(() => undefined))   // the last one stays
+  }, [settings, live, data, laidOut])
   const bio = useMemo(() => fillYears(nature?.by_year.years ?? []), [nature])
   const [bioYear, setBioYear] = useState<number | null>(null)
   const bioShown = bio.find((y) => y.year === (bioYear ?? bio[bio.length - 1]?.year))
@@ -478,7 +487,9 @@ function NatureBand({ settings, live, farm, go }: { settings: Settings; live: bo
   const [err, setErr] = useState('')
   useEffect(() => {
     if (!live) return
-    getNatureScore(settings).then((x) => { setN(x); setErr('') }).catch((e: Error) => setErr(e.message))
+    const asked = getNatureScore(settings)
+    scoreAsked = Promise.race([asked.catch(() => undefined), new Promise((go) => setTimeout(go, 15_000))])      // a line that hangs holds nothing else up
+    asked.then((x) => { setN(x); setErr('') }).catch((e: Error) => setErr(e.message))
   }, [settings, live])
   const open = (key: string) => { sessionStorage.setItem('farmstories.farmtab', PART_TAB[key] ?? 'overview'); go('farm') }
   const card = (key: string) => ({ role: 'link', tabIndex: 0, onClick: () => open(key),
@@ -564,9 +575,7 @@ function NatureSaved({ settings, onOpen }: { settings: Settings; onOpen: () => v
   const known = useNumbersKnown()
   useMoney(settings)
   const [story, setStory] = useState(0)
-  useEffect(() => {
-    workYear(settings).then((x) => { setYear(x.year); setP(x.period) }).catch(() => undefined)
-  }, [settings])
+  useEffect(() => afterScore(() => void workYear(settings).then((x) => { setYear(x.year); setP(x.period) }).catch(() => undefined)), [settings])
   const rows = useMemo(() => (p ? pricedLines(p, f) : []), [p, f])
   const pests = rows.find((r) => r.id === 'insects')
   const shown = useCountUp(pests?.v?.[0] ?? 0)

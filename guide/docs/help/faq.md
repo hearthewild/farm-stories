@@ -19,6 +19,11 @@
     That's because the downloads aren't signed, which costs money every year. See [Install](../start/install.md) for
     the safe way past the warning on each system.
 
+??? question "I have a new computer, or went back to a backup. What about the phones?"
+    Pair each phone with the new computer (**Settings › Sync**) and press **Sync now**. A phone keeps its diary, and sends
+    the farm what it lacks: entries made after the backup come back from the phones that made them. If the new computer
+    keeps a different farm, Lite asks before it shares anything.
+
 ??? question "Can I try it without entering my own farm?"
     Yes: press **Try a demo farm** on the first screen. Sunbird Hollow is made up, and nothing you do there touches a
     real farm.

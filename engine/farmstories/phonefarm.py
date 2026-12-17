@@ -174,7 +174,7 @@ def changed_since(con: sqlite3.Connection, since: str = "") -> Dict[str, Any]:
                            (since or "",) * (2 if late else 1)).fetchall()
         if rows:
             g = cols.index("geom") if "geom" in cols else -1
-            out[t] = {"cols": cols, "rows": [[_gpkg.blob_to_geojson(v) if i == g and v is not None else v for i, v in enumerate(r)] for r in rows]}
+            out[t] = {"cols": cols, "rows": [[*r[:g], _gpkg.blob_to_geojson(r[g]), *r[g + 1:]] for r in rows] if g >= 0 else [tuple(r) for r in rows]}
             stamp = max(stamp, max(r[cols.index("updated_at")] for r in rows))
     if out:
         stamp = min(stamp, now)   # a row stamped by a clock ahead must not hide what is changed here until then

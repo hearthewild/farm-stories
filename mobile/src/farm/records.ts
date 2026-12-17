@@ -98,8 +98,8 @@ const parse = (s: unknown): Record<string, unknown> => {
   try { return JSON.parse(s) } catch { return {} }
 }
 
-export function rows(db: FarmDb, kind: Kind, where = '', args: Val[] = []): Row[] {
-  return db.all<Record<string, Val>>(`SELECT * FROM ${kind} WHERE deleted_at IS NULL ${where ? 'AND ' + where : ''} ORDER BY ${KINDS[kind].order}`, args)
+export function rows(db: FarmDb, kind: Kind, where = '', args: Val[] = [], most = -1): Row[] {
+  return db.all<Record<string, Val>>(`SELECT * FROM ${kind} WHERE deleted_at IS NULL ${where ? 'AND ' + where : ''} ORDER BY ${KINDS[kind].order} LIMIT ?`, [...args, most])
     .map((r) => {
       const d: Record<string, unknown> = { ...r, attrs: parse(r.attrs) }
       for (const k of ['fid', 'created_at', 'device_uid', 'deleted_at']) delete d[k]
@@ -214,7 +214,11 @@ function afterWork(db: FarmDb, w: Row): void {
 }
 
 function mirror(db: FarmDb, uid: string, line: Body | null): void {
-  const r = db.get<{ uid: string }>("SELECT uid FROM expenses WHERE deleted_at IS NULL AND json_extract(attrs, '$.work_uid') = ?", [uid])
+  // the id is looked for in the text first: reading every bill's JSON made paying a month's wages take seconds. And first
+  // among the bills of the work's own day, where it is unless the day was just changed.
+  const find = (day: string, args: Val[]) => db.get<{ uid: string }>(
+    `SELECT uid FROM expenses WHERE deleted_at IS NULL${day} AND CASE WHEN instr(attrs, ?) THEN json_extract(attrs, '$.work_uid') = ? END`, [...args, uid, uid])
+  const r = (line ? find(' AND day = ?', [line.day as Val]) : undefined) ?? find('', [])
   if (!line) { if (r) removeExpense(db, r.uid); return }
   const l = { ...line, attrs: { ...(line.attrs as object), work_uid: uid } }
   if (r) updateExpense(db, r.uid, l)

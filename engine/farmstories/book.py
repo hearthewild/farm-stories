@@ -269,7 +269,8 @@ def _expense(con: sqlite3.Connection, link: str, uid: str, line: Optional[Dict[s
     # a repair hangs on a machine too, but is a bill of its own: never the one that says what the machine cost (found by
     # its category, or by its note where the farmer has put the purchase under another category)
     own = " AND (category IN ('Machinery and buildings', 'Land') OR notes='%s')" % ASSET_NOTE if link == "asset_uid" else ""
-    r = con.execute("SELECT uid, amount FROM expenses WHERE deleted_at IS NULL AND json_extract(attrs, '$.%s')=?%s" % (link, own), (uid,)).fetchone()
+    r = con.execute("SELECT uid, amount FROM expenses WHERE deleted_at IS NULL AND instr(attrs, ?) > 0 "   # the text first: every bill is read
+                    "AND json_extract(attrs, '$.%s')=?%s" % (link, own), (uid, uid)).fetchone()
     if line is None:
         if r:
             _ex.remove(con, r[0])

@@ -446,6 +446,7 @@ class JournalReading(_tj.JournalTest):
             return []
         with mock.patch("farmstories.mail.run", run), mock.patch("farmstories.inspection.watch", lambda con: []), \
                 mock.patch("farmstories.guidelines.due", lambda con: False):
+            fs.mail_after = 0
             fs.watch_mail()
             for t in fs.watchers:
                 t.join(10)

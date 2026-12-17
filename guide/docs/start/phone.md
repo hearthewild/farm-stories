@@ -17,7 +17,7 @@ phone can reach your own server).
 
 1. **On the computer**, open **Settings › Your farm**. While the farm is running it shows the **computer address**
    (such as `http://my-laptop.local:8787`) and the **pairing code** for phones.
-2. **On the phone**, open **Settings › Sync**. Enter the address and the pairing code.
+2. **On the phone**, open **Settings › Sync**. Enter the address and the pairing code (with or without its dashes).
 3. Press **Sync now**. The phone fetches the farm map, the plant list and the farm at a glance.
 
 </div>

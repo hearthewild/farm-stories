@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getFarmCosts, getFarmNumbers, getMoneySettings, setFarmNumbers, setMoneySettings, type Settings } from '../farm'
 import { currencyFor } from './currency'
+import { numberFormat } from './day'
 import type { FarmCosts, MoneySettings } from '../types'
 
 /** The farmer's own numbers for Nature's invoice (ported from Hear The Wild's lib/farm.ts), kept in the farm file so
@@ -109,7 +110,7 @@ const setMoney = (m: MoneySettings) => { money = m; moneyKnown = true; moneyList
 export function plainMoney(n: number, cur: string, exact = false) {
   const cents = Math.abs(n - Math.round(n)) >= 0.005 && (exact || Math.abs(n) < 100) ? 2 : 0
   try {
-    return new Intl.NumberFormat(cur === 'INR' ? 'en-IN' : undefined, { style: 'currency', currency: cur, minimumFractionDigits: cents, maximumFractionDigits: cents }).format(n)
+    return numberFormat(cur === 'INR' ? 'en-IN' : undefined, { style: 'currency', currency: cur, minimumFractionDigits: cents, maximumFractionDigits: cents }).format(n)
   } catch { return `${cur} ${Math.round(n).toLocaleString()}` }
 }
 export const symbol = (cur: string) => {

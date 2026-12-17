@@ -6,14 +6,14 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { ask, choose } from './lib/ask'
 import { addBook, addBookMedia, changeBook, docBlob, dropBook, dropBookMedia, getBook, getWork, mediaUrl, type BookKind, type BookList, type BookRow, type Places, type RecordMedia, type Settings } from './farm'
 import { formBody } from './lib/formBody'
-import { localDay } from './lib/day'
+import { dayWords, localDay, numberFormat } from './lib/day'
 
 export type FieldType = 'text' | 'date' | 'time' | 'number' | 'select' | 'bool' | 'area' | 'areas' | 'crop' | 'plants' | 'worker' | 'pump' | 'zone' | 'line' | 'stock' | 'species' | 'mother' | 'notes' | 'group' | 'water'
 export type Field = { key: string; label: string; type?: FieldType; choices?: [string, string][]; wide?: boolean; hint?: string; placeholder?: string; step?: string; required?: boolean; attr?: boolean; clears?: string }   // clears: the other box this one stands in for (hours, days)
 
 export const today = () => localDay()
-export const niceDay = (d?: unknown) => d ? new Date(String(d) + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
-export const num = (n: unknown, d = 1) => n == null || n === '' ? '' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d })
+export const niceDay = (d?: unknown) => d ? dayWords(String(d), { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+export const num = (n: unknown, d = 1) => n == null || n === '' ? '' : numberFormat(undefined, { maximumFractionDigits: d }).format(Number(n))
 export const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
 
 let placesCache: Promise<Places> | null = null

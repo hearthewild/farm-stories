@@ -2,14 +2,14 @@
 // pay is their day wage × the days unless typed, the wage agreed on that day (a late entry pays right), as on the computer.
 import { ExcelButton } from './ExcelButton'
 import { useState } from 'react'
-import { Alert, Modal, ScrollView, Text, View } from 'react-native'
+import { Alert, Modal, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, money, useT } from '../i18n/index.ts'
 import { taskName } from '../i18n/names'
 import { WORK_TASKS } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarmTick, useLook, useMonth, YearMonths, SheetScroll, askLeave } from './bits'
-import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, totals, usualWage, workDays, type Person } from './data'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, num, Title, useFarm, useFarmTick, useLook, useMonth, useRows, ListPage, YearMonths, SheetScroll, askLeave } from './bits'
+import { addPerson, addWork, dropWork, markPaid, payAll, people, setActive, setWage, usualWage, workDays, workTotals, type Person } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
 
@@ -22,14 +22,15 @@ export function WorkScreen() {
   const [old, setOld] = useState(false)      // people who stopped: kept, and can come back
   const [newPerson, setNewPerson] = useState(false)
   const [person, setPerson] = useState<Person | null>(null)
-  const ps = people()
+  const ps = useFarm(people, [])
   const gone = ps.filter((p) => !p.active && !p.owed)
   const owed = ps.reduce((a, p) => a + p.owed, 0)
   const [first, last] = monthSpan(month)
-  const w = totals(first, last).work
-  const days = workDays(first, last)
+  const w = useFarm(() => workTotals(first, last), [first, last])
+  const [days, more] = useRows((most) => workDays(first, last, most), month)
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <>
+    <ListPage c={c} rows={days} more={more} top={<>
       <Card c={c}>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Big c={c} label={t('owed_now')} value={money(owed)} tone={owed > 0 ? 'bad' : 'good'} />
@@ -54,28 +55,28 @@ export function WorkScreen() {
       <MonthPick c={c} month={month} set={setMonth} />
       <ExcelButton period={month} />
       {month.length === 4 && <YearMonths c={c} year={month} pick={setMonth} say={(a, b) => {
-        const x = totals(a, b).work
+        const x = workTotals(a, b)
         return x.days ? { right: money(x.pay), sub: `${t('days_worked')}: ${x.days}` } : null
       }} />}
-      <Card c={c}>
+      </>}
+      head={
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Big c={c} label={t('days_worked')} value={String(w.days)} />
           <Big c={c} label={t('wages')} value={money(w.pay)} />
-        </View>
-        {days.map((d) => (
-          <Line key={d.uid} c={c} title={`${d.who} · ${d.task ? taskName(d.task) : t('farm_work')}`}
+        </View>}
+      row={(d) => (
+          <Line c={c} title={`${d.who} · ${d.task ? taskName(d.task) : t('farm_work')}`}
             sub={`${dayName(d.day)} · ${d.days === 1 ? t('full_day') : d.days === 0.5 ? t('half_day') : t('n_days', { n: d.days })} · ${d.paid ? t('paid') : t('not_paid')}`}
             right={d.wage != null ? money(d.wage) : undefined} rightTone={d.paid ? undefined : 'bad'}
             onPress={() => Alert.alert(`${d.who}, ${dayName(d.day)}`, d.wage != null ? money(d.wage) : '', [
               { text: d.paid ? t('mark_not_paid') : t('mark_paid'), onPress: () => markPaid(d.uid, !d.paid) },
               { text: t('remove'), style: 'destructive', onPress: () => dropWork(d.uid) },
               { text: t('cancel'), style: 'cancel' }])} />
-        ))}
-      </Card>
+      )} />
       <WorkForm open={form} onClose={() => setForm(false)} />
       <PersonForm open={newPerson} onClose={() => setNewPerson(false)} />
       <PersonSheet p={person} onClose={() => setPerson(null)} />
-    </ScrollView>
+    </>
   )
 }
 

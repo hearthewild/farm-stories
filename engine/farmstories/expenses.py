@@ -14,9 +14,9 @@ import json
 import os
 import re
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from .certs import PROHIBITED
+from .certs import not_allowed
 from . import plainjson as _plain
 from . import currency as _cur
 from . import ids as _ids
@@ -72,12 +72,8 @@ def _now() -> str:
 
 def _check(line: Dict[str, Any]) -> Optional[Dict[str, str]]:
     """A word on the bill that organic standards don't allow."""
-    low = " %s %s %s " % (line.get("what") or "", line.get("notes") or "", line.get("supplier") or "")
-    low = low.lower()
-    for word, what in PROHIBITED:
-        if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(word), low):
-            return {"word": word, "what": what}
-    return None
+    hit = not_allowed("%s %s %s" % (line.get("what") or "", line.get("notes") or "", line.get("supplier") or ""))
+    return {"word": hit[0], "what": hit[1]} if hit else None
 
 
 def _clean(body: Dict[str, Any], old: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -128,16 +124,24 @@ def _clean(body: Dict[str, Any], old: Optional[Dict[str, Any]] = None) -> Dict[s
     return out
 
 
-def _row(con: sqlite3.Connection, r: sqlite3.Row, base: Optional[str] = None) -> Dict[str, Any]:
-    d = {k: r[k] for k in ("uid", "day", "kind", "amount", "currency", "category", "supplier", "what", "quantity", "unit",
-                           "invoice_no", "organic", "notes", "updated_at")}
+COLUMNS = ("uid", "day", "kind", "amount", "currency", "category", "supplier", "what", "quantity", "unit", "invoice_no",
+           "organic", "notes", "updated_at")
+
+
+def _row(con: sqlite3.Connection, r: sqlite3.Row, base: Optional[str] = None, sums: bool = False) -> Dict[str, Any]:
+    """A line as the page shows it. `sums`: only what adding up needs, without the receipts, the question about its words
+    and the page it came from."""
+    d = {k: r[k] for k in COLUMNS}
     attrs = json.loads(r["attrs"] or "{}")
     d["rate"], d["rate_to"], d["task"] = attrs.get("rate"), attrs.get("rate_to"), attrs.get("task")
     for k in LINKS:
         d[k] = attrs.get(k)
-    d["made_by"] = made_by(con, d)
+    if not sums:
+        d["made_by"] = made_by(con, d)
     d["amount_base"] = _cur.to_base(con, d["amount"], d["currency"], d["day"], attrs, base)
     d["input"] = d["kind"] == "expense" and (d["category"] in INPUT_CATEGORIES)
+    if sums:
+        return d
     d["flag"] = _check(d) if d["kind"] == "expense" else None
     d["receipts"] = [{"uid": m["uid"], "name": os.path.basename(m["path"]), "kind": m["kind"], "caption": m["caption"]}
                      for m in con.execute("SELECT uid, path, kind, caption FROM media WHERE event_uid=? AND deleted_at IS NULL "
@@ -193,17 +197,29 @@ def _one(con: sqlite3.Connection, uid: str) -> Optional[sqlite3.Row]:
     return con.execute("SELECT * FROM expenses WHERE uid=? AND deleted_at IS NULL", (uid,)).fetchone()
 
 
-def lines(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Dict[str, Any]:
-    """The lines between two days, newest first, with totals the certifier and the farmer both want."""
+def bills(con: sqlite3.Connection, first: str = "", last: str = "9999", where: str = "1", args: Tuple[Any, ...] = (),
+          sums: bool = True) -> List[Dict[str, Any]]:
+    """The lines between two days, newest first, for another page's sums (see _row). `where`: only the lines it adds up."""
     base = _cur.settings(con)["base"]
     con.row_factory = sqlite3.Row
-    rows = [_row(con, r, base) for r in con.execute(
-        "SELECT * FROM expenses WHERE deleted_at IS NULL AND day >= ? AND day <= ? ORDER BY day DESC, created_at DESC",
-        (first, last))]
+    rows = [_row(con, r, base, sums) for r in con.execute(
+        "SELECT * FROM expenses WHERE deleted_at IS NULL AND day >= ? AND day <= ? AND (%s) ORDER BY day DESC, created_at DESC"
+        % where, (first, last) + args)]
     con.row_factory = None
     kinds = dict(con.execute("SELECT uid, kind FROM assets WHERE deleted_at IS NULL"))
     for r in rows:
         r["group"] = group_of(r, kinds)
+    return rows
+
+
+def linked(*links: str) -> str:
+    """For `bills`: the lines that carry one of these links (attrs is written by _attrs, so a key is always quoted)."""
+    return " OR ".join("instr(attrs, '\"%s\"')" % k for k in links)
+
+
+def lines(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Dict[str, Any]:
+    """The lines between two days, newest first, with totals the certifier and the farmer both want."""
+    rows = bills(con, first, last, sums=False)
     val = lambda r: r["amount_base"] or 0.0  # noqa: E731  (a line with no rate yet counts as 0 and is listed below)
     spent = sum(val(r) for r in rows if r["kind"] == "expense")
     sold = sum(val(r) for r in rows if r["kind"] == "sale")
@@ -433,7 +449,7 @@ def farm_costs(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str
             facts[k] = rec[k]["value"]
     acres = max(0.01, float(facts["acres"] or 0.01))
     sprays = max(1, int(facts["sprays"] or 1))
-    ls = [l for l in lines(con, first, today)["lines"] if l["amount_base"] is not None]
+    ls = [l for l in bills(con, first, today) if l["amount_base"] is not None]
     exp = [l for l in ls if l["kind"] == "expense"]
     text = lambda l: " ".join(x or "" for x in (l["what"], l["notes"], l["supplier"]))  # noqa: E731
     rat = [l for l in exp if l["task"] == "rat control" or (l["category"] == "Pest control" and RAT.search(text(l)))]
@@ -492,10 +508,11 @@ def csv_text(con: sqlite3.Connection, first: str = "", last: str = "9999") -> st
     w = _Safe()
     w.writerow(["Date", "Money", "Category", "What", "Quantity", "Unit", "Supplier or buyer", "Bill number", "Amount",
                 "Currency", "In base currency", "Organic status", "Receipts", "Question", "Notes"])
+    base = _cur.settings(con)["base"]
     for r in reversed(lines(con, first, last)["lines"]):
         w.writerow([r["day"], "spent" if r["kind"] == "expense" else "sold", r["category"] or "", r["what"] or "",
                     "" if r["quantity"] is None else r["quantity"], r["unit"] or "", r["supplier"] or "", r["invoice_no"] or "",
-                    "%.2f" % r["amount"], r["currency"], "" if r["amount_base"] is None else "%.2f %s" % (r["amount_base"], _cur.settings(con)["base"]), (r["organic"] or "").replace("_", " "),
+                    "%.2f" % r["amount"], r["currency"], "" if r["amount_base"] is None else "%.2f %s" % (r["amount_base"], base), (r["organic"] or "").replace("_", " "),
                     "; ".join(x["name"] for x in r["receipts"]),
                     ("%s: %s" % (r["flag"]["word"], r["flag"]["what"])) if r["flag"] else "", r["notes"] or ""])
     return buf.getvalue()

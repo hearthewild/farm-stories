@@ -3,14 +3,14 @@
 import { readMoney, readNumber } from '../lib/number.ts'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { router, useFocusEffect } from 'expo-router'
-import { Alert, AppState, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Alert, AppState, FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { usePalette, TITLE, type Palette } from '../theme'
 import { appStyles } from '../ui/styles'
 import { DayCalendar } from '../ui/DayCalendar'
 import { useKeyboardHeight } from '../ui/keyboard'
 import { shiftDay, today } from '../ui/formBits'
 import { dateIn, dayName, getLang, t as say, useT } from '../i18n/index.ts'
-import { hasFarm } from '../farm/phone'
+import { farmVersion, hasFarm } from '../farm/phone'
 import { refreshMoney } from './currency'
 
 // ---- the farm changed (a save, a sync, a restore): screens that show it draw again
@@ -36,6 +36,13 @@ export function useFarmTick(): number {
   const [n, set] = useState(0)
   useEffect(() => { const f = () => set((x) => x + 1); watchers.add(f); return () => { watchers.delete(f) } }, [])
   return n
+}
+
+/** What a screen reads from the farm file, read again only when the farm or `on` (the month shown, say) changed: not each
+ *  time the screen draws (a form opening over it, the language, the header's clock). */
+export function useFarm<X>(read: () => X, on: string[]): X {
+  const now = [farmVersion(), ...on].join('|')
+  return useMemo(() => read(), [now])   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** The month a page shows. The app stays open for weeks: on coming back to it in a new month, a page that showed the
@@ -232,8 +239,8 @@ export function askLeave(typed: boolean, close: () => void): void {
 export function YearMonths({ c, year, say, pick }: { c: Palette; year: string; say: (first: string, last: string) => { right: string; sub?: string } | null; pick: (m: string) => void }) {
   const t = useT()
   const now = today().slice(0, 7)
-  const rows = Array.from({ length: 12 }, (_, i) => `${year}-${String(12 - i).padStart(2, '0')}`).filter((m) => m <= now)
-    .map((m) => ({ m, r: say(`${m}-01`, `${m}-31`) })).filter((x) => x.r)
+  const rows = useFarm(() => Array.from({ length: 12 }, (_, i) => `${year}-${String(12 - i).padStart(2, '0')}`).filter((m) => m <= now)
+    .map((m) => ({ m, r: say(`${m}-01`, `${m}-31`) })).filter((x) => x.r), [year, now, getLang()])
   if (!rows.length) return null
   return (
     <Card c={c}>
@@ -242,6 +249,35 @@ export function YearMonths({ c, year, say, pick }: { c: Palette; year: string; s
         <Line key={m} c={c} title={dateIn(m, { month: 'long' })} sub={r!.sub} right={r!.right} onPress={() => pick(m)} />
       ))}
     </Card>
+  )
+}
+
+/** The rows of a long list, a screenful or two at first and more as it is scrolled: `read` gives the first so many for
+ *  what is shown (`on`: the month, say), and the second thing back asks for more. */
+export function useRows<T>(read: (most: number) => T[], on: string): [T[], () => void] {
+  const [st, set] = useState({ on, most: 60 })
+  const most = st.on === on ? st.most : 60
+  const rows = useFarm(() => read(most), [on, String(most)])
+  return [rows, () => { if (rows.length >= most) set({ on, most: most * 2 }) }]
+}
+
+/** A page that ends in a long list. It looks as a Card with Lines in it, but only the rows near the screen are drawn: a
+ *  farm's years of bills or work, all drawn at once, held the phone for seconds. */
+export function ListPage<T extends { uid: string }>({ c, top, head, rows, row, more, foot, gap = 14 }: {
+  c: Palette; top?: ReactNode; head: ReactNode; rows: T[]; row: (x: T) => ReactNode; more?: () => void; foot?: ReactNode; gap?: number }) {
+  const side = { backgroundColor: c.card, borderColor: c.line, borderLeftWidth: 1, borderRightWidth: 1, paddingHorizontal: 16 }
+  return (
+    <FlatList data={rows} keyExtractor={(x) => x.uid} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
+      initialNumToRender={12} onEndReached={more} onEndReachedThreshold={1.5}
+      ListHeaderComponent={<View style={{ gap }}>
+        {top}
+        <View style={[side, { borderTopWidth: 1, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: head ? 16 : 6, gap: 10 }]}>{head}</View>
+      </View>}
+      renderItem={({ item }) => <View style={[side, { paddingTop: 10 }]}>{row(item)}</View>}
+      ListFooterComponent={<View style={{ gap }}>
+        <View style={[side, { borderBottomWidth: 1, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, height: 17 }]} />
+        {foot}
+      </View>} />
   )
 }
 

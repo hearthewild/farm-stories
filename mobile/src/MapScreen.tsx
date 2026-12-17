@@ -29,6 +29,7 @@ import { FORMS, OTHER_POINT, POINTS, formOf } from './ui/mapKinds'
 import { useLength } from './ui/useLength'
 import { scaleBar, type Lengths } from './lib/feet'
 import { useT, type Key } from './i18n/index.ts'
+import { farmVersion } from './farm/phone'
 import { useFarmTick } from './simple/bits'
 import { farmCurrency } from './simple/currency'
 import { addShape as liteShape, farmMapData, farmPlace } from './simple/data'
@@ -184,9 +185,16 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   const { show, move, plant, at } = useLocalSearchParams<{ show?: string; move?: string; plant?: string; at?: string }>()   // at: each tap its own, so the same plant can be shown again
   useEffect(() => { pausedRef.current = paused }, [paused])   // read by the GPS callback, not while drawing
 
-  // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet.
+  // The farm map from the last sync, plus what was made on this phone and isn't on the computer yet. Made again only when
+  // one of these changed, not after every sync and save: on a big farm it takes seconds.
+  const isLite = !!lite
+  const from = useMemo(() => {
+    if (isLite) return { farm: farmVersion(), pl: null, areas: null, lines: null, spots: null }
+    const pl = plantings()
+    return { farm: JSON.stringify([localShapes(), localPlants(), newPlants(pl)]), pl, areas: farmMap<FC>('areas'), lines: farmMap<FC>('lines'), spots: farmMap<FC>('spots') }
+  }, [tick, isLite])   // eslint-disable-line react-hooks/exhaustive-deps
   const data = useMemo(() => {
-    if (lite) {   // Lite: the phone's own farm file is the whole map; a plant point carries its planting
+    if (!from.pl) {   // Lite: the phone's own farm file is the whole map; a plant point carries its planting
       const m = farmMapData()
       const fc = (f: typeof m.areas): FC => ({ type: 'FeatureCollection', features: f.map((x) => ({ ...x, geometry: x.geometry as Geo,
         properties: x.properties.planting ? { ...x.properties, planting_uid: x.properties.planting } : x.properties })) })
@@ -204,9 +212,9 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
       return { type: 'FeatureCollection', features: f }
     }
     // each plant's form; where a climber grows on a tree, the spot shows the tree
-    const pl = plantings(), form: Record<string, string> = {}
+    const pl = from.pl, form: Record<string, string> = {}
     for (const p of Object.values(pl)) if (p.spot_uid) { const f = formOf(p.growth_form); if (!form[p.spot_uid] || form[p.spot_uid] === 'climber' || form[p.spot_uid] === 'plant') form[p.spot_uid] = f }
-    const spots = add(farmMap<FC>('spots'), 'spots')
+    const spots = add(from.spots, 'spots')
     spots.features = spots.features.map((x) => {
       const pr = x.properties ?? {}
       if (pr.layer !== 'plant_spot' && pr.layer) return x
@@ -219,18 +227,18 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
     for (const [u, p] of Object.entries(newPlants(pl)))
       spots.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p.at }, properties: { uid: p.spot_uid, planting_uid: u, layer: 'plant_spot', status: 'alive',
         label: plantName(p), species: p.common_name, form: formOf(p.growth_form), waits: 1, isNew: 1 } })
-    return { areas: add(farmMap<FC>('areas'), 'areas'), lines: add(farmMap<FC>('lines'), 'lines'), spots }
-  }, [tick])
+    return { areas: add(from.areas, 'areas'), lines: add(from.lines, 'lines'), spots }
+  }, [from.farm, from.pl, from.areas, from.lines, from.spots])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // what the search box finds: Advanced searches the farm's plants; Lite the plants on its map, by name
   const hits = useMemo((): { uid: string; name: string; meta: string }[] => {
     if (!q.trim()) return []
-    if (!lite) return findPlants(q, 6).map(([u, p]) => ({ uid: u, name: plantName(p),
+    if (!isLite) return findPlants(q, 6).map(([u, p]) => ({ uid: u, name: plantName(p),
       meta: [p.nickname ? p.common_name : null, p.area, p.status !== 'alive' ? p.status : null].filter(Boolean).join(' · ') }))
     const w = q.trim().toLowerCase()
     return data.spots.features.filter((f) => f.properties.planting_uid && String(f.properties.label ?? '').toLowerCase().includes(w)).slice(0, 6)
       .map((f) => ({ uid: String(f.properties.planting_uid), name: String(f.properties.label), meta: '' }))
-  }, [q, data, lite])
+  }, [q, data, isLite])
   // What the map shows: some like only the plants, or only the pipes; kept on the phone
   const [hide, setHideRaw] = useState<Set<string>>(keptHide)
   const [showPick, setShowPick] = useState(false)
@@ -263,6 +271,12 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
   // a plant that waits is under its own form and under "Waiting"
   const dotKeys = (pr: Record<string, unknown>) => [pr.form ? `f:${pr.form}` : `p:${pr.layer}`, ...(pr.waits ? ['w'] : [])]
   const spotsShown: FC = useMemo(() => (only.size ? { ...shownData.spots, features: shownData.spots.features.filter((f) => dotKeys(f.properties ?? {}).some((k) => only.has(k))) } : shownData.spots), [shownData, only])
+
+  // As text, made once: the map's library writes out whatever object it is given each time the screen draws, and here
+  // that is every second (the GPS dot), every key typed and every move of the map.
+  const areasText = useMemo(() => JSON.stringify(shownData.areas), [shownData])
+  const linesText = useMemo(() => JSON.stringify(shownData.lines), [shownData])
+  const spotsText = useMemo(() => JSON.stringify(spotsShown), [spotsShown])
 
   // the key at the foot of the map: only the kinds of dot this farm has, as they are shown now
   const key = useMemo(() => {
@@ -434,17 +448,17 @@ export function MapScreen({ onSaved, lite }: { onSaved: () => void; lite?: LiteM
         }}>
         <Camera ref={cam} initialViewState={bounds ? { bounds, padding: { top: 60, bottom: 220, left: 30, right: 30 } } : place ? { center: [place.lon, place.lat], zoom: 17 } : farmCurrency() === 'INR' ? { center: [76.5, 12.5], zoom: 6 } : { center: [10, 20], zoom: 1 }}
           trackUserLocation={tool === 'walk' && Platform.OS === 'ios' ? 'course' : undefined} />
-        <GeoJSONSource id="areas" data={shownData.areas as any}>
+        <GeoJSONSource id="areas" data={areasText}>
           <Layer id="areas-fill" type="fill" paint={{ 'fill-color': colour('layer'), 'fill-opacity': ['match', ['get', 'layer'], 'land', 0.08, 'irrigation_zone', 0.06, 0.28] }} />
           {/* irrigation zones as on the desktop: a faint wash and a thin dashed edge, no name, so they don't look like plots */}
           <Layer id="areas-edge" type="line" filter={['!=', ['get', 'layer'], 'irrigation_zone']} paint={{ 'line-color': colour('layer'), 'line-width': ['case', ['==', ['get', 'layer'], 'land'], 3, 1.5] }} />
           <Layer id="zones-edge" type="line" filter={['==', ['get', 'layer'], 'irrigation_zone']} paint={{ 'line-color': '#2878b5', 'line-width': 1.2, 'line-dasharray': [1, 1.5] }} />
           <Layer id="areas-name" type="symbol" minzoom={16} filter={['!=', ['get', 'layer'], 'irrigation_zone']} layout={{ 'text-field': ['coalesce', ['get', 'name'], ''], 'text-size': 12, 'text-font': ['Noto Sans Regular'] }} paint={{ 'text-color': '#14281c', 'text-halo-color': '#fbf7ee', 'text-halo-width': 1.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="lines" data={shownData.lines as any}>
+        <GeoJSONSource id="lines" data={linesText}>
           <Layer id="lines-line" type="line" paint={{ 'line-color': colour('layer'), 'line-width': 2.5 }} />
         </GeoJSONSource>
-        <GeoJSONSource id="spots" data={spotsShown as any} onPress={tool === 'pick' || tool === 'move' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
+        <GeoJSONSource id="spots" data={spotsText} onPress={tool === 'pick' || tool === 'move' ? undefined : openPlant} hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}>
           {/* a plant that waits has an orange ring; a new one is white inside, as the farm doesn't have it yet */}
           <Layer id="spots-dot" type="circle" layout={{ 'circle-sort-key': ['coalesce', ['get', 'waits'], 0] }} paint={{
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['has', 'waits'], 4, 2.5], 19, ['case', ['has', 'waits'], 8, 7]],

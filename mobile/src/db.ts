@@ -43,6 +43,13 @@ if (!db.getAllSync<{ name: string }>('PRAGMA table_info(events)').some((c) => c.
 // refused: the farm said no to this one, and why. It is not sent again, so it never holds back the rest (16 Dec).
 for (const t of ['events', 'media'])
   if (!db.getAllSync<{ name: string }>(`PRAGMA table_info(${t})`).some((c) => c.name === 'refused')) db.execSync(`ALTER TABLE ${t} ADD COLUMN refused TEXT`)
+// a season's log is thousands of rows, asked for newest first, by plant, by what still waits, and with the photos of each
+db.execSync(`
+  CREATE INDEX IF NOT EXISTS ix_log_at ON events(at);
+  CREATE INDEX IF NOT EXISTS ix_log_plant ON events(subject_uid, at);
+  CREATE INDEX IF NOT EXISTS ix_log_sent ON events(synced_at);
+  CREATE INDEX IF NOT EXISTS ix_log_media ON media(event_uid);
+`)
 
 // the count of what waits, and the lists, are drawn again when something is kept here (not only when a page opens:
 // a plant saved offline left Today saying "0, all sent", 16 Dec)
@@ -76,18 +83,18 @@ export function saveEntry(e: Omit<LogEntry, 'synced'>): void {
   kept()
 }
 
-export function recentEntries(limit = 50): LogEntry[] {
-  const rows = db.getAllSync<{
-    uid: string; at: string; kind: string; subject_label: string | null; subject_uid: string | null; notes: string | null
-    lat: number | null; lon: number | null; accuracy_m: number | null; height_m: number | null; synced_at: string | null; refused: string | null
-  }>('SELECT * FROM events ORDER BY at DESC LIMIT ?', limit)
-  return rows.map((r) => ({
+type LogRow = {
+  uid: string; at: string; kind: string; subject_label: string | null; subject_uid: string | null; notes: string | null
+  lat: number | null; lon: number | null; accuracy_m: number | null; height_m: number | null; synced_at: string | null; refused: string | null
+}
+const withMedia = (rows: LogRow[]): LogEntry[] =>
+  rows.map((r) => ({
     ...r,
     synced: !!r.synced_at, synced_at: r.synced_at,
     media: db.getAllSync<{ uid: string; kind: 'photo' | 'video'; path: string }>(
       'SELECT uid, kind, path FROM media WHERE event_uid = ?', r.uid),
   }))
-}
+export const recentEntries = (limit = 50): LogEntry[] => withMedia(db.getAllSync<LogRow>('SELECT * FROM events ORDER BY at DESC LIMIT ?', limit))
 
 /** What this phone logged about one plant, oldest first, its photos as the files kept here. */
 export function plantMoments(planting: string): { uid: string; at: string; kind: string; notes: string | null; origin: string; attrs: Record<string, unknown>; media: string[] }[] {
@@ -100,7 +107,7 @@ export function plantMoments(planting: string): { uid: string; at: string; kind:
 /** What this phone logged about plants that the farm may not show yet: still to send, or sent after `asked`. */
 export function freshMoments(asked: string | null): { planting: string; uid: string; at: string; kind: string }[] {
   return db.getAllSync<{ planting: string; uid: string; at: string; kind: string }>(
-    `SELECT subject_uid AS planting, uid, at, kind FROM events WHERE subject_uid IS NOT NULL AND refused IS NULL AND (synced_at IS NULL OR synced_at > ?) ORDER BY at`, asked ?? '')
+    `SELECT subject_uid AS planting, uid, at, kind FROM events WHERE subject_uid IS NOT NULL AND refused IS NULL AND (synced_at IS NULL OR synced_at > ?) ORDER BY +at`, asked ?? '')
 }
 
 /** The place of a record saved a moment ago, found after it was saved. Until then it waits here, not sent without it. */
@@ -167,12 +174,8 @@ export function nearestPlants(lat: number, lon: number, limit = 3): (Plant & { m
     .slice(0, limit)
 }
 
-export function unsyncedEntries(): LogEntry[] {
-  const uids = db.getAllSync<{ uid: string }>('SELECT uid FROM events WHERE synced_at IS NULL AND refused IS NULL ORDER BY at')
-  const all = recentEntries(100000)
-  const want = new Set(uids.map((u) => u.uid).filter((u) => !placing.has(u)))
-  return all.filter((e) => want.has(e.uid))
-}
+export const unsyncedEntries = (): LogEntry[] =>
+  withMedia(db.getAllSync<LogRow>('SELECT * FROM events WHERE synced_at IS NULL AND refused IS NULL ORDER BY at DESC').filter((r) => !placing.has(r.uid)))
 
 export function unsyncedMedia(): { uid: string; path: string }[] {
   return db.getAllSync<{ uid: string; path: string }>('SELECT m.uid, m.path FROM media m JOIN events e ON e.uid = m.event_uid WHERE m.synced_at IS NULL AND m.refused IS NULL AND e.synced_at IS NOT NULL')
@@ -274,18 +277,30 @@ export function markMapSynced(accepted: string[], refused: Record<string, string
   for (const [, n] of moved) movePlant(n!.planting_uid, n!.species, { lon: n!.lon, lat: n!.lat, accuracy_m: n!.accuracy_m, how: n!.extra?.how ?? 'tapped' })
 }
 
+// Each part as it was last read: the plants' stories of a big farm are megabytes to parse, and every screen asks for them.
+// Only cacheFarmMap writes this table, and it forgets what it writes, so a part read here is always the one kept. Every
+// screen is given the same objects: they are read, never changed.
+const parsed = new Map<string, unknown>()
+
 export function cacheFarmMap(parts: Record<string, unknown>): void {
   db.withTransactionSync(() => {
     for (const [k, v] of Object.entries(parts)) {
       if (v === undefined) continue      // a part the computer did not send: keep what the phone had
-      db.runSync('INSERT OR REPLACE INTO farm_map VALUES (?, ?)', k, JSON.stringify(v))
+      const value = JSON.stringify(v)
+      if (db.getFirstSync('SELECT 1 AS x FROM farm_map WHERE key = ? AND value = ?', k, value)) continue   // as it was
+      parsed.delete(k)
+      db.runSync('INSERT OR REPLACE INTO farm_map VALUES (?, ?)', k, value)
     }
   })
 }
 
 export function farmMap<T = unknown>(key: string): T | null {
-  const r = db.getFirstSync<{ value: string }>('SELECT value FROM farm_map WHERE key=?', key)
-  return r ? (JSON.parse(r.value) as T) : null
+  if (!parsed.has(key)) {
+    const r = db.getFirstSync<{ value: string }>('SELECT value FROM farm_map WHERE key=?', key)
+    if (!r) return null
+    parsed.set(key, JSON.parse(r.value))
+  }
+  return parsed.get(key) as T
 }
 
 export function mapPending(): number {
@@ -304,6 +319,7 @@ db.execSync(`
   CREATE TABLE IF NOT EXISTS journal_media (
     uid TEXT PRIMARY KEY, entry_uid TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL, taken TEXT,
     created_at TEXT NOT NULL, synced_at TEXT);
+  CREATE INDEX IF NOT EXISTS ix_journal_media ON journal_media(entry_uid);
 `)
 // base: the computer's version of an entry (its rev) when this phone last saw it. A change or delete sends it back, so
 // the computer can refuse one that would overwrite a newer change made elsewhere (laptop, server, another phone).
@@ -519,20 +535,26 @@ export function cacheDiary(list: Pulled[], first: string): string[] {
   const files: string[] = []
   db.withTransactionSync(() => {
     const seen = new Set<string>()
+    // what is here is read at once, and only what differs is written: hundreds of entries come at each sync, nearly all as they were
+    const here = new Map(db.getAllSync<DiaryRow & { refused: string | null }>('SELECT * FROM journal WHERE day >= ? OR pending IS NOT NULL', first).map((r) => [r.uid, r]))
+    const sent = new Set(db.getAllSync<{ uid: string }>('SELECT DISTINCT entry_uid AS uid FROM journal_media WHERE synced_at IS NOT NULL').map((r) => r.uid))
     for (const e of list) {
       seen.add(e.uid)
-      const mine = db.getFirstSync<{ pending: string | null }>('SELECT pending FROM journal WHERE uid = ?', e.uid)
+      const mine = here.get(e.uid)
       if (mine?.pending) continue
       const remote: Remote = { media: e.media ?? [], status: e.status, reader: e.reader ?? null, partial: !!e.partial, edited: !!e.edited,
         questions: (e.items ?? []).filter((i) => i.status === 'question').length }
-      db.runSync('INSERT OR REPLACE INTO journal (uid, at, day, text, kind, starred, remote, pending, updated_at, base) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
-        e.uid, e.at, e.day, e.text ?? '', e.kind === 'farm' ? 'farm' : null, e.starred ? 1 : 0, JSON.stringify(remote), now, e.rev ?? null)
+      const r = { at: e.at, day: e.day, text: e.text ?? '', kind: e.kind === 'farm' ? 'farm' : null, starred: e.starred ? 1 : 0, remote: JSON.stringify(remote), base: e.rev ?? null, refused: null }
+      if (!mine || (Object.keys(r) as (keyof typeof r)[]).some((k) => mine[k] !== r[k]))
+        db.runSync('INSERT OR REPLACE INTO journal (uid, at, day, text, kind, starred, remote, pending, updated_at, base) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
+          e.uid, r.at, r.day, r.text, r.kind, r.starred, r.remote, now, r.base)
+      if (!sent.has(e.uid)) continue
       // a photo sent from this phone is now on the computer (and in remote.media): stop showing the local copy twice
       files.push(...db.getAllSync<{ path: string }>('SELECT path FROM journal_media WHERE entry_uid = ? AND synced_at IS NOT NULL', e.uid).map((m) => m.path))
       db.runSync('DELETE FROM journal_media WHERE entry_uid = ? AND synced_at IS NOT NULL', e.uid)
     }
-    for (const r of db.getAllSync<{ uid: string }>('SELECT uid FROM journal WHERE day >= ? AND pending IS NULL AND base IS NOT ?', first, ELSEWHERE))
-      if (!seen.has(r.uid)) {
+    for (const r of here.values())
+      if (r.day >= first && !r.pending && r.base !== ELSEWHERE && !seen.has(r.uid)) {
         files.push(...db.getAllSync<{ path: string }>('SELECT path FROM journal_media WHERE entry_uid = ?', r.uid).map((m) => m.path))
         db.runSync('DELETE FROM journal_media WHERE entry_uid = ?', r.uid)
         db.runSync('DELETE FROM journal WHERE uid = ?', r.uid)

@@ -60,6 +60,8 @@ type Pick = { item: string; summary: string; kind: string; count: number; area: 
 
 maplibregl.setWorkerUrl(mapWorkerUrl)
 
+const byWords = new Intl.Collator(undefined, { numeric: true })
+
 function niceDate(d: string): string {
   const t = new Date(d.length === 10 ? d + 'T00:00:00' : d)
   return isNaN(t.getTime()) ? d : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -299,24 +301,39 @@ export default function App() {
   const [farmOnShow, setFarmOnShow] = useState(farmKey)
   const newestFarm = useRef(farmKey)
   useEffect(() => { newestFarm.current = farmKey }, [farmKey])
+  // The map is made when it is first opened (building it behind Home held every opening up), and then kept.
+  const [mapFor, setMapFor] = useState('')
+  const mapKey = `${farmKey}|${hostTick}`      // a farm opened again too: a backup put back has the same code, and the Undo of the file before must not reach it
+  if (view === 'map' ? mapFor !== mapKey : mapFor && !data) setMapFor(view === 'map' ? mapKey : '')
   if (farmOnShow !== farmKey) { setFarmOnShow(farmKey); setData(null); setPick(null); setPickErr(''); setSelected(null); setShape(null) }
 
   // The desktop app loads its farm only once it has started it; before that a try finds nothing there.
   const hostUp = !hasHost() || !!host?.running
   const shownFarm = useRef('')
+  const touched = useRef(false)                  // has anyone used the open page (below)
+  const [news, setNews] = useState(false)
+  // The open page is to ask again with the farm's news: in the same moment the farm's data comes. Home reads the farm at
+  // a new data and at new settings, so one after the other had the farm work out every one of its cards twice.
+  const askWithData = useRef(false)
+  const [askAgain, setAskAgain] = useState(0)
   const refresh = useCallback(() => {
     if (!hostUp) return
     const key = JSON.stringify([settings, hostTick])
+    const tellPage = () => {
+      if (!askWithData.current) return
+      askWithData.current = false
+      if (touched.current) setNews(true); else setAskAgain((n) => n + 1)      // used while the farm was being read
+    }
     setLoading(true)
     loadFarm(settings)
       .then((r) => {
         if (newestFarm.current !== `${settings.address}|${settings.code}`) return      // another farm was opened meanwhile
-        setData(r.data); setLive(r.live); setLoadErr(''); shownFarm.current = key
+        setData(r.data); setLive(r.live); setLoadErr(''); shownFarm.current = key; tellPage()
       })
       // out of reach for a moment (a server over a weak line): the farm on the screen stays, with a word about it
       .catch((e: Error) => {
         if (newestFarm.current !== `${settings.address}|${settings.code}`) return
-        if (shownFarm.current !== key) setData(null); setLoadErr(e.message)
+        if (shownFarm.current !== key) setData(null); setLoadErr(e.message); tellPage()
       })
       .finally(() => setLoading(false))
   }, [settings, hostTick, hostUp])  // eslint-disable-line react-hooks/exhaustive-deps
@@ -335,14 +352,11 @@ export default function App() {
   // it. One that was clicked, typed in or scrolled stays as it is, with a button to load the news: a reload builds the
   // page afresh, and closed "Arrange" (and would lose a half-filled form or a report's choices) (15 Dec).
   useMoney(settings, hostUp)       // asked for at once: every page shows its amounts in the farm's own money
-  const touched = useRef(false)
-  const [news, setNews] = useState(false)
   const reload = useCallback(() => { touched.current = false; setNews(false); setPageTick((t) => t + 1) }, [])
   // A page nobody has used keeps what it shows while it asks again: its settings are new to it, so every page's own
   // loading runs once more, and the numbers stay until the new ones are here (16 Dec: Home went blank at each news).
-  const [askAgain, setAskAgain] = useState(0)
   const pageSettings = useMemo(() => ({ ...settings }), [settings, askAgain])   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { touched.current = false; setNews(false) }, [view])   // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { touched.current = false; askWithData.current = false; setNews(false) }, [view, farmKey])   // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => {
     const touch = (e: Event) => { if (e.target instanceof Element && e.target.closest('.content') && !e.target.closest('.farm-news')) touched.current = true }
     const kinds = ['pointerdown', 'click', 'keydown', 'input', 'wheel', 'touchmove'] as const
@@ -351,10 +365,11 @@ export default function App() {
   }, [])
   useEffect(() => {
     const on = (e: Event) => {
-      refresh()
       const d = (e as CustomEvent<{ news?: boolean; asked?: boolean }>).detail
-      if (!d?.news || view === 'map') return   // the map redraws from the data
-      if (!touched.current) setAskAgain((n) => n + 1); else if (d.asked) reload(); else setNews(true)
+      const tell = d?.news && view !== 'map'   // the map redraws from the data
+      if (tell && !touched.current) askWithData.current = true
+      refresh()
+      if (tell && touched.current) { if (d.asked) reload(); else setNews(true) }
     }
     window.addEventListener('farmstories-copied', on)
     return () => window.removeEventListener('farmstories-copied', on)
@@ -429,12 +444,11 @@ export default function App() {
     setSelected(null); setPickErr('')
     setPick({ item: it.uid, summary: it.summary, kind: it.pick.kind, count: it.pick.count, area: it.pick.area, candidates, chosen: [] })
     setView('map')
-    const map = mapRef.current
-    if (map && candidates.length) {
+    if (candidates.length) {
       const b = new maplibregl.LngLatBounds()
       for (const u of candidates) b.extend(spotOf[u])
-      // After the map has its size back (it was hidden), show all the free trees.
-      setTimeout(() => { map.resize(); map.fitBounds(b, { padding: { top: 170, bottom: 60, left: 60, right: 60 }, maxZoom: 19, duration: 0 }) }, 60)
+      // After the map has its size (it was hidden, or not made yet), show all the free trees.
+      setTimeout(() => { const map = mapRef.current; map?.resize(); map?.fitBounds(b, { padding: { top: 170, bottom: 60, left: 60, right: 60 }, maxZoom: 19, duration: 0 }) }, 60)
     }
   }
 
@@ -473,7 +487,8 @@ export default function App() {
     const ended = Object.entries(plantings).filter(([, p]) => p.status !== 'alive' && (p.label || p.nickname)).map(([uid, p]): [string, string, string] =>
       [p.nickname ? fullName(p) : tagOf(p), uid, [p.status === 'dead' ? 'died' : p.status === 'removed' ? 'taken out' : String(p.status), p.status === 'planned' ? '' : String(p.ended_on ?? '').slice(0, 4)].filter(Boolean).join(' ')])
     return [...Object.entries(byName).map(([n, uid]): [string, string, string] => [n, uid, '']), ...ended].filter(([n]) => words.every((w) => n.toLowerCase().includes(w)))
-      .sort((a, b) => Number(!!a[2]) - Number(!!b[2]) || Number(!a[0].toLowerCase().startsWith(t)) - Number(!b[0].toLowerCase().startsWith(t)) || a[0].localeCompare(b[0], undefined, { numeric: true }))
+      .map((x) => [x, Number(!!x[2]), Number(!x[0].toLowerCase().startsWith(t))] as const)
+      .sort(([a, end1, off1], [b, end2, off2]) => end1 - end2 || off1 - off2 || byWords.compare(a[0], b[0])).map(([x]) => x)
   }, [query, byName, plantings])
   const hits = allHits.slice(0, 8)
   const hitsMore = allHits.length - hits.length
@@ -592,7 +607,7 @@ export default function App() {
           </ul>}
           {searching && live && query.trim().length > 1 && hits.length === 0 && <ul className="plant-hits"><li className="faint" role="status">No plant matches “{query.trim()}”</li></ul>}
         </>} />
-      <div className="content" key={pageTick}>
+      <div className="content">
       {loadErr && <button type="button" className="farm-news" onClick={refresh} title={loadErr}>The farm can’t be reached just now: what you see may be old · <b>Try again</b></button>}
       {news && <button type="button" className="farm-news" onClick={reload} title="Loads this page again with what changed. Finish what you are doing here first.">The farm has news · <b>Show</b></button>}
       <Toolbar title={TITLES[view]}>
@@ -604,7 +619,7 @@ export default function App() {
           </div>
         )}
       </Toolbar>
-      <PageGuard key={`${view}|${settings.address}|${settings.code}`}>{/* another farm starts every page afresh; news only reads it again */}
+      <PageGuard key={`page|${view}|${farmKey}|${pageTick}`}>{/* never the map's key below, or the map was made afresh at each visit; another farm starts every page afresh; news only reads it again */}
       {view === 'home' && (
         <main className="scroll"><Home data={data} settings={pageSettings} live={live} onOpenPlant={openPlant} go={setView} /></main>
       )}
@@ -668,8 +683,8 @@ export default function App() {
         <main className="scroll"><Reports data={data} settings={pageSettings} live={live} /></main>
       )}
       </PageGuard>
-      <PageGuard key={`map|${farmKey}`} quiet={view !== 'map'}>
-      {data ? (
+      <PageGuard key={`map|${mapKey}`} quiet={view !== 'map'}>
+      {mapFor === mapKey && (
         <FarmMap data={data} settings={settings} live={live} visible={view === 'map'}
           selected={selected} onPlant={choosePlant} shape={shape} onShape={setShape}
           pick={pick} onPickTap={pickTap} onChanged={refresh} onMap={(m) => { mapRef.current = m }} onPlantAct={plantAct} recent={recent}
@@ -811,8 +826,6 @@ export default function App() {
             )}
           </aside>
           } />
-      ) : (
-        <><div id="map" /><aside className="story-panel" /></>
       )}
       </PageGuard>
       </div>

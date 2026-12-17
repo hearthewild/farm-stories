@@ -26,5 +26,6 @@ choose. Today asks **This phone has its own farm**:
   computer's farm.
 - **Add mine to it**: your money, work, harvests, plants and map go into the computer's farm, and there is one farm
   from then on. Tidy any second boundary on the computer.
-- **Keep them apart for now**: Lite stays on your own farm and shares none of it. **Settings › Choose again** asks
+- **Keep them apart for now**: Lite stays on your own farm and shares none of it, the
+  diary included. **Settings › Choose again** asks
   once more.

@@ -244,6 +244,17 @@ class FarmDayTest(unittest.TestCase):
         self.assertEqual((e["kind"], e["status"], e["reader"]), ("farm", "read", "farm"))
         self.assertEqual(journal.waiting(self.con), [])               # never read for records
 
+    def test_a_sighting_that_cant_be_read_takes_nothing_out_of_the_diary(self):
+        with IndiaTime():
+            daybook.fill(self.con, "2026-12-05")
+            self.con.execute("UPDATE events SET attrs='{broken' WHERE rowid IN (SELECT rowid FROM events "
+                             "WHERE kind='observation' AND at LIKE '2026-12-02%' LIMIT 1)")
+            self.con.commit()
+            with self.assertRaises((ValueError, sqlite3.Error)):
+                daybook.fill(self.con, "2026-12-05")
+            self.con.rollback()
+        self.assertIn("**Seen** 1 kind: Test Butterfly.", self.text("2026-12-02"))
+
     def test_late_records_are_filled_in_and_people_keep_theirs(self):
         with IndiaTime():
             daybook.fill(self.con, "2026-12-05")

@@ -32,6 +32,7 @@ import sqlite3
 import struct
 import urllib.parse
 import urllib.request
+from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .gpkg import blob_to_geojson, make_blob
@@ -431,13 +432,18 @@ def _words(name: str) -> List[str]:
     return re.findall(r"\w+", name.lower())
 
 
+@lru_cache(maxsize=4096)          # worked out from the name alone; the same few hundred names come with every record
+def _mark(name: str) -> str:
+    return hidden_id(" ".join(_words(name)))
+
+
 class Hidden(set):
     """Names that are never shown: plain lower-case names (kinds marked sensitive), and marks made from the names of
     threatened kinds, which the farm file never holds as words."""
 
     def __contains__(self, name: object) -> bool:
         return set.__contains__(self, name) or (isinstance(name, str) and bool(name)
-                                                and set.__contains__(self, hidden_id(" ".join(_words(name)))))
+                                                and set.__contains__(self, _mark(name)))
 
     def said_in(self, text: Optional[str]) -> bool:
         """Is any of them named anywhere in a text (one or several of the kind)?"""
@@ -776,12 +782,24 @@ def period(con: sqlite3.Connection, since: str, until: str) -> Dict[str, Any]:
     kinds = _nature.wild_kinds(recs)
     # a picture for heard kinds: any photo of that kind on the farm (Hear The Wild's first, then sightings)
     pics: Dict[str, tuple] = {}
-    for attrs, in con.execute("SELECT attrs FROM events WHERE kind='observation' AND deleted_at IS NULL "
-                              "AND attrs LIKE '%\"photo\"%' ORDER BY uid NOT LIKE 'htw-%'"):
-        x = json.loads(attrs or "{}")
-        for k in ((x.get("scientific") or "").strip().lower(), (x.get("what") or "").strip().lower()):
-            if k and x.get("photo") and k not in pics:
-                pics[k] = (x["photo"], x.get("photo_credit"))
+    need = {(k["scientific"] or k["name"] or "").lower() for k in kinds.values() if not k["hidden"] and not k["photo"]} - {""}
+    for which in ("uid >= 'htw-' AND uid < 'htw.' ORDER BY +fid", "uid NOT LIKE 'htw-%' ORDER BY fid"):
+        if not need:
+            break
+        done: set = set()              # the same kind comes back day after day: its picture is read once
+        for said, attrs in con.execute("SELECT json_extract(attrs, '$.scientific', '$.what'), attrs FROM events "
+                                       "WHERE kind='observation' AND deleted_at IS NULL AND attrs LIKE '%\"photo\"%' AND " + which):
+            if said in done:
+                continue
+            x = json.loads(attrs or "{}")
+            if x.get("photo"):
+                done.add(said)
+            for k in ((x.get("scientific") or "").strip().lower(), (x.get("what") or "").strip().lower()):
+                if k and x.get("photo") and k not in pics:
+                    pics[k] = (x["photo"], x.get("photo_credit"))
+                    need.discard(k)
+            if not need:
+                break                  # every kind has its picture: the rest of the years needn't be read
     cache: Dict[str, Any] = {}
     species: List[Dict[str, Any]] = []
     waiting: List[Dict[str, Any]] = []      # birds whose status isn't looked up yet: for the farm's own screens only

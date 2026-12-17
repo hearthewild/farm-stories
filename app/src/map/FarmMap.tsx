@@ -1,7 +1,7 @@
 // The farm map: look, filter, draw, reshape, split, join, measure, plant, move, undo; crowns, colours, 3D and a time
 // slider. Like a small GIS for one farm. Every shape is saved through the engine, which keeps each earlier version.
 import { KEY } from '../lib/paths'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import { baseStyle, lookOf, useAgain, useDrone, useDroneTick, useSatellite, type Basemap } from '../basemaps'
 import { localDay } from '../lib/day'
@@ -57,7 +57,18 @@ const today = () => localDay()
 
 export type PlantAct = 'add' | 'height' | 'edit' | 'name' | 'harvest'
 
-export function FarmMap({ data, settings, live, visible, selected, onPlant, shape, onShape, pick, onPickTap, pickBar, onChanged, onMap, storyPanel, onPlantAct, recent }: {
+/** The list as it was while it holds the very same things: what hangs on it is then left alone. */
+function useSame<T>(now: T[]): T[] {
+  const [kept, setKept] = useState(now)
+  if (kept === now || (kept.length === now.length && kept.every((x, i) => x === now[i]))) return kept
+  setKept(now)
+  return now
+}
+
+/** Behind another page the map stands still; what changed meanwhile is drawn once, when it is opened again. */
+export const FarmMap = memo(TheMap, (was, now) => !was.visible && !now.visible)
+
+function TheMap({ data, settings, live, visible, selected, onPlant, shape, onShape, pick, onPickTap, pickBar, onChanged, onMap, storyPanel, onPlantAct, recent }: {
   data: FarmData; settings: Settings; live: boolean; visible: boolean
   selected: string | null; onPlant: (uid: string | null) => void
   shape: ShapeRef | null; onShape: (r: ShapeRef | null) => void
@@ -117,8 +128,14 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const [err, setErr] = useState('')
   const [undo, setUndo] = useState<Step[]>([])
   const [redo, setRedo] = useState<Step[]>([])
-  const { pics, picture, wait } = useSatellite(settings, timeOn ? timeAt : null)
-  const { flights, flight, picture: dronePic, choose: chooseFlight, wait: droneWait } = useDrone(settings, timeOn ? timeAt : null)
+  // the kinds, pictures and contours may have been added to on another page: read again at each visit, as is an open
+  // panel, drawer or time slider (a save of this window's own on another page brings no new data)
+  const [visits, setVisits] = useState(0)
+  const onShow = useRef(visible)
+  useEffect(() => { if (visible && !onShow.current) { setVisits((n) => n + 1); setRev((n) => n + 1) } onShow.current = visible }, [visible])
+  const asked = useMemo(() => ({ ...settings }), [settings, visits])   // eslint-disable-line react-hooks/exhaustive-deps
+  const { pics, picture, wait } = useSatellite(asked, timeOn ? timeAt : null)
+  const { flights, flight, picture: dronePic, choose: chooseFlight, wait: droneWait } = useDrone(asked, timeOn ? timeAt : null)
   const droneTick = useDroneTick()
   const [contours, setContours] = useState<ContourSet | null>(null)
   const [noContours, setNoContours] = useState(false)
@@ -128,25 +145,40 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
   const setShowContours = (on: boolean) => { setShowContoursRaw(on); localStorage.setItem('farmstories.contours', on ? 'on' : 'off') }
   const onPhoto = lookOf(basemap) === 'satellite'
 
-  useEffect(() => { mapKinds(settings).then(setKinds).catch(() => {}) }, [settings])
+  useEffect(() => { mapKinds(asked).then(setKinds).catch(() => {}) }, [asked])
   const contoursAgain = useAgain(noContours)
   useEffect(() => { setContours(null); setNoContours(false) }, [settings.address, settings.code])      // eslint-disable-line react-hooks/set-state-in-effect -- another farm
   // Contour lines: from the newest drone survey with a surface model, else Copernicus GLO-30 (see engine contours.py).
   useEffect(() => {
     if (!live) return
     let on = true
-    getContours(settings).then((c) => { if (on) { setContours(c); setNoContours(false) } }).catch(() => on && setNoContours(true))
+    getContours(asked).then((c) => { if (on) { setContours(c); setNoContours(false) } }).catch(() => on && setNoContours(true))
     return () => { on = false }
-  }, [settings, live, droneTick, contoursAgain])
+  }, [asked, live, droneTick, contoursAgain])
   useEffect(() => { if (timeOn) mapTimeline(settings).then((t) => setSpans(t.spans)).catch(() => setSpans([])) }, [timeOn, settings, rev])
 
-  const built = useMemo(() => build(data, filters, colourBy, timeOn ? timeAt : null, timeOn ? spans : null, selected), [data, filters, colourBy, timeOn, timeAt, spans, selected])
+  const day = today()      // the map is kept past midnight: what shows by the day is worked out again at the next visit
+  const filtered = useMemo(() => build(data, filters, colourBy, timeOn ? timeAt : null, timeOn ? spans : null, null, threeD), [data, filters, colourBy, timeOn, timeAt, spans, threeD, day])   // eslint-disable-line react-hooks/exhaustive-deps
+  // only a plant the filters hide changes what is drawn when it is opened: any other click leaves the map as it is
+  const extra = useMemo(() => selected && !timeOn && !filtered.visible.some((x) => (x.properties as P).last_planting_uid === selected) ? selected : null, [filtered, selected, timeOn])
+  const built = useMemo(() => extra ? build(data, filters, colourBy, null, null, extra, threeD) : filtered, [extra, filtered])   // eslint-disable-line react-hooks/exhaustive-deps
+  const areas = useSame(built.areas), plantsDrawn = useSame(built.visible)     // labels are made again only when these change
   const builtRef = useRef(built)
   builtRef.current = built
+  const given = useRef<unknown>(null)      // the sources the map has already: a new background brings them with it
   const firstDay = useMemo(() => {
     const ds = data['spots.geojson'].features.map((x) => (x.properties as P).from as string).filter(Boolean).sort()
     return ds[0] ?? today()
   }, [data])
+
+  // Show the whole farm, clear of the panel on the left. Only once the map has a size: it is made while hidden.
+  const fitFarm = (map: maplibregl.Map | null) => {
+    if (!map || (el.current?.clientWidth ?? 0) < 100) return
+    const b = bounds([...builtRef.current.areas, ...builtRef.current.visible].map((x) => x.geometry as unknown as Geom))
+    if (!b) return
+    map.fitBounds(b, { padding: { top: 70, bottom: 110, left: panel ? 390 : 100, right: 70 }, duration: 0, maxZoom: 19 })
+    fitted.current = true
+  }
 
   // ---- the map, made once
   useEffect(() => {
@@ -157,6 +189,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     m.addControl(scale, 'bottom-right'); m.once('remove', followScale(scale))
     m.doubleClickZoom.disable()
     plantIcons(m)
+    fitFarm(m)      // at once: whoever opened the map to show something moves it there in a moment
     setMap(m)
     onMap?.(m)
     return () => { editor.current?.stop(); m.remove(); setMap(null); onMap?.(null); fitted.current = false }
@@ -171,6 +204,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     map.setStyle(baseStyle(basemap, picture, dronePic), {
       transformStyle: (_p, next) => {
         const base = next as maplibregl.StyleSpecification
+        given.current = builtRef.current.sources
         const st = withFarmMap(base, builtRef.current.sources, lookOf(basemap), threeD)
         // Contours lie on the background, under every farm layer.
         const c = contoursRef.current
@@ -202,24 +236,16 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     return contourLabels(map, contours.labels, onPhoto)
   }, [map, contours, showContours, onPhoto])
 
-  // Show the whole farm, clear of the panel on the left. Only once the map has a size: it is made while hidden.
-  const fitFarm = () => {
-    if (!map || (el.current?.clientWidth ?? 0) < 100) return
-    const b = bounds([...builtRef.current.areas, ...builtRef.current.visible].map((x) => x.geometry as unknown as Geom))
-    if (!b) return
-    map.fitBounds(b, { padding: { top: 70, bottom: 110, left: panel ? 390 : 100, right: 70 }, duration: 0, maxZoom: 19 })
-    fitted.current = true
-  }
-
   // ---- new data, filters, colours or day: swap the sources
   useEffect(() => {
     if (!map) return
     const push = () => {
-      for (const n of SOURCE_NAMES) {
+      if (given.current !== built.sources) for (const n of SOURCE_NAMES) {
         if (n === 'draft' || n === 'look') continue
         (map.getSource(n) as maplibregl.GeoJSONSource | undefined)?.setData(built.sources[n])
       }
-      if (!fitted.current) fitFarm()
+      given.current = built.sources
+      if (!fitted.current) fitFarm(map)
     }
     if (map.isStyleLoaded() && map.getSource('spots')) push()
     else map.once('idle', push)
@@ -272,7 +298,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     if (!visible || !map) return
     const t = setTimeout(() => {
       map.resize()
-      if (!fitted.current) fitFarm()
+      if (!fitted.current) fitFarm(map)
       const x = selected && !pick ? data['spots.geojson'].features.find((s) => (s.properties as P).last_planting_uid === selected) : null
       if (x) map.jumpTo({ center: (x.geometry as GeoJSON.Point).coordinates as [number, number], zoom: Math.max(map.getZoom(), 18.5) })
     }, 30)
@@ -283,13 +309,13 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
 
   // ---- labels: names and sizes of areas, and plants' names up close (HTML, so they work with no internet)
   useEffect(() => {
-    if (!map) return
+    if (!map || !visible) return      // behind another page a label has no size to measure
     const marks: maplibregl.Marker[] = []
     // label, its size on screen, where it sits, its area's box, and its area (bigger areas' names win a clash)
     const fits: { div: HTMLElement; w: number; h: number; at: [number, number]; b: [[number, number], [number, number]]; m2: number }[] = []
-    const chosenLayer = shape?.table === 'areas' ? String((built.areas.find((a) => (a.properties as P).uid === shape.uid)?.properties as P | undefined)?.layer ?? '') : ''
+    const chosenLayer = shape?.table === 'areas' ? String((areas.find((a) => (a.properties as P).uid === shape.uid)?.properties as P | undefined)?.layer ?? '') : ''
     if (filters.labelAreas || filters.labelSizes) {
-      for (const a of built.areas) {
+      for (const a of areas) {
         const p = a.properties as P
         // irrigation zones lie over the plots: their names only when one of them is chosen
         if (p.layer === 'irrigation_zone' && chosenLayer !== 'irrigation_zone') continue
@@ -330,14 +356,14 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     map.on('pitch', zoomed)
     map.on('rotate', zoomed)
     return () => { cancelAnimationFrame(frame); marks.forEach((m) => m.remove()); map.off('zoom', zoomed); map.off('pitch', zoomed); map.off('rotate', zoomed) }
-  }, [map, built, filters.labelAreas, filters.labelSizes, u.area, shape])
+  }, [map, visible, areas, filters.labelAreas, filters.labelSizes, u.area, shape])
 
   // ---- plants' labels: every plant on screen, by its name or its kind and number ("Mango #3", "Pepper ×5"), as on
   // the phone. Only the plants in view get a label (a farm can have thousands), close enough in to read them; a
   // label that would cover another is left out, named plants first. In 3D they sit at each plant's foot.
   useEffect(() => {
     if (!map || !filters.labelPlants) return
-    const plants = built.visible.filter((x) => (x.properties as P).status !== 'gone' && x.geometry.type === 'Point')
+    const plants = plantsDrawn.filter((x) => (x.properties as P).status !== 'gone' && x.geometry.type === 'Point')
     const where = new Map(plants.map((x) => [String((x.properties as P).uid), (x.geometry as GeoJSON.Point).coordinates]))
     const marks = new Map<string, { m: maplibregl.Marker; div: HTMLElement; named: boolean }>()
     const textOf = (p: P) => {
@@ -380,8 +406,9 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           // named plants' labels win a clash, then the ones nearer the bottom (nearer you in 3D)
           on.sort((a, b) => Number(!!b.x.nickname) - Number(!!a.x.nickname) || b.s.y - a.s.y)
           const kept: { x0: number; y0: number; x1: number; y1: number }[] = []
-          for (const o of on) {
-            if (!seen(o)) continue
+          const toPlace = on.filter(seen)
+          // every label is on the page before the first is measured: one at a time, each measure laid the page out again
+          for (const o of toPlace) {
             let k = marks.get(o.uid)
             if (!k) {
               const div = document.createElement('div')
@@ -390,7 +417,10 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
               k = { m: new maplibregl.Marker({ element: div, offset: [0, -14] }).setLngLat(o.at).addTo(map), div, named: !!o.x.nickname }
               marks.set(o.uid, k)
             }
-            const bw = k.div.offsetWidth || 60, bh = k.div.offsetHeight || 18
+          }
+          const size = new Map(toPlace.map((o) => { const d = marks.get(o.uid)!.div; return [o.uid, [d.offsetWidth || 60, d.offsetHeight || 18]] }))
+          for (const o of toPlace) {
+            const k = marks.get(o.uid)!, [bw, bh] = size.get(o.uid)!
             const r = { x0: o.s.x - bw / 2 - 3, y0: o.s.y - 14 - bh, x1: o.s.x + bw / 2 + 3, y1: o.s.y - 12 }
             const ok = !kept.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0)
             k.div.style.visibility = ok ? '' : 'hidden'
@@ -410,11 +440,11 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       cancelAnimationFrame(frame); marks.forEach((k) => k.m.remove())
       map.off('moveend', place); map.off('zoom', place); map.off('pitch', place); map.off('rotate', place)
     }
-  }, [map, built.visible, filters.labelPlants])
+  }, [map, plantsDrawn, filters.labelPlants])
 
   // ---- watch it grow
   useEffect(() => {
-    if (!playing) return
+    if (!playing || !visible) return
     const t = setInterval(() => {
       setTimeAt((d) => {
         const n = new Date(d + 'T00:00:00'); n.setDate(n.getDate() + 30)
@@ -424,7 +454,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
       })
     }, 140)
     return () => clearInterval(t)
-  }, [playing])
+  }, [playing, visible])
 
   // ---- after any change
   const shapeSaves = useRef<number[]>([])     // shape saves since the last step, by their number
@@ -477,6 +507,13 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
     setPlace((p) => (p?.kind === 'image' && !placing ? p : null))
     ;(map?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] })
   }
+  // Opened to show or pick something chosen on another page: a tool or an earlier day left on would hide it or take the taps
+  const leftWith = useRef({ selected, shape, pick })
+  useEffect(() => {
+    const was = leftWith.current
+    if (!visible) { leftWith.current = { selected, shape, pick }; return }
+    if ((selected && selected !== was.selected) || (shape && shape !== was.shape) || (pick && pick !== was.pick)) { stopTool(); setTimeOn(false); setPlaying(false) }
+  }, [visible])   // eslint-disable-line react-hooks/exhaustive-deps
   // the corners and edges to snap to: the same list until the farm changes, so the snapper can keep their places
   const snapKept = useRef<{ of: unknown; out: number[][][] }>({ of: null, out: [] })
   const snapTo = () => {
@@ -1032,8 +1069,7 @@ export function FarmMap({ data, settings, live, visible, selected, onPlant, shap
           </div>
         )}
 
-        <AreaDrawer settings={settings} rev={rev} open={drawer} setOpen={setDrawer}
-          shown={{ plants: built.visible, areas: built.areas, lines: built.lines, points: built.points }}
+        <AreaDrawer settings={settings} rev={rev} open={drawer} setOpen={setDrawer} shown={built}
           onPick={(r) => {
             onPlant(null); onShape(r)
             const x = featureOf(r)

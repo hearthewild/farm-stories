@@ -1,7 +1,7 @@
 // The day-to-day registers: harvest lots and yield per block, the running stock of inputs, nursery batches until
 // they are planted out, and who worked on what (labour, kept apart in the books).
 import { ask } from './lib/ask'
-import { useEffect, useMemo, useState } from 'react'
+import { startTransition, useEffect, useMemo, useState } from 'react'
 import { addBookMedia, dropBookMedia, fillFarmDays, plantOut, type BookRow, type RecordMedia, type Settings } from './farm'
 import { Avatar, DrawnFace, type Face } from './Avatar'
 import { readPhotoFacts, type PhotoFacts } from './lib/photoGps'
@@ -681,6 +681,8 @@ function WorkPhotos({ files, setFiles }: { files: File[]; setFiles: (f: File[]) 
   )
 }
 
+const FIRST_DAYS = 200
+
 export function LabourPage({ settings, live, onWages }: { settings: Settings; live: boolean; onWages?: () => void }) {
   const [period, setPeriod] = useState<Period>(() => periodOf(String(new Date().getFullYear())))
   const year = period.year
@@ -705,6 +707,8 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
     fillFarmDays(settings).catch(() => {})     // the journal's farm day for it, with the photos
   }
   const [by, setBy] = useState<'by_person' | 'by_task' | 'by_area' | 'by_crop' | 'by_gender' | 'by_month'>('by_person')
+  // the register opens with its newest days; more are drawn from the first scroll in it, and as its end comes near
+  const [rows, setRows] = useState(FIRST_DAYS)
   const [pick, setPick] = useState<string | null>(null)      // a bar clicked: its days in the register, and its breakdown
   if (!live) return <div className="page"><p className="hint">Connect to your farm in Settings to keep the work register.</p></div>
   if (!L) return <div className="page"><p className="hint">{err || 'Loading…'}</p></div>
@@ -728,7 +732,7 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
     <div className={`page labour${stale ? ' reading' : ''}`}>
       <div className="fp-head certs-head">
         <div><p className="eyebrow">Work and labour</p><h1 className="serif">Who worked, on what, where, and what it cost.</h1></div>
-        <div className="row no-print"><PeriodPick p={period} set={(p) => { setPeriod(p); setPick(null) }} />
+        <div className="row no-print"><PeriodPick p={period} set={(p) => { setPeriod(p); setPick(null); setRows(FIRST_DAYS) }} />
           <button className="primary" onClick={() => setForm({ day: today(), days: 1, paid: 1, task: 'weeding' })}>Add a work day</button>
           <button className="ghost" onClick={() => setPerson({ active: 1 })}>Add a person</button>
           {onWages && <button className="ghost" onClick={onWages}>📈 Wages over time</button>}</div>
@@ -785,9 +789,10 @@ export function LabourPage({ settings, live, onWages }: { settings: Settings; li
         <section className="frow">
           <div className="fcard"><div className="cardhead"><h2 className="serif">The register</h2>
             <p className="hint reg-count">{pick ? <>{mine.length} of {L.days.length} work days: <span className="pp-chip">{pick}<button type="button" aria-label="Show every day" onClick={() => setPick(null)}>×</button></span></> : `${L.days.length} work ${L.days.length === 1 ? 'day' : 'days'}, newest first`}</p></div>
-            <div className="reg-scroll">
+            <div className="reg-scroll" onScroll={(e) => { const x = e.currentTarget
+              if (rows < mine.length && (rows === FIRST_DAYS || x.scrollTop + x.clientHeight > x.scrollHeight - 3000)) startTransition(() => setRows(rows + 3000)) }}>
             <table className="reg-table"><thead><tr><th>Day</th><th>Who</th><th className="n">Days</th><th>Work</th><th>Block · crop</th><th className="n">Paid</th><th>Photos</th><th /></tr></thead>
-              <tbody>{mine.map((d) => <tr key={d.uid}><td>{niceDay(d.day)}</td><td>{d.who}</td><td className="n">{d.days != null ? num(d.days) : `${num(d.hours)} h`}</td><td>{d.task ? <>{taskIcon(d.task)} {cap(d.task)}</> : ''}</td>
+              <tbody>{mine.slice(0, rows).map((d) => <tr key={d.uid}><td>{niceDay(d.day)}</td><td>{d.who}</td><td className="n">{d.days != null ? num(d.days) : `${num(d.hours)} h`}</td><td>{d.task ? <>{taskIcon(d.task)} {cap(d.task)}</> : ''}</td>
                 <td>{[d.area, d.crop].filter(Boolean).join(' · ')}</td><td className="n">{d.wage != null ? inr(d.wage) : ''}{d.paid ? '' : <span className="tag warn">to pay</span>}</td>
                 <td className="hv-media"><MediaStrip settings={settings} kind="work_days" uid={d.uid} media={d.media ?? []} onChange={() => { load(); fillFarmDays(settings).catch(() => {}) }} /></td>
                 <td className="ml-act no-print"><button className="ghost small" onClick={() => setForm({ ...d, attrs: { ...(d.attrs ?? {}), areas: d.attrs?.areas ?? (d.area_uid ? [d.area_uid] : []) } })}>Edit</button><button className="ghost small" onClick={() => removeRecord(settings, 'work_days', d.uid, 'this work day', load)}>Delete</button></td></tr>)}</tbody></table></div></div>

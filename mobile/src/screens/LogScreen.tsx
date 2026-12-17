@@ -1,17 +1,18 @@
 // Log: what happened, about which plant or place, a note and photos or videos; saved on the phone with GPS.
 import { DONE, DoneBar } from '../ui/DoneBar'
-import { useCallback, useMemo, useRef, useState, useEffect } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, useEffect } from 'react'
 import { Alert, FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { noFixWhy, quickFix, sayDay } from '../ui/formBits'
 import { useLength } from '../ui/useLength'
-import { usePalette } from '../theme'
+import type { Lengths } from '../lib/feet'
+import { usePalette, type Palette } from '../theme'
 import { LogEntry, Plant, forgetEntry, nearestPlants, plantCount, recentEntries, saveEntry, setEntryPlace, uid, waitForPlace } from '../db'
 import { appStyles } from '../ui/styles'
 import { useKeyboardScroll } from '../ui/keyboard'
 import { useBack } from '../ui/useBack'
 import { useToast } from '../ui/Toast'
-import { everyPlant, findPlants, ownersWord, plantName } from '../lib/story'
+import { everyPlant, lookFor, ownersWord, plantName } from '../lib/story'
 import { HarvestForm, MoneyForm, RECORD_NAMES, WorkForm, places } from './RecordForms'
 import { forgetRecord, getSetting, recentRecords, type PhoneRecord, type RecordKind } from '../db'
 import { chooseShots, dropFile, pendingShot, shoot, type Shot } from '../lib/photos'
@@ -57,6 +58,51 @@ type Draft = { mode: Mode; kind: string; subject: string; picked: string | null;
 const EMPTY: Draft = { mode: 'moment', kind: 'observation', subject: '', picked: null, notes: '', shots: [] }
 const SHOWN = 6
 
+const when = (iso: string) => { const x = new Date(iso); return `${sayDay(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`)}, ${x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+const where = ({ uid: id, synced, refused, synced_at }: LogEntry | PhoneRecord, owner: ReturnType<typeof ownersWord>, asked: string | null) => {
+  if (refused) return 'not taken by the farm'
+  if (!synced) return 'on this phone, goes at the next sync'
+  const w = owner(id)
+  return !w ? (asked && synced_at && synced_at > asked ? 'sent to the farm' : 'on the farm') : w.state === 'waiting' ? 'waiting for the owner’s OK' : `sent back${w.reason ? `: ${w.reason}` : ''}`
+}
+
+/** One line of the list below the form. Kept as drawn while the form is typed in: fifty of them made each key slow. */
+const Row = memo(function Row({ item, c, s, u, names, owner, asked, refresh }: { item: LogEntry | PhoneRecord; c: Palette; s: ReturnType<typeof appStyles>; u: Lengths
+  names: Record<string, string>; owner: ReturnType<typeof ownersWord>; asked: string | null; refresh: () => void }) {
+  const away = (title: string, go: () => void) => Alert.alert(title, 'It hasn’t gone to the computer.', [{ text: 'Keep it', style: 'cancel' }, { text: 'Take it out', style: 'destructive', onPress: () => { go(); refresh() } }])
+  return 'body' in item ? (
+    <View style={s.entry}>
+      <Text style={s.entryTitle}>{RECORD_NAMES[item.kind][0]}  {recordLine(item, names)}</Text>
+      <Text style={s.entryMeta}>
+        {item.body.day ? sayDay(String(item.body.day)) : ''}{item.photo ? ' · photo' : ''} · {where(item, owner, asked)}
+      </Text>
+      {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
+      {!item.synced && (
+        <Pressable hitSlop={8} accessibilityRole="button" onPress={() => away('Take this out?', () => { forgetRecord(item.uid); if (item.photo) dropFile(item.photo) })}>
+          <Text style={[s.link, { marginTop: 2 }]}>Take it out</Text>
+        </Pressable>
+      )}
+    </View>
+  ) : (
+    <View style={s.entry}>
+      <Text style={s.entryTitle}>
+        {(() => { const k = KINDS.find(([x]) => x === item.kind); return k ? `${k[2]}  ${k[1]}` : item.kind })()}{item.subject_label ? ` · ${item.subject_label}` : ''}
+      </Text>
+      <Text style={s.entryMeta}>
+        {when(item.at)} · {item.lat != null ? `GPS ±${u.acc(item.accuracy_m ?? 0)}` : 'no GPS'}
+        {item.media.length ? ` · ${item.media.length} photo${item.media.length === 1 ? '' : 's'}` : ''} · {where(item, owner, asked)}
+      </Text>
+      {item.notes ? <Text style={s.body}>{item.notes}</Text> : null}
+      {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
+      {!item.synced && (
+        <Pressable hitSlop={8} accessibilityRole="button" onPress={() => away('Take this out?', () => { for (const f of forgetEntry(item.uid)) dropFile(f) })}>
+          <Text style={[s.link, { marginTop: 2 }]}>Take it out</Text>
+        </Pressable>
+      )}
+    </View>
+  )
+})
+
 export function LogScreen() {
   const c = usePalette()
   const s = useMemo(() => appStyles(c), [c])
@@ -77,13 +123,14 @@ export function LogScreen() {
   const entries = useMemo(() => recentEntries(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
   const records = useMemo(() => recentRecords(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
   const owner = useMemo(() => ownersWord(), [n])   // eslint-disable-line react-hooks/exhaustive-deps
+  const asked = useMemo(() => getSetting('approvals_at'), [n])   // eslint-disable-line react-hooks/exhaustive-deps -- sent since then: it may wait for the owner's OK
   const names = useMemo(() => Object.fromEntries((places().workers ?? []).map((w) => [w.uid, w.name])), [n])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // "Log something" on a plant's page: that plant, chosen. A note already begun about something else is not given to it unasked.
-  const asked = useRef<string | undefined>(undefined)
+  const opened = useRef<string | undefined>(undefined)
   useFocusEffect(useCallback(() => {
-    if (!at || at === asked.current) return
-    asked.current = at
+    if (!at || at === opened.current) return
+    opened.current = at
     if (add) return set({ mode: add })       // "Add a harvest" on the Farm screen
     const p = plant ? everyPlant()[plant] : undefined
     if (!p) return
@@ -103,7 +150,7 @@ export function LogScreen() {
     void pendingShot('log', 'media').then((m) => { if (m) set((o) => ({ shots: [...o.shots, m] })) })
   }, [set])
 
-  const found = useMemo(() => (d.picked || !subject.trim() ? [] : findPlants(subject, 1000, plants).filter(([, p]) => !p.isNew)), [subject, d.picked, plants])
+  const { best: found, n: foundN } = useMemo(() => lookFor(d.picked ? '' : subject, SHOWN, plants, true), [subject, d.picked, plants])
 
   const capture = async (video: boolean) => {
     const m = await shoot('log', 'media', video)
@@ -178,15 +225,8 @@ export function LogScreen() {
     keep()
   }
   const done = (words: string) => { refresh(); say(words) }
-  const away = (title: string, go: () => void) => Alert.alert(title, 'It hasn’t gone to the computer.', [{ text: 'Keep it', style: 'cancel' }, { text: 'Take it out', style: 'destructive', onPress: () => { go(); refresh() } }])
-  const where = ({ uid: id, synced, refused, synced_at }: LogEntry | PhoneRecord) => {
-    if (refused) return 'not taken by the farm'
-    if (!synced) return 'on this phone, goes at the next sync'
-    const w = owner(id)
-    const asked = getSetting('approvals_at')      // sent since the farm was last asked: it may wait for the owner's OK
-    return !w ? (asked && synced_at && synced_at > asked ? 'sent to the farm' : 'on the farm') : w.state === 'waiting' ? 'waiting for the owner’s OK' : `sent back${w.reason ? `: ${w.reason}` : ''}`
-  }
-  const when = (iso: string) => { const x = new Date(iso); return `${sayDay(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`)}, ${x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+
+  const row = useCallback(({ item }: { item: LogEntry | PhoneRecord }) => <Row {...{ item, c, s, u, names, owner, asked, refresh }} />, [c, s, u, names, owner, asked, refresh])
 
   return (
     <View style={{ flex: 1 }}>
@@ -228,14 +268,14 @@ export function LogScreen() {
             placeholder="e.g. Black Pepper 12, Mango Grove" placeholderTextColor={c.faint} autoCapitalize="words" />
           {d.picked && plants[d.picked] && plants[d.picked].status !== 'alive' && <Text style={s.hint}>This one is marked {plants[d.picked].status} on the farm.</Text>}
           {[...near.map((p) => ({ uid: p.uid, name: plants[p.uid] ? plantName(plants[p.uid]) : p.label, hint: u.acc(p.metres) })),
-            ...found.slice(0, SHOWN).map(([id, p]) => ({ uid: id, name: plantName(p), hint: p.status !== 'alive' ? p.status : [p.nickname ? p.common_name : null, p.area].filter(Boolean).join(' · ') }))]
+            ...found.map(([id, p]) => ({ uid: id, name: plantName(p), hint: p.status !== 'alive' ? p.status : [p.nickname ? p.common_name : null, p.area].filter(Boolean).join(' · ') }))]
             .map(({ uid: id, name, hint }) => (
               <Pressable key={id} onPress={() => choose(name, id)} style={s.suggest} accessibilityRole="button">
                 <Text style={[s.suggestText, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
                 {hint ? <Text style={[s.suggestHint, { flexShrink: 1, marginLeft: 10 }]} numberOfLines={1}>{hint}</Text> : null}
               </Pressable>
             ))}
-          {found.length > SHOWN && <Text style={s.hint}>{found.length - SHOWN} more: type its number too, like “{found[0][1].common_name ?? 'Pepper'} 12”.</Text>}
+          {foundN > SHOWN && <Text style={s.hint}>{foundN - SHOWN} more: type its number too, like “{found[0][1].common_name ?? 'Pepper'} 12”.</Text>}
           <Text style={s.label}>Note</Text>
           <TextInput inputAccessoryViewID={DONE} style={[s.input, s.note]} value={notes} onChangeText={(t) => set({ notes: t })} multiline onFocus={kb.focus}
             placeholder="What did you see or do?" placeholderTextColor={c.faint} />
@@ -266,37 +306,7 @@ export function LogScreen() {
         </View>
         <Text style={[s.cardTitle, { marginTop: 8 }]}>Recent</Text>
       </>}
-      renderItem={({ item }) => ('body' in item ? (
-        <View style={s.entry}>
-          <Text style={s.entryTitle}>{RECORD_NAMES[item.kind][0]}  {recordLine(item, names)}</Text>
-          <Text style={s.entryMeta}>
-            {item.body.day ? sayDay(String(item.body.day)) : ''}{item.photo ? ' · photo' : ''} · {where(item)}
-          </Text>
-          {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
-          {!item.synced && (
-            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => away('Take this out?', () => { forgetRecord(item.uid); if (item.photo) dropFile(item.photo) })}>
-              <Text style={[s.link, { marginTop: 2 }]}>Take it out</Text>
-            </Pressable>
-          )}
-        </View>
-      ) : (
-        <View style={s.entry}>
-          <Text style={s.entryTitle}>
-            {(() => { const k = KINDS.find(([x]) => x === item.kind); return k ? `${k[2]}  ${k[1]}` : item.kind })()}{item.subject_label ? ` · ${item.subject_label}` : ''}
-          </Text>
-          <Text style={s.entryMeta}>
-            {when(item.at)} · {item.lat != null ? `GPS ±${u.acc(item.accuracy_m ?? 0)}` : 'no GPS'}
-            {item.media.length ? ` · ${item.media.length} photo${item.media.length === 1 ? '' : 's'}` : ''} · {where(item)}
-          </Text>
-          {item.notes ? <Text style={s.body}>{item.notes}</Text> : null}
-          {item.refused ? <Text style={[s.hint, { color: c.warn }]}>{item.refused}</Text> : null}
-          {!item.synced && (
-            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => away('Take this out?', () => { for (const f of forgetEntry(item.uid)) dropFile(f) })}>
-              <Text style={[s.link, { marginTop: 2 }]}>Take it out</Text>
-            </Pressable>
-          )}
-        </View>
-      ))}
+      renderItem={row}
       ListEmptyComponent={<Text style={s.hint}>Nothing logged yet.</Text>}
       contentContainerStyle={{ padding: 16, paddingBottom: 48 + kb.inset }}
     />

@@ -1,15 +1,15 @@
 // Money, Simple mode: what came in and went out this month, by kind, and a quick form to add a line (typed, or said).
 // Work days with a pay are in here as Labour, as on the computer; they are changed on the Work page.
 import { useState } from 'react'
-import { Alert, Modal, ScrollView, Text, View } from 'react-native'
+import { Alert, Modal, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { today } from '../ui/formBits'
 import { dayName, money, moneyOf, useT } from '../i18n/index.ts'
 import { ExcelButton } from './ExcelButton'
 import { catName, lineName } from '../i18n/names'
 import { EXPENSE_CATEGORIES, SALE_CATEGORIES } from '../farm/records.ts'
-import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, Title, useFarmTick, useLook, useMonth, YearMonths, SheetScroll, askLeave } from './bits'
-import { addMoney, dropMoney, moneyLines, totals } from './data'
+import { Big, Button, Card, Chips, DayPick, Input, Label, Line, MonthPick, monthSpan, cash, Title, useFarm, useFarmTick, useLook, useMonth, useRows, ListPage, YearMonths, SheetScroll, askLeave } from './bits'
+import { addMoney, dropMoney, moneyLines, moneyTotals } from './data'
 import { parseSpoken } from './parse'
 import { VoiceButton } from './Voice'
 
@@ -26,11 +26,12 @@ export function MoneyScreen() {
   const [month, setMonth] = useMonth()
   const [adding, setAdding] = useState<null | 'expense' | 'sale'>(null)
   const [first, last] = monthSpan(month)
-  const tot = totals(first, last).money
-  const lines = moneyLines(first, last)
+  const tot = useFarm(() => moneyTotals(first, last), [first, last])
+  const [lines, more] = useRows((most) => moneyLines(first, last, most), month)
   const from = (made: keyof typeof FROM) => Alert.alert(t(FROM[made][0]), t(FROM[made][1]))
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}>
+    <>
+    <ListPage c={c} rows={lines} more={more} top={<>
       <MonthPick c={c} month={month} set={setMonth} />
       <ExcelButton period={month} />
       <Card c={c}>
@@ -45,7 +46,7 @@ export function MoneyScreen() {
         <View style={{ flex: 1 }}><Button c={c} label={`+ ${t('earned')}`} onPress={() => setAdding('sale')} /></View>
       </View>
       {month.length === 4 && <YearMonths c={c} year={month} pick={setMonth} say={(a, b) => {
-        const m = totals(a, b).money
+        const m = moneyTotals(a, b)
         return m.sold || m.spent ? { right: money(m.net, true), sub: `${t('money_in')} ${money(m.sold)} · ${t('money_out')} ${money(m.spent)}` } : null
       }} />}
       {tot.by_category.length > 0 && (
@@ -64,19 +65,20 @@ export function MoneyScreen() {
           ))}
         </Card>
       )}
-      <Card c={c}>
+      </>}
+      head={<>
         <Title c={c}>{t('all_lines')}</Title>
         {lines.length === 0 && <Text style={{ color: c.muted }}>{t('nothing_yet')}</Text>}
-        {lines.map((l) => (
-          <Line key={l.uid} c={c} title={lineName(l)}
+      </>}
+      row={(l) => (
+          <Line c={c} title={lineName(l)}
             sub={`${dayName(l.day)} · ${catName(l.category ?? 'Other')}${l.supplier ? ' · ' + l.supplier : ''}`}
             right={moneyOf(l.kind === 'sale' ? l.amount : -l.amount, l.currency, l.kind === 'sale')} rightTone={l.kind === 'sale' ? 'good' : undefined}
             onPress={l.made ? () => from(l.made!) : () => Alert.alert(t('remove_q'), `${lineName(l)} · ${moneyOf(l.amount, l.currency)}`, [
               { text: t('cancel'), style: 'cancel' }, { text: t('remove'), style: 'destructive', onPress: () => dropMoney(l.uid) }])} />
-        ))}
-      </Card>
+      )} />
       <MoneyForm kind={adding} onClose={() => setAdding(null)} />
-    </ScrollView>
+    </>
   )
 }
 

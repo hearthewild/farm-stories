@@ -1,7 +1,7 @@
 import Constants from 'expo-constants'
 import { t } from './i18n/index.ts'
 import { farmLength } from './ui/useLength'
-import { farmDb, farmPending, hasFarm, mode, startFarm } from './farm/phone'
+import { farmDb, farmPending, farmVersion, hasFarm, mode, startFarm } from './farm/phone'
 import { diaryGoes, exchange, farmSize, isBare, joinOf, whichFarm, type Batch, type Hello, type Join } from './farm/both.ts'
 import { baseCurrency, meta } from './farm/store'
 import { farmChanged } from './simple/bits'
@@ -261,7 +261,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   const hello = await call<Hello>(base, '/sync/hello', null)
   const which = whichFarm(hello, { id: getSetting('synced_id'), back: getSetting('synced_back'), name: getSetting('synced_farm') })
   // another farm than last time, or an older copy: never keep its tags (the copies on the phone are of the old one)
-  if (which !== 'same') { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', '') }
+  if (which !== 'same') { setSetting('etag:/sync/plants', ''); setSetting('etag:/farm/all.json', ''); setSetting('etag:/work/places', '') }
   if (which === 'back') notLost(sendAgain(hello.restored?.made ?? null))
 
   // New plants go first: a photo or note logged about a plant made on this phone then finds it on the computer.
@@ -320,6 +320,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   const back = hello.restored?.id ?? '-'
   setSetting('synced_id', hello.farm_id ?? ''); setSetting('synced_back', back)     // what this farm lacked is marked to go
   const diary = held ? 0 : await syncDiary(base, code, onStep, refused)
+  if (diary) farmChanged()      // the automatic backup holds the diary too
   const records = await syncRecords(base, code, onStep, refused)
   await syncFarm(base, code, hello, join, onStep)
 
@@ -339,8 +340,7 @@ export async function syncNow(address: string, code: string, onStep: (s: string)
   if (all) farmLength(all.length)
   setSetting('synced_farm', hello.farm)   // the farm this phone syncs with: a quiet sync goes only to it
   // the lists the phone's forms pick from: people, crops, blocks, plants, money kinds
-  const places = await call<Record<string, unknown>>(base, '/work/places', code).catch(() => null)
-  if (places) cacheFarmMap({ places })
+  await callKept<Record<string, unknown>>(base, '/work/places', code, 15000, (places) => cacheFarmMap({ places })).catch(() => null)
   onStep(t('step_glance'))
   const asked = new Date().toISOString()
   const glance = await fetchGlance((path) => call(base, path, code)).catch(() => null)
@@ -482,13 +482,14 @@ async function wouldShare(base: string, code: string): Promise<boolean> {
  * here. The phone keeps every one of them, so it carries on with the farm if the computer is switched off for good.
  * A phone with no farm of its own yet starts one with the computer's name and takes all of them. Old engines say 404. */
 async function syncFarm(base: string, code: string, hello: Hello, j: Join, onStep: (s: string) => void): Promise<void> {
-  const farmName = hello.farm
+  const farmName = hello.farm, shared = getSetting('farm_shared')
   onStep(t('step_share'))
+  const was = hasFarm() ? farmVersion() : ''
   const pull = (since: string) => call<Batch & { plants?: number }>(base, `/phone/farm?since=${encodeURIComponent(since)}`, code, {}, 60000)
   try {
     // Two farms (a farm made in Lite, then a computer with another): nothing moves until the owner chooses.
     const own = hasFarm() ? farmDb() : null
-    if (j === 'apart') { setSetting('farm_shared', 'apart'); farmChanged(); return }
+    if (j === 'apart') { setSetting('farm_shared', 'apart'); if (shared !== 'apart') farmChanged(); return }
     if (j === 'ask' || j === 'join') {
       // Would this computer share at all? A worker's phone (403) or an older computer (404) is told so below.
       await call(base, '/phone/farm?since=9999', code, {}, 30000)
@@ -508,11 +509,12 @@ async function syncFarm(base: string, code: string, hello: Hello, j: Join, onSte
     setSetting('farm_shared', 'yes')
     await takePlace(base, code, db)
     await takeMoney(base, code, db)
-    farmChanged()
+    // nothing new: the pages are not all drawn again every two minutes, and the farm is not sealed into a new backup
+    if (farmVersion() !== was || shared !== 'yes') farmChanged()
   } catch (e) {
     const st = (e as { status?: number }).status
     // An older computer (404), or a worker's phone (403): nothing to share. Lite says which, not "start a farm".
-    if (st === 404 || st === 403) { setSetting('farm_shared', st === 403 ? 'worker' : 'old'); farmChanged(); return }
+    if (st === 404 || st === 403) { const now = st === 403 ? 'worker' : 'old'; setSetting('farm_shared', now); if (shared !== now) farmChanged(); return }
     throw e
   }
 }

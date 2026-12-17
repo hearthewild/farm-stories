@@ -334,19 +334,25 @@ def wild_records(con: sqlite3.Connection, first: str = "", last: str = "9999-12-
 def wild_kinds(recs: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """The wild kinds a set of records shows, by key. Heard kinds the microphone was never more than unsure of
     ("check") are left out; coarse iNaturalist names are left out when something finer of the same group is counted."""
-    kinds: Dict[str, Dict[str, Any]] = {}
+    return shown_kinds(add_kinds({}, recs))
+
+
+def add_kinds(kinds: Dict[str, Dict[str, Any]], recs: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """More records added to the kinds so far: a list that grows year by year needn't start again each year."""
     for r in recs:
-        k = kinds.setdefault(r["key"], {"key": r["key"], "group": r["group"], "name": r["name"], "scientific": r["scientific"],
-                                        "hidden": r["hidden"], "coarse": r["coarse"], "how": set(), "said": set(),
-                                        "days": set(), "records": 0, "calls": 0, "best": 0.0, "heard_calls": 0,
-                                        "research": False, "photo": None, "photo_credit": None, "unchecked": False})
+        k = kinds.get(r["key"])
+        if k is None:
+            k = kinds[r["key"]] = {"key": r["key"], "group": r["group"], "name": r["name"], "scientific": r["scientific"],
+                                   "hidden": r["hidden"], "coarse": r["coarse"], "how": set(), "said": set(),
+                                   "days": set(), "records": 0, "calls": 0, "best": 0.0, "heard_calls": 0,
+                                   "research": False, "photo": None, "photo_credit": None, "unchecked": False}
         k["hidden"] = k["hidden"] or r["hidden"]
         k["unchecked"] = k["unchecked"] or bool(r.get("unchecked"))
         k["coarse"] = k["coarse"] and r["coarse"]
         if r["how"] == "heard":
             k["heard_calls"] += r["calls"]
             k["best"] = max(k["best"], r["best"])
-            k["heard_days"] = k.get("heard_days", set()) | {r["day"]}
+            k.setdefault("heard_days", set()).add(r["day"])
             if r["name"] and (k["name"] is None or "seen" not in k["how"]):
                 k["name"] = r["name"]           # the microphone's common name, unless people named it already
         else:
@@ -361,10 +367,17 @@ def wild_kinds(recs: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         k["days"].add(r["day"])
         k["records"] += 1
         k["calls"] += r["calls"]
-    for k in kinds.values():
+    return kinds
+
+
+def shown_kinds(kinds: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The kinds of add_kinds that count (wild_kinds' rule). `kinds` itself stays as it is, to be added to."""
+    kept = {}
+    for key, k in kinds.items():
         if "heard" in k["how"] and sureness(k["best"], k["heard_calls"]) == "check":
-            k["how"].discard("heard")
-    kept = {key: k for key, k in kinds.items() if k["how"]}
+            k = {**k, "how": k["how"] - {"heard"}}
+        if k["how"]:
+            kept[key] = k
     fine = {k["group"] for k in kept.values() if not k["coarse"]}
     return {key: k for key, k in kept.items() if not (k["coarse"] and k["group"] in fine)}
 
@@ -383,11 +396,10 @@ def by_year(con: sqlite3.Connection) -> Dict[str, Any]:
         e[1] += (a is not None and a >= FULL_DAY_H) or (a is None and (h or 0) >= FULL_DAY_EST)
     out: List[Dict[str, Any]] = []
     so_far: set = set()
-    upto: List[Dict[str, Any]] = []
+    upto: Dict[str, Dict[str, Any]] = {}
     for y in sorted(set(by) | set(effort)):
         ks = wild_kinds(by.get(y, []))
-        upto += by.get(y, [])
-        cum = set(wild_kinds(upto))
+        cum = set(shown_kinds(add_kinds(upto, by.get(y, []))))
         new = cum - so_far
         so_far = cum
         groups: Dict[str, int] = {}
@@ -487,9 +499,9 @@ def certifications(con: sqlite3.Connection) -> List[Dict[str, Any]]:
         return []
 
 
-def targets(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, Any]:
-    """Which of the pact's 2030 targets this farm's evidence speaks to: evidence, started, none or later."""
-    sc = scorecard(con, today)
+def targets(con: sqlite3.Connection, sc: Optional[Dict[str, Any]], years: Dict[str, Any]) -> Dict[str, Any]:
+    """Which of the pact's 2030 targets this farm's evidence speaks to: evidence, started, none or later. From the
+    scorecard and by_year, already worked out."""
     months = (sc or {}).get("months") or []
     last = next((m for m in reversed(months) if m["effort"]["full_days"] >= 7), None)
     cmp = (sc or {}).get("compare")
@@ -504,7 +516,7 @@ def targets(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, A
         "FROM plantings p LEFT JOIN species sp ON sp.uid=p.species_uid WHERE p.status='alive' AND p.deleted_at IS NULL "
         "AND COALESCE(sp.sensitive,0)=0").fetchone()
     total, kinds, native, layers = _c.living_plants(con), _c.plant_kinds(con), plants[0] or 0, plants[1]
-    yr = by_year(con)["years"]
+    yr = years["years"]
     seen_kinds = yr[-1]["so_far"] if yr else 0
     out = []
     for n in ORDER:
@@ -605,5 +617,5 @@ def _day(d: str) -> str:
 
 def overview(con: sqlite3.Connection, today: Optional[str] = None) -> Dict[str, Any]:
     """Everything the Nature positive page shows, in one answer."""
-    sc = scorecard(con, today)
-    return {"scorecard": sc, "by_year": by_year(con), "targets": targets(con, today)}
+    sc, years = scorecard(con, today), by_year(con)
+    return {"scorecard": sc, "by_year": years, "targets": targets(con, sc, years)}

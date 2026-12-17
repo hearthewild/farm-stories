@@ -686,6 +686,19 @@ def _copy_before(con: sqlite3.Connection, version: int) -> None:
         pass
 
 
+def add_indexes(con: sqlite3.Connection) -> None:
+    """Indexes added since version 13. They change no answer, so a farm file gets them when it is opened, with no new
+    version (which would copy the whole file first)."""
+    try:
+        # what climbs each tree: without it, every tree near a new plant reads every plant
+        con.execute("CREATE INDEX IF NOT EXISTS ix_plantings_support ON plantings(support_uid)")
+        # the days' weather, asked by most pages: a few rows a day among all the birds heard
+        con.execute("CREATE INDEX IF NOT EXISTS ix_events_weather ON events(at) WHERE kind='weather'")
+        con.commit()
+    except sqlite3.OperationalError:   # a farm file that can only be read (a backup on a locked disk) still opens
+        con.rollback()
+
+
 def upgrade(con: sqlite3.Connection) -> bool:
     """Bring an older farm file up to SCHEMA_VERSION. Safe to run every time.
 
@@ -694,6 +707,7 @@ def upgrade(con: sqlite3.Connection) -> bool:
     r = con.execute("SELECT value FROM farm_meta WHERE key='schema_version'").fetchone()
     version = int(r[0]) if r and str(r[0]).isdigit() else 1
     if version >= SCHEMA_VERSION:
+        add_indexes(con)
         return False
     _copy_before(con, version)
     cols = {row[1] for row in con.execute("PRAGMA table_info(plantings)")}
@@ -724,4 +738,5 @@ def upgrade(con: sqlite3.Connection) -> bool:
     create_views(con)
     con.execute("INSERT OR REPLACE INTO farm_meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
     con.commit()
+    add_indexes(con)
     return True

@@ -744,7 +744,8 @@ def _undo(con: sqlite3.Connection, uid: str, now: str) -> Dict[str, int]:
             undone["plantings"] += 1
     # Anything else that points back at this entry (sightings filed from it).
     undone["events"] += con.execute("UPDATE events SET deleted_at=?, updated_at=? WHERE deleted_at IS NULL AND "
-                                    "json_extract(attrs, '$.journal_uid')=?", (now, now, uid)).rowcount
+                                    "instr(attrs, ?) > 0 AND json_extract(attrs, '$.journal_uid')=?",
+                                    (now, now, uid, uid)).rowcount   # the text first: every record is read
     con.execute("UPDATE journal_items SET deleted_at=?, updated_at=? WHERE journal_uid=? AND deleted_at IS NULL",
                 (now, now, uid))
     return undone

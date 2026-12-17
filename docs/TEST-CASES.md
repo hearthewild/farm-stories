@@ -93,6 +93,16 @@ the demo farm). **Not run** means exactly that: do it on a real phone.
 | Y6 | Cut the connection at each step of moving the farm | One home, or a plain question | Pass (fixed; automatic test) |
 | Y7 | Type half a date, or open another line over a half-written bill | Nothing saved half; the form asks | Pass (fixed) |
 
+## Speed (17 Dec 2026)
+
+| | Case | Result |
+|---|---|---|
+| Z1 | A farm twenty times the demo farm: open the app, then every page | Home complete in 2 s (was 7); the window never freezes but for 0.1 s at the map's first opening |
+| Z2 | The same farm and the same saves on the old and the new engine | Every page gives the same answer |
+| Z3 | Phone, Lite: Money, Work, Harvest and a kind of plant, scrolled to the last line | All there; light and dark |
+| Z4 | Phone, Lite: add a bill, look at Money | Shown at once, the totals with it |
+| Z5 | Print "All time" of Money from the installed computer app | To do: only tried in a browser |
+
 ## What we noticed but did not change
 
 Worth doing, roughly in this order:

@@ -13,10 +13,10 @@ type Tab = 'areas' | 'table'
 type What = 'plants' | 'areas' | 'lines' | 'points'
 const kindLabel = (k: string) => AREA_KINDS[k]?.label ?? LINE_KINDS[k]?.label ?? POINT_KINDS[k]?.label ?? k.replace(/_/g, ' ')
 
-export function AreaDrawer({ settings, rev, open, setOpen, onPick, onDraw, onPlant, shown }: {
+export function AreaDrawer({ settings, rev, open, setOpen, onPick, onDraw, onPlant, shown: built }: {
   settings: Settings; rev: number; open: boolean; setOpen: (o: boolean) => void
   onPick: (r: ShapeRef) => void; onDraw: (uid: string, layer: string, name: string | null) => void; onPlant: (uid: string) => void
-  shown: { plants: Feature[]; areas: Feature[]; lines: Feature[]; points: Feature[] }
+  shown: { visible: Feature[]; areas: Feature[]; lines: Feature[]; points: Feature[] }
 }) {
   const u = useUnits()
   const f = fmt(u)
@@ -48,7 +48,9 @@ export function AreaDrawer({ settings, rev, open, setOpen, onPick, onDraw, onPla
     return out
   }, [tree])
 
+  const shown = useMemo(() => ({ plants: built.visible, areas: built.areas, lines: built.lines, points: built.points }), [built])
   const rows = useMemo(() => {
+    if (!open || tab !== 'table') return { head: [], body: [], refs: [] }       // thousands of rows to sort: only for the open table
     const head: Record<What, string[]> = {
       plants: ['Plant', 'Name', 'Kind', 'Layer', 'Planted', 'Status', `Crown (${u.length})`, 'Needs a look', 'Latitude', 'Longitude'],
       areas: ['Name', 'Kind', `Size (${u.area === 'acre_cent' ? 'acres' : u.area})`, 'Size (m²)', `Edge (${u.length})`, 'Planned'],
@@ -65,13 +67,14 @@ export function AreaDrawer({ settings, rev, open, setOpen, onPick, onDraw, onPla
             : shown.points.map((x) => { const p = x.properties as P; return [(p.name as string) ?? '', kindLabel(String(p.layer)), +pt(x)[1].toFixed(7), +pt(x)[0].toFixed(7)] })
     const refs: (ShapeRef | string)[] = what === 'plants' ? shown.plants.map((x) => String((x.properties as P).last_planting_uid))
       : (what === 'areas' ? shown.areas : what === 'lines' ? shown.lines : shown.points).map((x) => ({ table: what === 'points' ? 'spots' : what, uid: String((x.properties as P).uid) }) as ShapeRef)
+    const words = new Intl.Collator(undefined, { numeric: true })
     const idx = body.map((_, i) => i).sort((a, b) => {
       const x = body[a][sort.col], y = body[b][sort.col]
-      const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true })
+      const c = typeof x === 'number' && typeof y === 'number' ? x - y : words.compare(String(x ?? ''), String(y ?? ''))
       return sort.up ? c : -c
     })
     return { head: head[what], body: idx.map((i) => body[i]), refs: idx.map((i) => refs[i]) }
-  }, [what, shown, sort, u.area, u.length])
+  }, [open, tab, what, shown, sort, u.area, u.length])
 
   const save = async (ext: 'csv' | 'geojson') => {
     setSaved('')

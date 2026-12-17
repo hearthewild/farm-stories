@@ -48,6 +48,18 @@ class BiodiversityTest(unittest.TestCase):
                               "VALUES (?,?,?,?, 'Aves', ?, 5, 0.9, 't')", (d, sci, sci, sci, json.dumps(hours)))
         c.commit()
 
+    def test_history_past_today_is_each_days_own_meter(self):
+        # asked from a day after today: the points run past today, and count what is dated there
+        self.con.execute("INSERT INTO events (uid, at, kind, subject_type, origin, attrs, created_at, updated_at) VALUES "
+                         "('inat-9', '2026-12-20', 'observation', 'farm', 'import', ?, 'x', 'x')",
+                         (json.dumps({"what": "Plain Tiger", "scientific": "Danaus chrysippus", "group": "Insecta"}),))
+        self.con.commit()
+        h = B.history(self.con, "2026-12-25", "2026-12-25", dt.date(2026, 12, 10))
+        for p in h["points"]:
+            m = B.meter(self.con, dt.date.fromisoformat(p["day"]))
+            self.assertEqual(p["index"], m["index"], p["day"])
+        self.assertIsNotNone(h["points"][-1]["wildlife"])
+
     def test_parts_not_measured_are_left_out(self):
         m = B.meter(self.con, dt.date(2026, 12, 1))
         sound = {p["key"]: p for p in m["parts"]}

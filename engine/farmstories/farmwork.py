@@ -66,9 +66,9 @@ class Blocks:
         return "%s (removed)" % self.gone[uid][0] if uid in self.gone else "A block no longer on the map"
 
 
-def _lines(con: sqlite3.Connection, first: str, last: str) -> List[Dict[str, Any]]:
+def _lines(con: sqlite3.Connection, first: str, last: str, where: str = "1", args: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
     from . import expenses as _ex
-    return _ex.lines(con, first, last)["lines"]
+    return _ex.bills(con, first, last, where, args)
 
 
 # ------------------------------------------------------------------ machines and buildings
@@ -163,10 +163,11 @@ def _papers(con: sqlite3.Connection, where: str, args: tuple, vault_dir: Optiona
 
 
 def assets(con: sqlite3.Connection, today: Optional[dt.date] = None, vault_dir: Optional[str] = None) -> Dict[str, Any]:
+    from . import expenses as _ex
     t = _today(today, con)
     xs = _book.rows(con, "assets")
     soon = (t + dt.timedelta(days=90)).isoformat()
-    every = _lines(con, "", "9999")
+    every = _lines(con, "", "9999", _ex.linked("asset_uid", "cost_of", "tax_of"))
     for a in xs:
         w = a.get("warranty_until")
         a["warranty"] = None if not w else ("ended" if w < t.isoformat() else "ending" if w <= soon else "ok")
@@ -335,8 +336,16 @@ def harvests(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Di
 def stock(con: sqlite3.Connection, today: Optional[dt.date] = None) -> Dict[str, Any]:
     items = _book.rows(con, "stock_items")
     moves = _book.rows(con, "stock_moves")
-    bills = [r for r in _lines(con, "", "9999") if r["kind"] == "expense" and r.get("quantity")]
-    written = dict(con.execute("SELECT uid, created_at FROM stock_moves WHERE why='counted' UNION ALL SELECT uid, created_at FROM expenses"))
+    from . import expenses as _ex
+    # only the bills that name an item or hang on one: the books also hold a line for every day of work
+    bought_what = "kind='expense' AND quantity IS NOT NULL"
+    called = [i["name"].lower() for i in items if i["name"]]
+    named = [w for (w,) in con.execute("SELECT DISTINCT what FROM expenses WHERE deleted_at IS NULL AND what IS NOT NULL AND "
+                                       + bought_what) if any(n in w.lower() for n in called)]
+    bills = [r for r in _lines(con, "", "9999", "%s AND (%s OR what IN (SELECT value FROM json_each(?)))"
+                               % (bought_what, _ex.linked("stock_uid")), (json.dumps(named),)) if r.get("quantity")]
+    written = dict(con.execute("SELECT uid, created_at FROM stock_moves WHERE why='counted' UNION ALL SELECT uid, created_at "
+                               "FROM expenses WHERE day IN (SELECT day FROM stock_moves WHERE why='counted')"))
     out = []
     for it in items:
         name = it["name"].lower()
@@ -421,9 +430,9 @@ def labour(con: sqlite3.Connection, first: str = "", last: str = "9999") -> Dict
     people = {w["uid"]: w for w in _book.rows(con, "workers")}
     names = dict(con.execute("SELECT uid, name FROM workers").fetchall())     # also of one taken away since: they did the work
     then = Blocks(con, _areas(con))
-    bills = [r for r in _lines(con, first, last) if r["kind"] == "expense" and r["category"] == "Labour"]
-    from_register = {r.get("work_uid") for r in bills if r.get("work_uid")}
-    other_bills = [r for r in bills if not r.get("work_uid")]
+    from . import expenses as _ex
+    other_bills = [r for r in _ex.bills(con, first, last, "kind='expense' AND category='Labour' "
+                                        "AND COALESCE(json_extract(attrs, '$.work_uid'), '') = ''", sums=False)]
 
     def tally(key) -> List[Dict[str, Any]]:
         # a key may give several names (a day on several blocks): the day and its pay are shared equally between them

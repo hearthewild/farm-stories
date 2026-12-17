@@ -163,13 +163,17 @@ def _ha_from(con: sqlite3.Connection) -> Optional[str]:
     return src if ha else None
 
 
-def _auto(con: sqlite3.Connection, check: str, year: int, today: dt.date) -> Tuple[str, str]:
-    """(state, evidence) for one automatic check: ok, check (nothing either way) or fault."""
+def _auto(con: sqlite3.Connection, check: str, year: int, today: dt.date, read: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
+    """(state, evidence) for one automatic check: ok, check (nothing either way) or fault. `read`: the year's records as
+    the checks before it on the same page read them."""
     from . import certs as _certs
     a, b = "%d-01-01" % year, "%d-01-01" % (year + 1)
-    rows = _texts(con, a, b)
-    # looking for a fault, the app's own to-dos ticked off don't count ("Stop burning...", "Keep the treated seed apart...")
-    bad = [r for r in rows if not (r[1] == "work" and r[2].strip() in own_steps())]
+    read = {} if read is None else read
+    if "rows" not in read:
+        read["rows"] = _texts(con, a, b)
+        # looking for a fault, the app's own to-dos ticked off don't count ("Stop burning...", "Keep the treated seed apart...")
+        read["bad"] = [r for r in read["rows"] if not (r[1] == "work" and r[2].strip() in own_steps())]
+    rows, bad = read["rows"], read["bad"]
     if check == "tree_kinds":
         n = _certs._farm_facts(con)["tree_kinds"]
         return ("ok", "%d kinds of tree growing on the farm map." % n) if n >= 5 else \
@@ -229,7 +233,9 @@ def _auto(con: sqlite3.Connection, check: str, year: int, today: dt.date) -> Tup
             ("ok", "No outside compost or manure bought this year.")
     if check in ("chem_fert", "chem_pest"):
         fert = ("fertiliser", "potash", "phosphate", "NPK", "DAP")
-        hits = [f for f in _certs.flags(con, a) if f["at"] < b and
+        if "flags" not in read:
+            read["flags"] = _certs.flags(con, a)
+        hits = [f for f in read["flags"] if f["at"] < b and
                 (any(w.lower() in f["what"].lower() for w in fert) == (check == "chem_fert"))]
         return ("fault", "; ".join("%s: “%s” (%s)" % (h["at"], h["words"][:80], h["what"]) for h in hits[:3])) if hits else \
             ("ok", "Nothing prohibited written in the diary or bills this year.")
@@ -246,11 +252,12 @@ def year_status(con: sqlite3.Connection, year: Optional[int] = None, today: Opti
     year = year or usual_year(con, today)
     st = _state(con, year)
     subjects = []
+    read: Dict[str, Any] = {}
     for n, (key, title, faults) in enumerate(SUBJECTS, 1):
         mark = st["marks"].get(key) or {}
         items = []
         for fk, what, advice, lvl, check in faults:
-            auto = _auto(con, check, year, today) if check else None
+            auto = _auto(con, check, year, today, read) if check else None
             found = fk in (mark.get("faults") or [])
             cleared = fk in (mark.get("cleared") or [])
             state = "fault" if found else ("ok" if cleared else (auto[0] if auto else None))

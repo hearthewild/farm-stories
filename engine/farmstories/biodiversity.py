@@ -80,7 +80,11 @@ def _cap(x: float) -> float:
 
 
 # ------------------------------------------------------------------ the parts
-def _sound_parts(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any], tr: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+Recs = Optional[List[Dict[str, Any]]]        # what people saw up to some day, when already read (history reads it once)
+
+
+def _sound_parts(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any], tr: Dict[str, Any],
+                 recs: Recs = None) -> Dict[str, Dict[str, Any]]:
     first = (day - dt.timedelta(days=29)).isoformat()
     r = _nature.range_report(con, first, day.isoformat(), tr)
     m = r["effort"]["days_listened"]
@@ -90,7 +94,7 @@ def _sound_parts(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any], tr: D
     sure = [s for s in r["species"] if s["sure"] != "check"]
     birds = [s for s in sure if s["group"] == "Aves"]
     heard = {_nature._kind_key(s["scientific"]) for s in birds if s["scientific"]}
-    seen = {k: sci for k, sci in _sightings(con, first, day.isoformat(), "Aves").items() if k not in heard}
+    seen = {k: sci for k, sci in _sightings(con, first, day.isoformat(), "Aves", recs).items() if k not in heard}
     est = _nature.chao2([s["days_heard"] for s in birds], m) + len(seen)
     out = {"birds": {"score": _cap(est / R["birds"]), "value": round(est, 1), "of": R["birds"],
                      "detail": "%d bird species heard, about %d there (Chao2), %d listening days%s" % (
@@ -137,11 +141,18 @@ def _trees(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any]) -> Dict[str
                 len(woody), len(layers), "" if len(layers) == 1 else "s", native, len(known))}
 
 
-def _sightings(con: sqlite3.Connection, first: str, last: str, group: str) -> Dict[str, Optional[str]]:
+def _people(con: sqlite3.Connection, first: str, last: str, recs: Recs) -> List[Dict[str, Any]]:
+    """What people saw and wrote down from first to last (nature.wild_records without the microphone)."""
+    if recs is None:
+        return _nature.wild_records(con, first, last, heard=False)
+    return [r for r in recs if first <= r["day"] <= last]
+
+
+def _sightings(con: sqlite3.Connection, first: str, last: str, group: str, seen: Recs = None) -> Dict[str, Optional[str]]:
     """Kinds of one group seen or written down on the farm (iNaturalist and the journal) between first and last:
     kind -> scientific name. Around-the-farm sightings don't count; Hear The Wild's copies are the microphone's.
     One key per kind and coarse names left out as on the Nature pages (nature.wild_kinds)."""
-    recs = [r for r in _nature.wild_records(con, first, last, heard=False) if r["group"] == group]
+    recs = [r for r in _people(con, first, last, seen) if r["group"] == group]
     return {k: v["scientific"] for k, v in _nature.wild_kinds(recs).items()}
 
 
@@ -149,12 +160,15 @@ GROUPS = {"Plantae": "plants", "Insecta": "insects", "Reptilia": "reptiles", "Am
           "Mammalia": "mammals", "Fungi": "fungi", "Arachnida": "spiders", "Mollusca": "snails"}
 
 
-def _wildlife(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any]) -> Dict[str, Any]:
+def _wildlife(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any], recs: Recs = None) -> Dict[str, Any]:
     first = (day - dt.timedelta(days=364)).isoformat()
-    people = [r for r in _nature.wild_records(con, "", day.isoformat(), heard=False) if r["group"] != "Aves"]
-    if not people:     # never recorded yet: not measured. Once it has been, a quiet year scores low, so the meter
-        return {"score": None, "why": "no wildlife but birds recorded yet"}       # doesn't jump as it drops in and out
-    kinds = _nature.wild_kinds(r for r in people if r["day"] >= first)
+    # the year's records; only a year without any needs a look at the years before it
+    people = [r for r in _people(con, first, day.isoformat(), recs) if r["group"] != "Aves"]
+    if not people and not any(r["group"] != "Aves" for r in _people(con, "", day.isoformat(), recs)):
+        # never recorded yet: not measured. Once it has been, a quiet year scores low, so the meter doesn't jump as it
+        # drops in and out
+        return {"score": None, "why": "no wildlife but birds recorded yet"}
+    kinds = _nature.wild_kinds(people)
     groups: Dict[str, int] = {}
     for k in kinds.values():
         g = GROUPS.get(k["group"] or "", "other animals")
@@ -165,14 +179,14 @@ def _wildlife(con: sqlite3.Connection, day: dt.date, R: Dict[str, Any]) -> Dict[
 
 
 def meter(con: sqlite3.Connection, day: Optional[dt.date] = None, R: Optional[Dict[str, Any]] = None,
-          tr: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+          tr: Optional[Dict[str, Any]] = None, recs: Recs = None) -> Dict[str, Any]:
     """The meter on one day: the index, its band and each part."""
     day = day or dt.date.today()
     R = R or refs(con)
     tr = _nature.traits(con) if tr is None else tr
-    p = _sound_parts(con, day, R, tr)
+    p = _sound_parts(con, day, R, tr, recs)
     p["trees"] = _trees(con, day, R)
-    p["wildlife"] = _wildlife(con, day, R)
+    p["wildlife"] = _wildlife(con, day, R, recs)
     parts = [{"key": k, "label": l, "about": a, **p[k]} for k, l, a in PARTS]
     got = [x["score"] for x in parts if x.get("score") is not None]
     idx = round(sum(got) / len(got), 1) if got else None
@@ -215,12 +229,13 @@ def history(con: sqlite3.Connection, first: Optional[str] = None, last: Optional
     hi = min(dt.date.fromisoformat(last) if last else today, today)
     if lo > hi:
         lo, hi = hi, lo
+    recs = _nature.wild_records(con, "", max(hi, today).isoformat(), tr, heard=False)    # hi is after today when `first` is
     points = []
     for d in _steps(lo, hi):
-        m = meter(con, d, R, tr)
+        m = meter(con, d, R, tr, recs)
         points.append({"day": m["day"], "index": m["index"], "measured": m["measured"],
                        **{x["key"]: x.get("score") for x in m["parts"]}})
-    now = meter(con, today, R, tr)
+    now = m if d == today else meter(con, today, R, tr, recs)      # the last point is often today's
     shown = [p for p in points if p["index"] is not None]
     change = None
     if len(shown) >= 2:
