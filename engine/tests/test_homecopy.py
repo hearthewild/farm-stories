@@ -681,7 +681,7 @@ class HomeCopyTest(unittest.TestCase):
         farm, sync, here = self.at_home(f)
         self.req(here, "POST", "/tasks", {"title": "Written at home"}, code=CODE)
         c = sqlite3.connect(farm)
-        c.execute("UPDATE farm_meta SET value='' WHERE key='sync_code'")
+        c.execute("UPDATE farm_meta SET value='0000-0000-0000' WHERE key='sync_code'")
         c.commit()
         c.close()
         with mock.patch.object(hc, "COPY_MIN_AGE", 60):
@@ -690,7 +690,7 @@ class HomeCopyTest(unittest.TestCase):
             g.tick()
             self.assertIn("Written at home", json.dumps(self.req(base2, "GET", "/tasks")[1]))
         self.assertEqual(self.req(self.url, "GET", "/sync/role", code=CODE)[0], 401)
-        self.assertEqual(self.req(self.url, "GET", "/sync/role", code="")[0], 200)
+        self.assertEqual(self.req(self.url, "GET", "/sync/role", code="0000-0000-0000")[0], 200)
 
     def test_work_ticked_offline_keeps_its_day(self):
         f, base = self.front()
